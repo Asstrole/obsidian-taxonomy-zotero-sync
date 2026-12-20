@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 400" width="920" height="400" role="img" aria-labelledby="tzs-arch-title tzs-arch-desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title id="tzs-arch-title">Taxonomy Zotero Sync — Layer 0 Independent Architecture</title>
+  <desc id="tzs-arch-desc">Architecture diagram showing Zotero 7/8/10 Local HTTP API, optional Web API v3 fallback, and passive legacy migration flowing through pure-JS zotero-sync-core into anti-overwrite Obsidian literature notes and Layers 1 through 4 via window.__researcherSuiteRegistry.</desc>
+  <defs>
+    <linearGradient id="tzs-arch-hub" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fb7185"/>
+      <stop offset="1" stop-color="#be123c"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="920" height="400" rx="14" fill="#05070a" stroke="#24324a" stroke-width="1.2"/>
+  <text x="26" y="36" font-size="17" font-weight="700" fill="#f8fafc">Layer 0 Architecture — Independent Zotero 7/8/10 Sync</text>
+  <rect x="520" y="18" width="180" height="24" rx="12" fill="#fb7185" fill-opacity="0.16" stroke="#fb7185" stroke-opacity="0.55"/>
+  <text x="610" y="34" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fda4af">ZERO ZOTLIT/ZOTFLOW DEPS</text>
+  <rect x="710" y="18" width="184" height="24" rx="12" fill="#10b981" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.55"/>
+  <text x="802" y="34" text-anchor="middle" font-size="10.5" font-weight="700" fill="#6ee7b7">DESKTOP &amp; MOBILE READY</text>
+
+  <!-- Column 1: Sources -->
+  <g transform="translate(26, 68)">
+    <rect width="265" height="84" rx="10" fill="#0b101b" stroke="#fb7185" stroke-opacity="0.68"/>
+    <circle cx="22" cy="24" r="5" fill="#fb7185"/>
+    <text x="36" y="28" font-size="13" font-weight="700" fill="#f8fafc">Zotero 7 / 8 / 10 Local API</text>
+    <text x="16" y="49" font-size="10.5" fill="#cbd5e1">localhost:23119/api · Personal + Groups</text>
+    <text x="16" y="66" font-size="10" fill="#94a3b8">since=N delta · native citationKey · /file</text>
+  </g>
+  <g transform="translate(26, 168)">
+    <rect width="265" height="84" rx="10" fill="#0b101b" stroke="#38bdf8" stroke-opacity="0.55"/>
+    <circle cx="22" cy="24" r="5" fill="#38bdf8"/>
+    <text x="36" y="28" font-size="13" font-weight="700" fill="#f8fafc">Web API v3 (Opt-In Mobile)</text>
+    <text x="16" y="49" font-size="10.5" fill="#cbd5e1">api.zotero.org · Disabled by default</text>
+    <text x="16" y="66" font-size="10" fill="#94a3b8">API key strictly in Obsidian SecretStorage</text>
+  </g>
+  <g transform="translate(26, 268)">
+    <rect width="265" height="84" rx="10" fill="#0b101b" stroke="#fbbf24" stroke-opacity="0.55"/>
+    <circle cx="22" cy="24" r="5" fill="#fbbf24"/>
+    <text x="36" y="28" font-size="13" font-weight="700" fill="#f8fafc">E-Ink PDFs &amp; Legacy Migration</text>
+    <text x="16" y="49" font-size="10.5" fill="#cbd5e1">iPad · Onyx Boox · reMarkable · Scribe</text>
+    <text x="16" y="66" font-size="10" fill="#94a3b8">1-time ZotFlow wrapper (non-destructive)</text>
+  </g>
+
+  <!-- Connectors 1 -> 2 -->
+  <path d="M291 110 C328 110 328 210 365 210 M291 210 L365 210 M291 310 C328 310 328 210 365 210" fill="none" stroke="#fb7185" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Column 2: Pure-JS Core -->
+  <g transform="translate(365, 92)">
+    <rect width="210" height="236" rx="14" fill="#0b101b" stroke="#fb7185" stroke-width="1.4"/>
+    <rect x="16" y="16" width="178" height="44" rx="9" fill="url(#tzs-arch-hub)"/>
+    <text x="105" y="43" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">zotero-sync-core.js</text>
+    <text x="105" y="79" text-anchor="middle" font-size="10" font-weight="600" fill="#fda4af">PURE JS · ZERO DOM / NODE</text>
+    <line x1="18" y1="90" x2="192" y2="90" stroke="#24324a"/>
+    <circle cx="28" cy="112" r="3.2" fill="#34d399"/><text x="40" y="116" font-size="11" fill="#e2e8f0">Delta Cursor + Pagination</text>
+    <circle cx="28" cy="138" r="3.2" fill="#FFD400"/><text x="40" y="142" font-size="11" fill="#e2e8f0">CIE Lab 9-Slot Snapping</text>
+    <circle cx="28" cy="164" r="3.2" fill="#38bdf8"/><text x="40" y="168" font-size="11" fill="#e2e8f0">TNT_META / SYNC Merge</text>
+    <circle cx="28" cy="190" r="3.2" fill="#a78bfa"/><text x="40" y="194" font-size="11" fill="#e2e8f0">^block-id Preservation</text>
+    <circle cx="28" cy="216" r="3.2" fill="#fb7185"/><text x="40" y="220" font-size="11" fill="#e2e8f0">&lt;50ms Search Indexer</text>
+  </g>
+
+  <!-- Connectors 2 -> 3 -->
+  <path d="M575 210 C610 210 610 110 645 110 M575 210 L645 210 M575 210 C610 210 610 310 645 310" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Column 3: Vault & Suite -->
+  <g transform="translate(645, 68)">
+    <rect width="248" height="84" rx="10" fill="#0b101b" stroke="#34d399" stroke-opacity="0.6"/>
+    <circle cx="22" cy="24" r="5" fill="#34d399"/>
+    <text x="36" y="28" font-size="13" font-weight="700" fill="#f8fafc">Obsidian Literature Notes</text>
+    <text x="16" y="49" font-size="10.5" fill="#cbd5e1">TNT_META_START + TNT_SYNC_START</text>
+    <text x="16" y="66" font-size="10" fill="#94a3b8">User prose &amp; AI summaries untouched</text>
+  </g>
+  <g transform="translate(645, 168)">
+    <rect width="248" height="84" rx="10" fill="#0b101b" stroke="#38bdf8" stroke-opacity="0.55"/>
+    <circle cx="22" cy="24" r="5" fill="#38bdf8"/>
+    <text x="36" y="28" font-size="13" font-weight="700" fill="#f8fafc">PDF Loupe &amp; Dual-PDF Split</text>
+    <text x="16" y="49" font-size="10.5" fill="#cbd5e1">Built-in loadPdfJs() region crop</text>
+    <text x="16" y="66" font-size="10" fill="#94a3b8">Dialectical [!quote] pairs + dc:relation</text>
+  </g>
+  <g transform="translate(645, 268)">
+    <rect width="248" height="84" rx="10" fill="#0b101b" stroke="#818cf8" stroke-opacity="0.6"/>
+    <circle cx="22" cy="24" r="5" fill="#818cf8"/>
+    <text x="36" y="28" font-size="13" font-weight="700" fill="#f8fafc">Suite Registry (Layers 1–4)</text>
+    <text x="16" y="49" font-size="10.5" fill="#cbd5e1">window.__researcherSuiteRegistry</text>
+    <text x="16" y="66" font-size="10" fill="#94a3b8">Note-Taker · Triage · Constellation · Audit</text>
+  </g>
+
+  <text x="460" y="380" text-anchor="middle" font-size="10.5" fill="#64748b">All HTTP via Obsidian requestUrl · Zero bare network globals · Pop-out safe via ownerDocument / activeDocument</text>
+</svg>

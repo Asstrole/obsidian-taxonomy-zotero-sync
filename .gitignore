@@ -1,0 +1,5 @@
+node_modules/
+data.json
+sync-index.json
+*.bak
+.DS_Store
