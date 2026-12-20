@@ -20,7 +20,7 @@ var require_zotero_sync_core = __commonJS({
       "use strict";
       const PLUGIN_ID = "taxonomy-zotero-sync";
       const PLUGIN_NAME = "Zotero Desk";
-      const PLUGIN_VERSION = "1.0.2";
+      const PLUGIN_VERSION = "1.1.0";
       const ZOTERO_LOCAL_HOST = "localhost";
       const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
       const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -1356,14 +1356,222 @@ var require_zotero_sync_core = __commonJS({
           const attTag = String(att && (att.title || att.filename) || "").replace(/\.pdf$/i, "").trim();
           const parentTitle = String(parent.title || "").trim().toLowerCase();
           if (attTag && attTag.toLowerCase() !== parentTitle) {
-            return "[Zotero] " + base + " \xB7 " + attTag;
+            const shortTag = attTag.length > 36 ? attTag.slice(0, 35).trim() + "\u2026" : attTag;
+            return "[Zotero] [" + shortTag + "] " + base;
           }
           const keyUp = String(att && att.key || "").trim().toUpperCase();
           if (keyUp) {
-            return "[Zotero] " + base + " \xB7 " + keyUp;
+            return "[Zotero] [" + keyUp + "] " + base;
           }
         }
         return "[Zotero] " + base;
+      }
+      const ITEM_TYPE_META = {
+        journalArticle: { icon: "\u{1F4C4}", label: "Article" },
+        book: { icon: "\u{1F4D8}", label: "Book" },
+        bookSection: { icon: "\u{1F4D1}", label: "Chapter" },
+        conferencePaper: { icon: "\u{1F3A4}", label: "Paper" },
+        thesis: { icon: "\u{1F393}", label: "Thesis" },
+        webpage: { icon: "\u{1F310}", label: "Web" },
+        magazineArticle: { icon: "\u{1F4F0}", label: "Press" },
+        newspaperArticle: { icon: "\u{1F4F0}", label: "Press" },
+        preprint: { icon: "\u{1F9EA}", label: "Preprint" },
+        report: { icon: "\u{1F4DD}", label: "Report" },
+        manuscript: { icon: "\u{1F4DD}", label: "Report" }
+      };
+      function getItemTypeMeta(itemType) {
+        const key = String(itemType || "").trim();
+        return ITEM_TYPE_META[key] || { icon: "\u{1F4CE}", label: "Item" };
+      }
+      function buildCollectionTree(collections, rows, libraryScope) {
+        const colList = Array.isArray(collections) ? collections : [];
+        const rowList = Array.isArray(rows) ? rows : [];
+        const byKey = /* @__PURE__ */ new Map();
+        const scope = String(libraryScope || "users/0");
+        for (let i = 0; i < colList.length; i++) {
+          const raw = colList[i] && colList[i].data || colList[i] || {};
+          const key = String(raw.key || "").trim().toUpperCase();
+          if (!key) continue;
+          const parentKey = raw.parentCollection ? String(raw.parentCollection).trim().toUpperCase() : null;
+          byKey.set(key, {
+            key,
+            name: String(raw.name || key),
+            fullPath: "",
+            libraryScope: scope,
+            parentKey: parentKey && parentKey !== key ? parentKey : null,
+            directCount: 0,
+            totalCount: 0,
+            children: [],
+            _directIds: /* @__PURE__ */ new Set()
+          });
+        }
+        for (let i = 0; i < rowList.length; i++) {
+          const r = rowList[i];
+          if (!r || r.libraryScope && r.libraryScope !== scope) continue;
+          const cKeys = Array.isArray(r.collectionKeys) ? r.collectionKeys : [];
+          const rowId = r.id || scope + ":" + String(r.key || i);
+          for (let j = 0; j < cKeys.length; j++) {
+            const node = byKey.get(String(cKeys[j] || "").trim().toUpperCase());
+            if (node) node._directIds.add(rowId);
+          }
+        }
+        const wouldCycle = (nodeKey, candParentKey) => {
+          let cur = candParentKey;
+          const seen = /* @__PURE__ */ new Set([nodeKey]);
+          while (cur) {
+            if (seen.has(cur)) return true;
+            seen.add(cur);
+            const p = byKey.get(cur);
+            cur = p ? p.parentKey : null;
+          }
+          return false;
+        };
+        const roots = [];
+        for (const node of byKey.values()) {
+          if (node.parentKey && byKey.has(node.parentKey) && !wouldCycle(node.key, node.parentKey)) {
+            byKey.get(node.parentKey).children.push(node);
+          } else {
+            node.parentKey = null;
+            roots.push(node);
+          }
+        }
+        const finalize = (node, parentPath, visited2) => {
+          if (visited2.has(node.key)) return /* @__PURE__ */ new Set();
+          visited2.add(node.key);
+          node.fullPath = parentPath ? parentPath + "/" + node.name : node.name;
+          node.children.sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" }));
+          const union = new Set(node._directIds);
+          for (let i = 0; i < node.children.length; i++) {
+            const childSet = finalize(node.children[i], node.fullPath, visited2);
+            for (const id of childSet) union.add(id);
+          }
+          node.directCount = node._directIds.size;
+          node.totalCount = union.size;
+          delete node._directIds;
+          return union;
+        };
+        roots.sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" }));
+        const visited = /* @__PURE__ */ new Set();
+        for (let i = 0; i < roots.length; i++) {
+          finalize(roots[i], "", visited);
+        }
+        return roots;
+      }
+      function collectDescendantCollectionKeys(nodes, targetKey) {
+        const out = /* @__PURE__ */ new Set();
+        const target = String(targetKey || "").trim().toUpperCase();
+        if (!target) return out;
+        const collectSub = (node, seen) => {
+          if (!node || !node.key || seen.has(node.key)) return;
+          seen.add(node.key);
+          out.add(node.key);
+          const kids = Array.isArray(node.children) ? node.children : [];
+          for (let i = 0; i < kids.length; i++) collectSub(kids[i], seen);
+        };
+        const find = (list, seen) => {
+          const arr = Array.isArray(list) ? list : [];
+          for (let i = 0; i < arr.length; i++) {
+            const n = arr[i];
+            if (!n || seen.has(n.key)) continue;
+            seen.add(n.key);
+            if (String(n.key).toUpperCase() === target) {
+              collectSub(n, /* @__PURE__ */ new Set());
+              return true;
+            }
+            if (find(n.children, seen)) return true;
+          }
+          return false;
+        };
+        if (!find(nodes, /* @__PURE__ */ new Set())) out.add(target);
+        return out;
+      }
+      function filterLibraryRows(rows, filters) {
+        const list = Array.isArray(rows) ? rows : [];
+        const f = filters && typeof filters === "object" ? filters : {};
+        const libScope = f.libraryScope || "all";
+        const colKey = f.collectionKey ? String(f.collectionKey).trim().toUpperCase() : null;
+        const colSet = f.collectionKeySet instanceof Set ? f.collectionKeySet : null;
+        const vScope = f.virtualScope || null;
+        const tagLower = f.tag ? String(f.tag).trim().toLowerCase() : null;
+        const q = f.query ? String(f.query).trim().toLowerCase() : "";
+        return list.filter((r) => {
+          if (!r) return false;
+          if (libScope !== "all" && r.libraryScope !== libScope) return false;
+          if (colKey || colSet) {
+            const rCols = Array.isArray(r.collectionKeys) ? r.collectionKeys.map((c) => String(c || "").trim().toUpperCase()) : [];
+            let hit = false;
+            for (let i = 0; i < rCols.length; i++) {
+              if (colSet && colSet.has(rCols[i]) || colKey && rCols[i] === colKey) {
+                hit = true;
+                break;
+              }
+            }
+            if (!hit) return false;
+          }
+          if (vScope === "unfiled") {
+            if (Array.isArray(r.collectionKeys) && r.collectionKeys.length > 0) return false;
+          } else if (vScope === "with-pdf") {
+            if (!r.hasPdf) return false;
+          } else if (vScope === "synced") {
+            if (r.status !== "synced") return false;
+          } else if (vScope === "pending") {
+            if (r.status !== "pending") return false;
+          } else if (vScope === "unimported") {
+            if (r.status !== "missing") return false;
+          }
+          if (tagLower) {
+            const rTags = Array.isArray(r.tags) ? r.tags : [];
+            if (!rTags.some((t) => String(t || "").trim().toLowerCase() === tagLower)) return false;
+          }
+          if (q) {
+            const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
+            const hay = [
+              r.title || "",
+              r.displayLabel || "",
+              r.creators || "",
+              r.year || "",
+              r.citekey || "",
+              r.doi || "",
+              r.publicationTitle || "",
+              r.collectionLabel || "",
+              tagText,
+              r.libraryName || ""
+            ].join(" ").toLowerCase();
+            if (hay.indexOf(q) === -1) return false;
+          }
+          return true;
+        });
+      }
+      const STATUS_SORT_RANK = { pending: 3, missing: 2, synced: 1 };
+      function sortLibraryRows(rows, sortBy, sortDir) {
+        const out = Array.isArray(rows) ? rows.slice() : [];
+        const col = sortBy || "dateModified";
+        const dir = sortDir === "asc" ? 1 : -1;
+        out.sort((a, b) => {
+          let cmp = 0;
+          if (col === "year") {
+            const ya = parseInt(String(a && a.year || ""), 10) || 0;
+            const yb = parseInt(String(b && b.year || ""), 10) || 0;
+            cmp = ya - yb;
+          } else if (col === "annotationCount") {
+            cmp = (Number(a && a.annotationCount) || 0) - (Number(b && b.annotationCount) || 0);
+          } else if (col === "status") {
+            cmp = (STATUS_SORT_RANK[a && a.status] || 0) - (STATUS_SORT_RANK[b && b.status] || 0);
+          } else if (col === "dateModified") {
+            const ta = a && a.dateModified ? Date.parse(String(a.dateModified)) || 0 : 0;
+            const tb = b && b.dateModified ? Date.parse(String(b.dateModified)) || 0 : 0;
+            cmp = ta - tb;
+          } else if (col === "creators") {
+            cmp = String(a && a.creators || "").localeCompare(String(b && b.creators || ""), void 0, { sensitivity: "base" });
+          } else if (col === "citekey") {
+            cmp = String(a && a.citekey || "").localeCompare(String(b && b.citekey || ""), void 0, { sensitivity: "base" });
+          } else {
+            cmp = String(a && (a.title || a.displayLabel) || "").localeCompare(String(b && (b.title || b.displayLabel) || ""), void 0, { sensitivity: "base" });
+          }
+          if (cmp !== 0) return cmp * dir;
+          return String(a && (a.title || a.displayLabel) || "").localeCompare(String(b && (b.title || b.displayLabel) || ""), void 0, { sensitivity: "base" });
+        });
+        return out;
       }
       return {
         PLUGIN_ID,
@@ -1439,7 +1647,12 @@ var require_zotero_sync_core = __commonJS({
         buildDcRelationPatchPayload,
         isVisualBookAttachment,
         pickPrimaryPdfAttachment,
-        formatDualPdfLabel
+        formatDualPdfLabel,
+        getItemTypeMeta,
+        buildCollectionTree,
+        collectDescendantCollectionKeys,
+        filterLibraryRows,
+        sortLibraryRows
       };
     });
   }
@@ -1646,9 +1859,12 @@ var {
   Platform,
   normalizePath,
   requestUrl,
-  loadPdfJs
+  loadPdfJs,
+  setIcon
 } = obsidian;
 var VIEW_TYPE = "taxonomy-zotero-sync-cc";
+var COLLECTIONS_VIEW_TYPE = "taxonomy-zotero-sync-collections";
+var INSPECTOR_VIEW_TYPE = "taxonomy-zotero-sync-inspector";
 var SECRET_API_KEY_ID = "taxonomy-zotero-sync-api-key";
 var INDEX_CACHE_FILE = "sync-index.json";
 var PDF_CACHE_MAX = 12;
@@ -1670,13 +1886,27 @@ var DEFAULT_SETTINGS = {
   lastSyncIso: null,
   themeMode: "auto",
   // "auto" | "oled-dark" | "light"
-  libraryCursors: {}
+  libraryCursors: {},
   // { "users/0": 123, "groups/412": 88 }
+  leftPanePx: 220,
+  rightPanePx: 320,
+  leftPaneCollapsed: false,
+  rightPaneCollapsed: false,
+  sortBy: "dateModified",
+  sortDir: "desc"
 };
 function setObsTip(el, text) {
   if (!el || !text) return;
   el.setAttribute("aria-label", String(text));
   el.setAttribute("data-tooltip-position", "top");
+}
+function applyIcon(el, iconName, fallbackText) {
+  if (!el) return;
+  if (typeof setIcon === "function") {
+    setIcon(el, iconName);
+  } else {
+    el.textContent = fallbackText;
+  }
 }
 function getSafeDoc(el) {
   if (el && el.ownerDocument) return el.ownerDocument;
@@ -2155,17 +2385,345 @@ var AnnotationSearchModal = class extends Modal {
     }
   }
 };
+function buildLibraryTrees(libs, allRows) {
+  const libTrees = /* @__PURE__ */ new Map();
+  const colLabelByKey = /* @__PURE__ */ new Map();
+  for (let i = 0; i < libs.length; i++) {
+    const lib = libs[i];
+    const tree = core.buildCollectionTree(lib.collections || [], allRows, lib.apiPath);
+    libTrees.set(lib.apiPath, tree);
+    const walk = (nodes) => {
+      for (let j = 0; j < nodes.length; j++) {
+        colLabelByKey.set(lib.apiPath + ":" + nodes[j].key, nodes[j].fullPath || nodes[j].name);
+        walk(nodes[j].children || []);
+      }
+    };
+    walk(tree);
+  }
+  return { libTrees, colLabelByKey };
+}
+function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSelectChange) {
+  const bs = plugin.browserState;
+  const libScopedRows = bs.libraryFilter === "all" ? allRows : allRows.filter((r) => r.libraryScope === bs.libraryFilter);
+  const allBtn = hostEl.createDiv({ cls: "tzs-tree-row" });
+  if (bs.libraryFilter === "all" && !bs.activeCollectionKey && !bs.activeVirtualScope) {
+    allBtn.addClass("is-active");
+  }
+  allBtn.createSpan({ cls: "tzs-tree-label", text: "\u{1F4DA} All Libraries" });
+  allBtn.createSpan({ cls: "tzs-tree-count", text: String(allRows.length) });
+  allBtn.addEventListener("click", () => {
+    bs.libraryFilter = "all";
+    bs.activeCollectionKey = null;
+    bs.activeVirtualScope = null;
+    bs.tableDisplayLimit = 200;
+    onSelectChange();
+  });
+  const renderColNodes = (nodes, libApiPath, depth) => {
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const nodeKey = libApiPath + ":" + n.key;
+      const hasKids = n.children && n.children.length > 0;
+      const isExp = bs.expandedCollections.has(nodeKey);
+      const row = hostEl.createDiv({ cls: "tzs-tree-row is-collection" });
+      row.style.paddingLeft = 12 + depth * 13 + "px";
+      if (bs.libraryFilter === libApiPath && bs.activeCollectionKey === n.key) {
+        row.addClass("is-active");
+      }
+      if (hasKids) {
+        const tog = row.createSpan({ cls: "tzs-tree-toggle", text: isExp ? "\u25BE" : "\u25B8" });
+        tog.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (bs.expandedCollections.has(nodeKey)) bs.expandedCollections.delete(nodeKey);
+          else bs.expandedCollections.add(nodeKey);
+          onSelectChange();
+        });
+      } else {
+        row.createSpan({ cls: "tzs-tree-toggle is-spacer", text: "\xB7" });
+      }
+      const lbl = row.createSpan({ cls: "tzs-tree-label", text: "\u{1F4C1} " + n.name });
+      setObsTip(lbl, n.fullPath + " (" + n.totalCount + ")");
+      row.createSpan({ cls: "tzs-tree-count", text: String(n.totalCount) });
+      row.addEventListener("click", () => {
+        bs.libraryFilter = libApiPath;
+        bs.activeCollectionKey = n.key;
+        bs.activeVirtualScope = null;
+        bs.tableDisplayLimit = 200;
+        onSelectChange();
+      });
+      if (hasKids && isExp) {
+        renderColNodes(n.children, libApiPath, depth + 1);
+      }
+    }
+  };
+  for (let i = 0; i < libs.length; i++) {
+    const lib = libs[i];
+    const lCount = allRows.filter((r) => r.libraryScope === lib.apiPath).length;
+    const lRow = hostEl.createDiv({ cls: "tzs-tree-row is-lib-root" });
+    if (bs.libraryFilter === lib.apiPath && !bs.activeCollectionKey && !bs.activeVirtualScope) {
+      lRow.addClass("is-active");
+    }
+    const libIcon = lib.type === "group" ? "\u{1F465} " : "\u{1F3DB}\uFE0F ";
+    const lLbl = lRow.createSpan({ cls: "tzs-tree-label", text: libIcon + lib.name });
+    setObsTip(lLbl, lib.name + " (" + lib.apiPath + ")");
+    lRow.createSpan({ cls: "tzs-tree-count", text: String(lCount) });
+    lRow.addEventListener("click", () => {
+      bs.libraryFilter = lib.apiPath;
+      bs.activeCollectionKey = null;
+      bs.activeVirtualScope = null;
+      bs.tableDisplayLimit = 200;
+      onSelectChange();
+    });
+    const tree = libTrees.get(lib.apiPath) || [];
+    renderColNodes(tree, lib.apiPath, 1);
+  }
+  const qvSec = hostEl.createDiv({ cls: "tzs-tree-section" });
+  qvSec.createDiv({ cls: "tzs-section-label", text: "Quick Views" });
+  const quickViews = [
+    { id: "unfiled", label: "Unfiled", count: libScopedRows.filter((r) => !r.collectionKeys.length).length },
+    { id: "with-pdf", label: "With PDFs", count: libScopedRows.filter((r) => r.hasPdf).length },
+    { id: "synced", label: "Synced Notes", count: libScopedRows.filter((r) => r.status === "synced").length },
+    { id: "pending", label: "Pending Delta", count: libScopedRows.filter((r) => r.status === "pending").length },
+    { id: "unimported", label: "Unimported", count: libScopedRows.filter((r) => r.status === "missing").length }
+  ];
+  for (let i = 0; i < quickViews.length; i++) {
+    const qv = quickViews[i];
+    const qRow = qvSec.createDiv({ cls: "tzs-tree-row" });
+    if (bs.activeVirtualScope === qv.id) qRow.addClass("is-active");
+    if (qv.count === 0) qRow.addClass("is-zero");
+    qRow.createSpan({ cls: "tzs-tree-label", text: qv.label });
+    qRow.createSpan({ cls: "tzs-tree-count", text: String(qv.count) });
+    qRow.addEventListener("click", () => {
+      bs.activeVirtualScope = bs.activeVirtualScope === qv.id ? null : qv.id;
+      bs.activeCollectionKey = null;
+      bs.tableDisplayLimit = 200;
+      onSelectChange();
+    });
+  }
+  const tagCounts = /* @__PURE__ */ new Map();
+  for (let i = 0; i < libScopedRows.length; i++) {
+    const ts = libScopedRows[i].tags || [];
+    for (let j = 0; j < ts.length; j++) {
+      const tk = ts[j];
+      tagCounts.set(tk, (tagCounts.get(tk) || 0) + 1);
+    }
+  }
+  const tagSec = hostEl.createDiv({ cls: "tzs-tree-section" });
+  const tagHead = tagSec.createDiv({ cls: "tzs-tree-row is-sec-head" });
+  tagHead.createSpan({ cls: "tzs-section-label", text: (bs.tagsExpanded ? "\u25BE " : "\u25B8 ") + "Tags (" + tagCounts.size + ")" });
+  tagHead.addEventListener("click", () => {
+    bs.tagsExpanded = !bs.tagsExpanded;
+    onSelectChange();
+  });
+  let tagSearchEl = null;
+  if (bs.tagsExpanded && tagCounts.size > 0) {
+    tagSearchEl = tagSec.createEl("input", { cls: "tzs-text-input tzs-tag-search", type: "text" });
+    tagSearchEl.placeholder = "Filter tags\u2026";
+    tagSearchEl.value = bs.tagQuery;
+    tagSearchEl.addEventListener("input", () => {
+      bs.tagQuery = tagSearchEl.value;
+      const pos = tagSearchEl.selectionStart;
+      clearTimeout(plugin._tagTimer);
+      plugin._tagTimer = setTimeout(() => {
+        plugin._pendingTreeFocus = { role: "tag-search", selStart: pos, selEnd: pos };
+        onSelectChange();
+      }, 140);
+    });
+    const tq = bs.tagQuery.trim().toLowerCase();
+    const sortedTags = Array.from(tagCounts.entries()).filter(([name]) => !tq || name.toLowerCase().indexOf(tq) !== -1).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 40);
+    const chips = tagSec.createDiv({ cls: "tzs-tag-chips" });
+    for (let i = 0; i < sortedTags.length; i++) {
+      const [tName, tCount] = sortedTags[i];
+      const chip = chips.createEl("button", { cls: "tzs-tag-chip", text: tName + " (" + tCount + ")" });
+      if (bs.activeTagFilter && bs.activeTagFilter.toLowerCase() === tName.toLowerCase()) {
+        chip.addClass("is-active");
+      }
+      chip.addEventListener("click", () => {
+        bs.activeTagFilter = bs.activeTagFilter && bs.activeTagFilter.toLowerCase() === tName.toLowerCase() ? null : tName;
+        bs.tableDisplayLimit = 200;
+        onSelectChange();
+      });
+    }
+    if (!sortedTags.length) {
+      chips.createDiv({ cls: "tzs-muted", text: "No matching tags." });
+    }
+  }
+  if (plugin._pendingTreeFocus && plugin._pendingTreeFocus.role === "tag-search" && tagSearchEl) {
+    const pf = plugin._pendingTreeFocus;
+    plugin._pendingTreeFocus = null;
+    tagSearchEl.focus();
+    try {
+      tagSearchEl.setSelectionRange(pf.selStart, pf.selEnd);
+    } catch (_err) {
+    }
+  }
+}
+function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh) {
+  if (!selectedItem) {
+    hostEl.createDiv({ cls: "tzs-empty", text: "Select any item row (or open a synced Literature Note) to inspect metadata, annotations, and write-back controls." });
+    return;
+  }
+  const itemAnns = plugin.getAnnotationsForItem(selectedItem.libraryScope, selectedItem.key);
+  const metaCard = hostEl.createDiv({ cls: "tzs-inspector-meta" });
+  const typeMeta = core.getItemTypeMeta(selectedItem.itemType);
+  const badgeRow = metaCard.createDiv({ cls: "tzs-meta-pills" });
+  badgeRow.createSpan({ cls: "tzs-cc-cell-pill is-disabled", text: typeMeta.icon + " " + typeMeta.label });
+  const ckPill = badgeRow.createEl("button", { cls: "tzs-cc-cell-pill is-disabled", text: "@" + selectedItem.citekey });
+  setObsTip(ckPill, "Copy citekey @" + selectedItem.citekey);
+  ckPill.addEventListener("click", async () => {
+    await copyTextSafe("@" + selectedItem.citekey, getSafeDoc(ckPill));
+    new Notice("Copied @" + selectedItem.citekey);
+  });
+  metaCard.createDiv({ cls: "tzs-inspector-title", text: selectedItem.title || selectedItem.displayLabel });
+  const byLine = [selectedItem.creators || "Unknown creator", selectedItem.year || ""].filter(Boolean).join(" \xB7 ");
+  metaCard.createDiv({ cls: "tzs-muted", text: byLine });
+  if (selectedItem.publicationTitle) metaCard.createDiv({ cls: "tzs-muted", text: selectedItem.publicationTitle });
+  if (selectedItem.doi) metaCard.createDiv({ cls: "tzs-muted", text: "DOI: " + selectedItem.doi });
+  if (selectedItem.collectionNames && selectedItem.collectionNames.length) {
+    const cRow = metaCard.createDiv({ cls: "tzs-meta-pills tzs-mt-sm" });
+    for (let i = 0; i < selectedItem.collectionNames.length; i++) {
+      cRow.createSpan({ cls: "tzs-tag-chip", text: "\u{1F4C1} " + selectedItem.collectionNames[i] });
+    }
+  }
+  if (selectedItem.tags && selectedItem.tags.length) {
+    const tRow = metaCard.createDiv({ cls: "tzs-meta-pills tzs-mt-sm" });
+    for (let i = 0; i < selectedItem.tags.length; i++) {
+      tRow.createSpan({ cls: "tzs-tag-chip", text: selectedItem.tags[i] });
+    }
+  }
+  const pdfText = selectedItem.primaryPdf ? "\u{1F4C4} " + (selectedItem.primaryPdf.filename || selectedItem.primaryPdf.title || selectedItem.primaryPdf.key) : "No PDF attachment";
+  metaCard.createDiv({ cls: "tzs-muted tzs-mt-sm", text: pdfText });
+  hostEl.createDiv({
+    cls: "tzs-callout-ok tzs-mt-sm tzs-protected-pill",
+    text: "\u25CF Protected zones active (TNT_META \xB7 TNT_SYNC \xB7 prose & ^block-id)"
+  });
+  const bar = hostEl.createDiv({ cls: "tzs-btn-row tzs-mt-sm" });
+  const syncOneBtn = bar.createEl("button", { cls: "tzs-btn is-primary tzs-cc-mini-btn", text: "Sync Note" });
+  syncOneBtn.addEventListener("click", async () => {
+    await plugin.syncItem(selectedItem.libraryScope, selectedItem.key);
+    plugin.refreshWorkspaceViews();
+  });
+  if (selectedItem.notePath) {
+    const openNoteBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Open Note" });
+    openNoteBtn.addEventListener("click", async () => {
+      const f = plugin.app.vault.getAbstractFileByPath(selectedItem.notePath);
+      if (f instanceof TFile) await plugin.app.workspace.getLeaf(false).openFile(f);
+    });
+  }
+  if (selectedItem.pdfUri) {
+    const openPdfBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Open PDF" });
+    openPdfBtn.addEventListener("click", () => plugin.openZoteroTarget(selectedItem.pdfUri));
+  }
+  const openZBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Open Zotero" });
+  openZBtn.addEventListener("click", () => plugin.openZoteroTarget(selectedItem.selectUri));
+  const tagBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "+ Tag" });
+  tagBtn.addEventListener("click", () => plugin.promptAddTag(selectedItem.libraryScope, selectedItem.key));
+  const colBtn2 = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "+ Collection" });
+  colBtn2.addEventListener("click", () => plugin.promptAddCollection(selectedItem.libraryScope, selectedItem.key));
+  const relBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "+ dc:relation" });
+  relBtn.addEventListener("click", () => plugin.promptAddRelation(selectedItem.libraryScope, selectedItem.key));
+  const activeSlots = /* @__PURE__ */ new Map();
+  for (let i = 0; i < itemAnns.length; i++) {
+    const a = itemAnns[i];
+    if (!activeSlots.has(a.slotId)) activeSlots.set(a.slotId, { id: a.slotId, name: a.slotName, color: a.color });
+  }
+  const filteredAnns = itemAnns.filter((a) => {
+    if (state.slotFilter !== "all" && a.slotId !== state.slotFilter) return false;
+    if (state.originFilter !== "all" && a.origin !== state.originFilter) return false;
+    return true;
+  });
+  hostEl.createDiv({ cls: "tzs-section-label tzs-mt-sm", text: "Annotations (" + filteredAnns.length + "/" + itemAnns.length + ")" });
+  if (itemAnns.length > 0) {
+    const slotFilterRow = hostEl.createDiv({ cls: "tzs-cc-pill-group tzs-mt-sm" });
+    const allSlotBtn = slotFilterRow.createEl("button", { cls: "tzs-cc-pill", text: "All" });
+    if (state.slotFilter === "all") allSlotBtn.addClass("is-active");
+    allSlotBtn.addEventListener("click", () => {
+      state.slotFilter = "all";
+      onRefresh();
+    });
+    for (const sl of activeSlots.values()) {
+      const sb = slotFilterRow.createEl("button", { cls: "tzs-cc-pill" });
+      makeDotSpan(sb, sl.color);
+      setObsTip(sb, sl.name);
+      if (state.slotFilter === sl.id) sb.addClass("is-active");
+      sb.addEventListener("click", () => {
+        state.slotFilter = sl.id;
+        onRefresh();
+      });
+    }
+    const origRow = hostEl.createDiv({ cls: "tzs-cc-pill-group tzs-mt-sm" });
+    [
+      { id: "all", label: "All Origins" },
+      { id: "manual", label: "Manual" },
+      { id: "ai-first-pass", label: "#ai-first-pass" },
+      { id: "e-ink", label: "E-Ink" }
+    ].forEach((og) => {
+      const ob = origRow.createEl("button", { cls: "tzs-cc-pill", text: og.label });
+      if (state.originFilter === og.id) ob.addClass("is-active");
+      ob.addEventListener("click", () => {
+        state.originFilter = og.id;
+        onRefresh();
+      });
+    });
+  }
+  if (!filteredAnns.length) {
+    hostEl.createDiv({ cls: "tzs-empty", text: itemAnns.length ? "No annotations match the active inspector filters." : "No PDF annotations found on this source yet." });
+  } else {
+    for (let i = 0; i < filteredAnns.length; i++) {
+      const ann = filteredAnns[i];
+      const card = hostEl.createDiv({ cls: "tzs-ann-card" });
+      card.style.borderLeftColor = ann.color;
+      const cTop = card.createDiv({ cls: "tzs-hit-top" });
+      makeDotSpan(cTop, ann.color);
+      cTop.createSpan({ cls: "tzs-hit-source", text: ann.slotName + " \xB7 p. " + (ann.pageLabel || "?") });
+      if (ann.origin === "ai-first-pass") cTop.createSpan({ cls: "tzs-cc-cell-pill is-outdated", text: "#ai-first-pass" });
+      if (ann.origin === "e-ink") cTop.createSpan({ cls: "tzs-cc-cell-pill is-ok", text: "E-Ink" });
+      if (ann.text) card.createDiv({ cls: "tzs-hit-quote", text: "\u201C" + ann.text + "\u201D" });
+      if (ann.comment) card.createDiv({ cls: "tzs-hit-comment", text: ann.comment });
+      const actRow = card.createDiv({ cls: "tzs-btn-row tzs-ann-actions" });
+      const insBtn = actRow.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Insert Quote" });
+      insBtn.addEventListener("click", () => plugin.insertAnnotationQuote(ann));
+      const zlBtn = actRow.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Copy Z-Link" });
+      zlBtn.addEventListener("click", async () => {
+        await copyTextSafe(ann.zoteroUri, getSafeDoc(zlBtn));
+        new Notice("Copied Z-Link.");
+      });
+      const pKey = ann.annotationKey || ann.id;
+      const isPrev = state.previewOpenAnnKeys.has(pKey);
+      const pvBtn = actRow.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: isPrev ? "Hide Preview" : "Preview Region" });
+      pvBtn.addEventListener("click", () => {
+        if (state.previewOpenAnnKeys.has(pKey)) state.previewOpenAnnKeys.delete(pKey);
+        else state.previewOpenAnnKeys.add(pKey);
+        onRefresh();
+      });
+      if (isPrev) {
+        const pHost = card.createDiv({ cls: "tzs-loupe-preview-host tzs-mt-sm" });
+        pHost.createDiv({ cls: "tzs-muted", text: "Rendering PDF region via loadPdfJs()\u2026" });
+        plugin.renderPdfCropInto(pHost, {
+          libraryScope: ann.libraryScope,
+          attachmentKey: ann.attachmentKey,
+          pageLabel: ann.pageLabel || "1",
+          position: ann.position
+        });
+      }
+    }
+  }
+}
 var TaxonomyZoteroSyncView = class extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
     this.activeTab = "sync";
-    this.libraryFilter = "all";
+    this.selectedRowKeys = /* @__PURE__ */ new Set();
+    this.inspectorState = {
+      slotFilter: "all",
+      originFilter: "all",
+      previewOpenAnnKeys: /* @__PURE__ */ new Set()
+    };
+    this._pendingFocus = null;
     this.statusFilter = "all";
     this.slotFilter = "all";
     this.queryText = "";
     this.searchQuery = "";
-    this.selectedItemId = null;
     this.selectedHitId = null;
     this.drawerCollapsed = false;
     this.splitLeftPct = 56;
@@ -2218,7 +2776,14 @@ var TaxonomyZoteroSyncView = class extends ItemView {
     }
   }
   async onOpen() {
+    const wasOnline = Boolean(this.plugin.zoteroLocalOnline);
     this.render();
+    this.plugin.probeLocalApi().then((ok) => {
+      if (ok !== wasOnline && this.containerEl && this.containerEl.isConnected) {
+        this.render();
+      }
+    }).catch(() => {
+    });
   }
   render() {
     const container = this.containerEl.children[1];
@@ -2291,7 +2856,7 @@ var TaxonomyZoteroSyncView = class extends ItemView {
   renderTabTray(root) {
     const tray = root.createDiv({ cls: "tzs-cc-tabs" });
     const tabs = [
-      { id: "sync", label: "Sync & Libraries" },
+      { id: "sync", label: "Library & Sync" },
       { id: "search", label: "Search & Loupe" },
       { id: "dual-pdf", label: "Dual-PDF Split" },
       { id: "eink", label: "E-Ink Import" },
@@ -2352,85 +2917,267 @@ var TaxonomyZoteroSyncView = class extends ItemView {
     titleRow.createEl("h3", { cls: "tzs-page-banner-title", text: meta.heading });
     copy.createDiv({ cls: "tzs-page-banner-desc", text: meta.desc });
   }
-  // ── Tab 1: Sync & Libraries ────────────────────────────────────────────
+  // ── Tab 1: Zotero-Native 3-Pane Library Browser & Sync ────────────────
   renderSyncTab(body) {
-    const rows = this.plugin.getSyncMatrixRows();
-    const filterBar = body.createDiv({ cls: "tzs-cc-filter-bar" });
-    const searchInput = filterBar.createEl("input", { cls: "tzs-cc-search-input", type: "text" });
-    searchInput.placeholder = "Filter sources, citekeys, collections...";
-    searchInput.value = this.queryText;
-    const libGroup = filterBar.createDiv({ cls: "tzs-cc-pill-group" });
-    const libs = [{ apiPath: "all", name: "All Libs" }].concat(this.plugin.getIndexedLibraries());
-    for (let i = 0; i < libs.length; i++) {
-      const l = libs[i];
-      const count = l.apiPath === "all" ? rows.length : rows.filter((r) => r.libraryScope === l.apiPath).length;
-      const pill = libGroup.createEl("button", { cls: "tzs-cc-pill", text: l.name + " (" + count + ")" });
-      if (this.libraryFilter === l.apiPath) pill.addClass("is-active");
-      if (count === 0 && l.apiPath !== "all") pill.addClass("is-zero");
-      pill.addEventListener("click", () => {
-        this.libraryFilter = l.apiPath;
-        this.render();
-      });
+    const s = this.plugin.settings;
+    const bs = this.plugin.browserState;
+    const allRows = this.plugin.getSyncMatrixRows();
+    const libs = this.plugin.getIndexedLibraries();
+    const { libTrees, colLabelByKey } = buildLibraryTrees(libs, allRows);
+    const collectionsDocked = this.plugin.isCollectionsDockedInSidebar();
+    const inspectorDocked = this.plugin.isInspectorDockedInSidebar();
+    let activeCollectionKeySet = null;
+    if (bs.activeCollectionKey && bs.libraryFilter !== "all") {
+      activeCollectionKeySet = core.collectDescendantCollectionKeys(
+        libTrees.get(bs.libraryFilter) || [],
+        bs.activeCollectionKey
+      );
     }
-    const stGroup = filterBar.createDiv({ cls: "tzs-cc-pill-group" });
-    const statuses = [
-      { id: "all", label: "All" },
-      { id: "synced", label: "Synced" },
-      { id: "pending", label: "Pending Delta" },
-      { id: "missing", label: "Unimported" }
-    ];
-    for (let i = 0; i < statuses.length; i++) {
-      const st = statuses[i];
-      const count = st.id === "all" ? rows.length : rows.filter((r) => r.status === st.id).length;
-      const pill = stGroup.createEl("button", { cls: "tzs-cc-pill", text: st.label + " (" + count + ")" });
-      if (this.statusFilter === st.id) pill.addClass("is-active");
-      if (count === 0 && st.id !== "all") pill.addClass("is-zero");
-      pill.addEventListener("click", () => {
-        this.statusFilter = st.id;
-        this.render();
-      });
-    }
-    const filtered = rows.filter((r) => {
-      if (this.libraryFilter !== "all" && r.libraryScope !== this.libraryFilter) return false;
-      if (this.statusFilter !== "all" && r.status !== this.statusFilter) return false;
-      if (this.queryText.trim()) {
-        const q = this.queryText.toLowerCase();
-        const hay = (r.displayLabel + " " + r.citekey + " " + r.collectionLabel + " " + r.libraryName).toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
-      }
-      return true;
+    const filteredRaw = core.filterLibraryRows(allRows, {
+      libraryScope: bs.libraryFilter,
+      collectionKey: bs.activeCollectionKey,
+      collectionKeySet: activeCollectionKeySet,
+      virtualScope: bs.activeVirtualScope,
+      tag: bs.activeTagFilter,
+      query: this.queryText
     });
-    const split = body.createDiv({ cls: "tzs-cc-split has-studio" });
-    split.style.setProperty("--tzs-cc-split-left", this.splitLeftPct + "%");
-    const leftPane = split.createDiv({ cls: "tzs-cc-matrix-pane tzs-cc-body-scroll" });
-    const tableWrap = leftPane.createDiv({ cls: "tzs-cc-table-wrap" });
-    const table = tableWrap.createEl("table", { cls: "tzs-cc-table" });
-    const thead = table.createEl("thead");
-    const hrow = thead.createEl("tr");
-    ["Source (Author, Year \u2014 Title)", "Library", "Anns", "Status", "Actions"].forEach((h) => hrow.createEl("th", { text: h }));
-    const tbody = table.createEl("tbody");
-    if (!filtered.length) {
-      const tr = tbody.createEl("tr");
-      const td = tr.createEl("td", { cls: "tzs-empty", text: rows.length ? "No sources match active filters." : "No Zotero items indexed yet. Start Zotero Desktop (Local API enabled) and click Sync Now." });
-      td.colSpan = 5;
-    } else {
-      for (let i = 0; i < filtered.length; i++) {
-        const item = filtered[i];
-        const tr = tbody.createEl("tr");
-        if (this.selectedItemId === item.id) tr.addClass("is-selected-row");
-        tr.addEventListener("click", () => {
-          this.selectedItemId = item.id;
-          this.drawerCollapsed = false;
+    const sortBy = s.sortBy || "dateModified";
+    const sortDir = s.sortDir === "asc" ? "asc" : "desc";
+    const filtered = core.sortLibraryRows(filteredRaw, sortBy, sortDir);
+    const shownCount = Math.min(filtered.length, bs.tableDisplayLimit);
+    const visibleRows = filtered.slice(0, shownCount);
+    const selectedItem = filtered.find((r) => r.id === bs.selectedItemId) || allRows.find((r) => r.id === bs.selectedItemId) || visibleRows[0] || null;
+    if (selectedItem && !bs.selectedItemId) bs.selectedItemId = selectedItem.id;
+    const itemAnns = selectedItem ? this.plugin.getAnnotationsForItem(selectedItem.libraryScope, selectedItem.key) : [];
+    const leftPx = Math.max(150, Math.min(340, Number(s.leftPanePx) || 220));
+    const rightPx = Math.max(230, Math.min(520, Number(s.rightPanePx) || 320));
+    const threePane = body.createDiv({ cls: "tzs-3pane" });
+    threePane.style.setProperty("--tzs-left-px", leftPx + "px");
+    threePane.style.setProperty("--tzs-right-px", rightPx + "px");
+    if (!collectionsDocked) {
+      if (s.leftPaneCollapsed) {
+        const lRail = threePane.createDiv({ cls: "tzs-cc-collapsed-drawer is-left" });
+        const expBtn = lRail.createEl("button", { cls: "tzs-cc-drawer-expand-btn", text: "\u203A" });
+        setObsTip(expBtn, "Expand Libraries & Collections tree");
+        const expandLeft = async () => {
+          s.leftPaneCollapsed = false;
+          await this.plugin.saveSettings();
+          this.render();
+        };
+        expBtn.addEventListener("click", expandLeft);
+        const lLbl = lRail.createDiv({ cls: "tzs-cc-drawer-vlabel", text: "COLLECTIONS" });
+        lLbl.addEventListener("click", expandLeft);
+      } else {
+        const treePane = threePane.createDiv({ cls: "tzs-tree-pane" });
+        const tHead = treePane.createDiv({ cls: "tzs-tree-head" });
+        tHead.createSpan({ cls: "tzs-studio-title", text: "Libraries & Collections" });
+        const lActs = tHead.createDiv({ cls: "tzs-head-actions" });
+        const dockLBtn = lActs.createEl("button", { cls: "tzs-cc-drawer-expand-btn" });
+        applyIcon(dockLBtn, "panel-left", "L");
+        setObsTip(dockLBtn, "Dock Collections to Obsidian Left Sidebar");
+        dockLBtn.addEventListener("click", () => this.plugin.dockCollectionsToLeftSidebar());
+        const colLeftBtn = lActs.createEl("button", { cls: "tzs-cc-drawer-expand-btn", text: "\u2039" });
+        setObsTip(colLeftBtn, "Collapse Collections tree to slim rail");
+        colLeftBtn.addEventListener("click", async () => {
+          s.leftPaneCollapsed = true;
+          await this.plugin.saveSettings();
           this.render();
         });
-        const tdMeta = tr.createEl("td", { cls: "tzs-cc-meta-cell" });
-        const top = tdMeta.createDiv({ cls: "tzs-cc-title-line" });
-        top.createSpan({ cls: "tzs-cc-item-name", text: item.displayLabel });
-        const sub = tdMeta.createDiv({ cls: "tzs-cc-pack-sub" });
+        const tBody = treePane.createDiv({ cls: "tzs-tree-body" });
+        renderCollectionsTreeBody(this.plugin, tBody, allRows, libs, libTrees, () => this.plugin.refreshWorkspaceViews());
+        const lResizer = threePane.createDiv({ cls: "tzs-cc-resizer" });
+        setObsTip(lResizer, "Drag to resize Collections tree \xB7 Double-click to reset");
+        this.bindPixelResizer(lResizer, threePane, "--tzs-left-px", 150, 340, 220, false, async (px) => {
+          s.leftPanePx = px;
+          await this.plugin.saveSettings();
+        });
+      }
+    }
+    const centerPane = threePane.createDiv({ cls: "tzs-center-pane" });
+    const toolbar = centerPane.createDiv({ cls: "tzs-center-toolbar" });
+    const searchInput = toolbar.createEl("input", { cls: "tzs-cc-search-input tzs-center-search", type: "text" });
+    searchInput.placeholder = "Search title, author, citekey, tag\u2026";
+    searchInput.value = this.queryText;
+    const crumbs = toolbar.createDiv({ cls: "tzs-cc-pill-group" });
+    if (collectionsDocked) {
+      const lChip = crumbs.createEl("button", { cls: "tzs-cc-pill is-active tzs-dock-chip" });
+      applyIcon(lChip.createSpan({ cls: "tzs-dock-icon" }), "panel-left", "L");
+      lChip.createSpan({ text: " Collections in Left Sidebar" });
+      setObsTip(lChip, "Reveal Zotero Collections in Obsidian Left Sidebar");
+      lChip.addEventListener("click", () => this.plugin.dockCollectionsToLeftSidebar());
+    }
+    if (inspectorDocked) {
+      const rChip = crumbs.createEl("button", { cls: "tzs-cc-pill is-active tzs-dock-chip" });
+      applyIcon(rChip.createSpan({ cls: "tzs-dock-icon" }), "panel-right", "R");
+      rChip.createSpan({ text: " Inspector in Right Sidebar" });
+      setObsTip(rChip, "Reveal Zotero Inspector in Obsidian Right Sidebar");
+      rChip.addEventListener("click", () => this.plugin.dockInspectorToRightSidebar());
+    }
+    if (bs.activeCollectionKey) {
+      const cLabel = colLabelByKey.get(bs.libraryFilter + ":" + bs.activeCollectionKey) || bs.activeCollectionKey;
+      const chip = crumbs.createEl("button", { cls: "tzs-cc-pill is-active", text: "Collection: " + cLabel + " \xD7" });
+      chip.addEventListener("click", () => {
+        bs.activeCollectionKey = null;
+        this.plugin.refreshWorkspaceViews();
+      });
+    }
+    if (bs.activeVirtualScope) {
+      const vLabels = { unfiled: "Unfiled", "with-pdf": "With PDFs", synced: "Synced Notes", pending: "Pending Delta", unimported: "Unimported" };
+      const chip = crumbs.createEl("button", { cls: "tzs-cc-pill is-active", text: "View: " + (vLabels[bs.activeVirtualScope] || bs.activeVirtualScope) + " \xD7" });
+      chip.addEventListener("click", () => {
+        bs.activeVirtualScope = null;
+        this.plugin.refreshWorkspaceViews();
+      });
+    }
+    if (bs.activeTagFilter) {
+      const chip = crumbs.createEl("button", { cls: "tzs-cc-pill is-active", text: "Tag: " + bs.activeTagFilter + " \xD7" });
+      chip.addEventListener("click", () => {
+        bs.activeTagFilter = null;
+        this.plugin.refreshWorkspaceViews();
+      });
+    }
+    crumbs.createSpan({ cls: "tzs-cc-cell-pill is-disabled", text: filtered.length + " items" });
+    if (this.selectedRowKeys.size > 0) {
+      const batchBar = centerPane.createDiv({ cls: "tzs-batch-bar" });
+      batchBar.createSpan({ cls: "tzs-cc-cell-pill is-ok", text: this.selectedRowKeys.size + " selected" });
+      const selectedRows = allRows.filter((r) => this.selectedRowKeys.has(r.id));
+      const syncSelBtn = batchBar.createEl("button", { cls: "tzs-btn is-primary tzs-cc-mini-btn", text: "Sync Selected" });
+      syncSelBtn.addEventListener("click", async () => {
+        syncSelBtn.disabled = true;
+        let done = 0;
+        for (let i = 0; i < selectedRows.length; i++) {
+          const f = await this.plugin.syncItem(selectedRows[i].libraryScope, selectedRows[i].key);
+          if (f) done++;
+        }
+        new Notice("Batch synced " + done + " of " + selectedRows.length + " item(s).");
+        this.selectedRowKeys.clear();
+        this.render();
+      });
+      const openSelBtn = batchBar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Zotero" });
+      openSelBtn.addEventListener("click", async () => {
+        const cap = Math.min(5, selectedRows.length);
+        for (let i = 0; i < cap; i++) {
+          await this.plugin.openZoteroTarget(selectedRows[i].selectUri);
+        }
+        if (selectedRows.length > 5) new Notice("Opened first 5 of " + selectedRows.length + " selected items in Zotero.");
+      });
+      const copyCkBtn = batchBar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Copy Citekeys" });
+      copyCkBtn.addEventListener("click", async () => {
+        const citeList = selectedRows.map((r) => "@" + r.citekey).join(", ");
+        await copyTextSafe(citeList, getSafeDoc(copyCkBtn));
+        new Notice("Copied " + selectedRows.length + " citekey(s).");
+      });
+      const clrBtn = batchBar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Clear" });
+      clrBtn.addEventListener("click", () => {
+        this.selectedRowKeys.clear();
+        this.render();
+      });
+    }
+    const tableWrap = centerPane.createDiv({ cls: "tzs-cc-table-wrap tzs-center-table-wrap" });
+    tableWrap.setAttribute("tabindex", "0");
+    const table = tableWrap.createEl("table", { cls: "tzs-cc-table" });
+    const hrow = table.createEl("thead").createEl("tr");
+    const thChk = hrow.createEl("th", { cls: "tzs-col-chk" });
+    const allChk = thChk.createEl("input", { type: "checkbox" });
+    allChk.checked = visibleRows.length > 0 && visibleRows.every((r) => this.selectedRowKeys.has(r.id));
+    allChk.addEventListener("change", () => {
+      if (allChk.checked) {
+        for (let i = 0; i < visibleRows.length; i++) this.selectedRowKeys.add(visibleRows[i].id);
+      } else {
+        for (let i = 0; i < visibleRows.length; i++) this.selectedRowKeys.delete(visibleRows[i].id);
+      }
+      this.render();
+    });
+    const columns = [
+      { id: "title", label: "Title", sortable: true },
+      { id: "creators", label: "Creator(s)", sortable: true },
+      { id: "year", label: "Year", sortable: true },
+      { id: "pdf", label: "PDF", sortable: false },
+      { id: "annotationCount", label: "Anns", sortable: true },
+      { id: "status", label: "Status", sortable: true }
+    ];
+    for (let i = 0; i < columns.length; i++) {
+      const col = columns[i];
+      const th = hrow.createEl("th");
+      if (col.sortable) {
+        th.addClass("tzs-th-sortable");
+        const arrow = sortBy === col.id ? sortDir === "asc" ? " \u25B2" : " \u25BC" : "";
+        th.textContent = col.label + arrow;
+        if (sortBy === col.id) th.addClass("is-sorted");
+        th.addEventListener("click", async () => {
+          if (s.sortBy === col.id) s.sortDir = s.sortDir === "asc" ? "desc" : "asc";
+          else {
+            s.sortBy = col.id;
+            s.sortDir = col.id === "year" || col.id === "annotationCount" || col.id === "status" ? "desc" : "asc";
+          }
+          await this.plugin.saveSettings();
+          this.render();
+        });
+      } else {
+        th.textContent = col.label;
+      }
+    }
+    const tbody = table.createEl("tbody");
+    if (!visibleRows.length) {
+      const td = tbody.createEl("tr").createEl("td", {
+        cls: "tzs-empty",
+        text: allRows.length ? "No items match the active filters." : "No Zotero items indexed yet. Start Zotero Desktop (Local API enabled) and click Sync Now."
+      });
+      td.colSpan = 7;
+    } else {
+      for (let i = 0; i < visibleRows.length; i++) {
+        const item = visibleRows[i];
+        const tr = tbody.createEl("tr");
+        tr.dataset.rowId = item.id;
+        if (selectedItem && selectedItem.id === item.id) tr.addClass("is-selected-row");
+        tr.addEventListener("click", () => {
+          bs.selectedItemId = item.id;
+          this.plugin.refreshWorkspaceViews();
+        });
+        tr.addEventListener("dblclick", async () => {
+          if (item.notePath) {
+            const f = this.app.vault.getAbstractFileByPath(item.notePath);
+            if (f instanceof TFile) {
+              await this.app.workspace.getLeaf(false).openFile(f);
+              return;
+            }
+          }
+          const created = await this.plugin.syncItem(item.libraryScope, item.key);
+          if (created) await this.app.workspace.getLeaf(false).openFile(created);
+          this.render();
+        });
+        const tdC = tr.createEl("td", { cls: "tzs-col-chk" });
+        const chk = tdC.createEl("input", { type: "checkbox" });
+        chk.checked = this.selectedRowKeys.has(item.id);
+        chk.addEventListener("click", (ev) => ev.stopPropagation());
+        chk.addEventListener("change", () => {
+          if (chk.checked) this.selectedRowKeys.add(item.id);
+          else this.selectedRowKeys.delete(item.id);
+          this.render();
+        });
+        const tdTitle = tr.createEl("td", { cls: "tzs-cc-meta-cell" });
+        const meta = core.getItemTypeMeta(item.itemType);
+        const top = tdTitle.createDiv({ cls: "tzs-cc-title-line" });
+        const ic = top.createSpan({ cls: "tzs-type-icon", text: meta.icon + " " });
+        setObsTip(ic, meta.label);
+        top.createSpan({ cls: "tzs-cc-item-name", text: item.title || item.displayLabel });
+        const sub = tdTitle.createDiv({ cls: "tzs-cc-pack-sub" });
         sub.createSpan({ cls: "tzs-cc-item-id", text: item.citekey });
-        if (item.collectionLabel) sub.createSpan({ cls: "tzs-muted", text: item.collectionLabel });
-        tr.createEl("td", { text: item.libraryScope });
-        tr.createEl("td", { text: String(item.annotationCount) });
+        if (item.collectionLabel) sub.createSpan({ cls: "tzs-muted tzs-col-sub", text: item.collectionLabel });
+        tr.createEl("td", { cls: "tzs-td-creator", text: item.creators || "\u2014" });
+        tr.createEl("td", { cls: "tzs-td-year", text: item.year || "\u2014" });
+        const tdPdf = tr.createEl("td", { cls: "tzs-td-pdf" });
+        if (item.hasPdf) {
+          const pdfBtn = tdPdf.createEl("button", { cls: "tzs-cc-cell-pill is-disabled tzs-pdf-badge", text: "PDF" });
+          setObsTip(pdfBtn, "Open primary PDF in Zotero Reader");
+          pdfBtn.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            if (item.pdfUri) await this.plugin.openZoteroTarget(item.pdfUri);
+          });
+        } else {
+          tdPdf.createSpan({ cls: "tzs-muted", text: "\u2014" });
+        }
+        tr.createEl("td", { cls: "tzs-td-anns", text: String(item.annotationCount) });
         const tdStatus = tr.createEl("td", { cls: "tzs-cc-status-cell" });
         const pillCls = item.status === "synced" ? "is-ok" : item.status === "pending" ? "is-outdated" : "is-missing";
         const pillTxt = item.status === "synced" ? "Synced" : item.status === "pending" ? "Delta" : "+ Import";
@@ -2441,101 +3188,118 @@ var TaxonomyZoteroSyncView = class extends ItemView {
           await this.plugin.syncItem(item.libraryScope, item.key);
           this.render();
         });
-        const tdAct = tr.createEl("td", { cls: "tzs-cc-actions-cell" });
-        const actRow = tdAct.createDiv({ cls: "tzs-btn-row" });
-        const zBtn = actRow.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Zotero" });
-        setObsTip(zBtn, "Select item in Zotero Desktop");
-        zBtn.addEventListener("click", async (ev) => {
-          ev.stopPropagation();
-          await this.plugin.openZoteroTarget(item.selectUri);
-        });
-        if (item.notePath) {
-          const oBtn = actRow.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Note" });
-          setObsTip(oBtn, "Open synced Literature Note");
-          oBtn.addEventListener("click", async (ev) => {
-            ev.stopPropagation();
-            const f = this.app.vault.getAbstractFileByPath(item.notePath);
-            if (f instanceof TFile) await this.app.workspace.getLeaf(false).openFile(f);
-          });
-        }
       }
     }
-    if (!this.drawerCollapsed) {
-      const vResizer = split.createDiv({ cls: "tzs-cc-resizer" });
-      setObsTip(vResizer, "Drag to resize table / inspector split \xB7 Double-click to reset");
-      this.bindVerticalResizer(vResizer, split, (pct) => {
-        this.splitLeftPct = pct;
-      }, 56);
-    }
-    const selectedItem = filtered.find((r) => r.id === this.selectedItemId) || rows.find((r) => r.id === this.selectedItemId) || filtered[0] || null;
-    const itemAnns = selectedItem ? this.plugin.getAnnotationsForItem(selectedItem.libraryScope, selectedItem.key) : [];
-    if (this.drawerCollapsed) {
-      const rail = split.createDiv({ cls: "tzs-cc-collapsed-drawer" });
-      const expBtn = rail.createEl("button", { cls: "tzs-cc-drawer-expand-btn", text: "\u2039" });
-      setObsTip(expBtn, "Expand Item Inspector Drawer");
-      expBtn.addEventListener("click", () => {
-        this.drawerCollapsed = false;
-        this.render();
-      });
-      const vLabel = rail.createDiv({
-        cls: "tzs-cc-drawer-vlabel",
-        text: "INSPECTOR (" + itemAnns.length + ")"
-      });
-      vLabel.addEventListener("click", () => {
-        this.drawerCollapsed = false;
-        this.render();
-      });
-    } else {
-      const drawer = split.createDiv({ cls: "tzs-cc-studio-pane" });
-      const dHead = drawer.createDiv({ cls: "tzs-cc-studio-head" });
-      dHead.createSpan({ cls: "tzs-studio-title", text: selectedItem ? selectedItem.displayLabel : "Item Inspector" });
-      const colBtn = dHead.createEl("button", { cls: "tzs-cc-drawer-expand-btn", text: "\u203A" });
-      setObsTip(colBtn, "Collapse Inspector Drawer to slim rail");
-      colBtn.addEventListener("click", () => {
-        this.drawerCollapsed = true;
-        this.render();
-      });
-      const dBody = drawer.createDiv({ cls: "tzs-cc-studio-body tzs-cc-body-scroll" });
-      if (!selectedItem) {
-        dBody.createDiv({ cls: "tzs-empty", text: "Select any source row to inspect annotations and write-back controls." });
-      } else {
-        const metaCard = dBody.createDiv({ cls: "tzs-inspector-meta" });
-        metaCard.createDiv({ cls: "tzs-muted", text: "Key: " + selectedItem.key + " \xB7 Citekey: " + selectedItem.citekey + " \xB7 Library: " + selectedItem.libraryScope });
-        if (selectedItem.doi) metaCard.createDiv({ cls: "tzs-muted", text: "DOI: " + selectedItem.doi });
-        const bar = dBody.createDiv({ cls: "tzs-btn-row tzs-mt-sm" });
-        const syncOneBtn = bar.createEl("button", { cls: "tzs-btn is-primary tzs-cc-mini-btn", text: "Sync Literature Note" });
-        syncOneBtn.addEventListener("click", async () => {
-          await this.plugin.syncItem(selectedItem.libraryScope, selectedItem.key);
-          this.render();
-        });
-        const tagBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "+ Tag" });
-        tagBtn.addEventListener("click", () => this.plugin.promptAddTag(selectedItem.libraryScope, selectedItem.key));
-        const colBtn2 = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "+ Collection" });
-        colBtn2.addEventListener("click", () => this.plugin.promptAddCollection(selectedItem.libraryScope, selectedItem.key));
-        const relBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "+ dc:relation" });
-        relBtn.addEventListener("click", () => this.plugin.promptAddRelation(selectedItem.libraryScope, selectedItem.key));
-        dBody.createDiv({ cls: "tzs-section-label tzs-mt-sm", text: "Annotations (" + itemAnns.length + ")" });
-        if (!itemAnns.length) {
-          dBody.createDiv({ cls: "tzs-empty", text: "No PDF annotations found on this source yet." });
-        } else {
-          for (let i = 0; i < itemAnns.length; i++) {
-            const ann = itemAnns[i];
-            const card = dBody.createDiv({ cls: "tzs-ann-card" });
-            card.style.borderLeftColor = ann.color;
-            const cTop = card.createDiv({ cls: "tzs-hit-top" });
-            makeDotSpan(cTop, ann.color);
-            cTop.createSpan({ cls: "tzs-hit-source", text: ann.slotName + " \xB7 p. " + (ann.pageLabel || "?") });
-            if (ann.text) card.createDiv({ cls: "tzs-hit-quote", text: "\u201C" + ann.text + "\u201D" });
-            if (ann.comment) card.createDiv({ cls: "tzs-hit-comment", text: ann.comment });
+    tableWrap.addEventListener("keydown", async (ev) => {
+      if (!visibleRows.length) return;
+      const idx = visibleRows.findIndex((r) => selectedItem && r.id === selectedItem.id);
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        const next = visibleRows[Math.min(visibleRows.length - 1, idx + 1)];
+        bs.selectedItemId = next.id;
+        this._pendingFocus = { role: "table-nav" };
+        this.plugin.refreshWorkspaceViews();
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const prev = visibleRows[Math.max(0, idx - 1)];
+        bs.selectedItemId = prev.id;
+        this._pendingFocus = { role: "table-nav" };
+        this.plugin.refreshWorkspaceViews();
+      } else if (ev.key === "Enter" && selectedItem) {
+        ev.preventDefault();
+        if (selectedItem.notePath) {
+          const f = this.app.vault.getAbstractFileByPath(selectedItem.notePath);
+          if (f instanceof TFile) {
+            await this.app.workspace.getLeaf(false).openFile(f);
+            return;
           }
         }
+        const created = await this.plugin.syncItem(selectedItem.libraryScope, selectedItem.key);
+        if (created) await this.app.workspace.getLeaf(false).openFile(created);
+        this.render();
       }
+    });
+    if (filtered.length > shownCount) {
+      const pager = centerPane.createDiv({ cls: "tzs-pager-bar" });
+      pager.createSpan({ cls: "tzs-muted", text: "Showing " + shownCount + " of " + filtered.length + " items" });
+      const moreBtn = pager.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Load +200" });
+      moreBtn.addEventListener("click", () => {
+        bs.tableDisplayLimit += 200;
+        this.render();
+      });
+      const allRowBtn = pager.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Show all" });
+      allRowBtn.addEventListener("click", () => {
+        bs.tableDisplayLimit = filtered.length;
+        this.render();
+      });
     }
     searchInput.addEventListener("input", () => {
       this.queryText = searchInput.value;
+      const pos = searchInput.selectionStart;
+      bs.tableDisplayLimit = 200;
       clearTimeout(this._filterTimer);
-      this._filterTimer = setTimeout(() => this.render(), 180);
+      this._filterTimer = setTimeout(() => {
+        this._pendingFocus = { role: "main-search", selStart: pos, selEnd: pos };
+        this.render();
+      }, 140);
     });
+    if (this._pendingFocus) {
+      const pf = this._pendingFocus;
+      if (pf.role === "main-search") {
+        this._pendingFocus = null;
+        searchInput.focus();
+        try {
+          searchInput.setSelectionRange(pf.selStart, pf.selEnd);
+        } catch (_err) {
+        }
+      } else if (pf.role === "table-nav") {
+        this._pendingFocus = null;
+        tableWrap.focus();
+        const selTr = tbody.querySelector("tr.is-selected-row");
+        if (selTr && typeof selTr.scrollIntoView === "function") selTr.scrollIntoView({ block: "nearest" });
+      }
+    }
+    if (!inspectorDocked) {
+      if (!s.rightPaneCollapsed) {
+        const rResizer = threePane.createDiv({ cls: "tzs-cc-resizer" });
+        setObsTip(rResizer, "Drag to resize Item Inspector \xB7 Double-click to reset");
+        this.bindPixelResizer(rResizer, threePane, "--tzs-right-px", 230, 520, 320, true, async (px) => {
+          s.rightPanePx = px;
+          await this.plugin.saveSettings();
+        });
+      }
+      if (s.rightPaneCollapsed) {
+        const rail = threePane.createDiv({ cls: "tzs-cc-collapsed-drawer" });
+        const expBtn = rail.createEl("button", { cls: "tzs-cc-drawer-expand-btn", text: "\u2039" });
+        setObsTip(expBtn, "Expand Item Inspector Drawer");
+        const expandRight = async () => {
+          s.rightPaneCollapsed = false;
+          await this.plugin.saveSettings();
+          this.render();
+        };
+        expBtn.addEventListener("click", expandRight);
+        const vLabel = rail.createDiv({ cls: "tzs-cc-drawer-vlabel", text: "INSPECTOR (" + itemAnns.length + ")" });
+        vLabel.addEventListener("click", expandRight);
+      } else {
+        const drawer = threePane.createDiv({ cls: "tzs-cc-studio-pane tzs-right-pane" });
+        const dHead = drawer.createDiv({ cls: "tzs-cc-studio-head" });
+        dHead.createSpan({ cls: "tzs-studio-title", text: selectedItem ? selectedItem.title || selectedItem.displayLabel : "Item Inspector" });
+        const rActs = dHead.createDiv({ cls: "tzs-head-actions" });
+        const dockRBtn = rActs.createEl("button", { cls: "tzs-cc-drawer-expand-btn" });
+        applyIcon(dockRBtn, "panel-right", "R");
+        setObsTip(dockRBtn, "Dock Inspector to Obsidian Right Sidebar");
+        dockRBtn.addEventListener("click", () => this.plugin.dockInspectorToRightSidebar());
+        const colBtn = rActs.createEl("button", { cls: "tzs-cc-drawer-expand-btn", text: "\u203A" });
+        setObsTip(colBtn, "Collapse Inspector Drawer to slim rail");
+        colBtn.addEventListener("click", async () => {
+          s.rightPaneCollapsed = true;
+          await this.plugin.saveSettings();
+          this.render();
+        });
+        const dBody = drawer.createDiv({ cls: "tzs-cc-studio-body tzs-cc-body-scroll" });
+        renderItemInspectorBody(this.plugin, dBody, selectedItem, this.inspectorState, () => this.render());
+      }
+    }
   }
   // ── Tab 2: Search & Loupe ──────────────────────────────────────────────
   renderSearchLoupeTab(body) {
@@ -2950,6 +3714,34 @@ var TaxonomyZoteroSyncView = class extends ItemView {
       doc.addEventListener("pointerup", onUp);
     });
   }
+  bindPixelResizer(handleEl, hostEl, cssVar, minPx, maxPx, defaultPx, fromRight, onCommit) {
+    handleEl.addEventListener("dblclick", () => {
+      hostEl.style.setProperty(cssVar, defaultPx + "px");
+      onCommit(defaultPx);
+    });
+    handleEl.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      const doc = getSafeDoc(handleEl);
+      if (!doc) return;
+      handleEl.addClass("is-dragging");
+      const startX = ev.clientX;
+      const curRaw = parseInt(String(hostEl.style.getPropertyValue(cssVar) || defaultPx), 10) || defaultPx;
+      let latest = curRaw;
+      const onMove = (mv) => {
+        const dx = mv.clientX - startX;
+        latest = Math.max(minPx, Math.min(maxPx, Math.round(fromRight ? curRaw - dx : curRaw + dx)));
+        hostEl.style.setProperty(cssVar, latest + "px");
+      };
+      const onUp = () => {
+        handleEl.removeClass("is-dragging");
+        doc.removeEventListener("pointermove", onMove);
+        doc.removeEventListener("pointerup", onUp);
+        onCommit(latest);
+      };
+      doc.addEventListener("pointermove", onMove);
+      doc.addEventListener("pointerup", onUp);
+    });
+  }
   bindHorizontalResizer(handleEl, targetEl, onChange, defaultPx) {
     handleEl.addEventListener("dblclick", () => {
       targetEl.style.height = defaultPx + "px";
@@ -2975,6 +3767,94 @@ var TaxonomyZoteroSyncView = class extends ItemView {
       doc.addEventListener("pointermove", onMove);
       doc.addEventListener("pointerup", onUp);
     });
+  }
+};
+var ZoteroCollectionsView = class extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+  }
+  getViewType() {
+    return COLLECTIONS_VIEW_TYPE;
+  }
+  getDisplayText() {
+    return "Zotero Collections";
+  }
+  getIcon() {
+    return "folder-tree";
+  }
+  async onOpen() {
+    this.render();
+    this.plugin.refreshSyncViews();
+  }
+  async onClose() {
+    setTimeout(() => this.plugin.refreshSyncViews(), 0);
+  }
+  render() {
+    const container = this.containerEl.children[1];
+    if (!container) return;
+    container.empty();
+    const pane = container.createDiv({ cls: "tzs-sidebar-pane" });
+    const head = pane.createDiv({ cls: "tzs-sidebar-head" });
+    head.createSpan({ cls: "tzs-studio-title", text: "Zotero Collections" });
+    const acts = head.createDiv({ cls: "tzs-head-actions" });
+    const inlineBtn = acts.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn" });
+    applyIcon(inlineBtn.createSpan({ cls: "tzs-dock-icon" }), "panel-left", "L");
+    inlineBtn.createSpan({ text: " Inline" });
+    setObsTip(inlineBtn, "Move Collections tree back inside Zotero Desk tab");
+    inlineBtn.addEventListener("click", () => this.plugin.undockCollectionsToInline());
+    const body = pane.createDiv({ cls: "tzs-sidebar-body" });
+    const allRows = this.plugin.getSyncMatrixRows();
+    const libs = this.plugin.getIndexedLibraries();
+    const { libTrees } = buildLibraryTrees(libs, allRows);
+    renderCollectionsTreeBody(this.plugin, body, allRows, libs, libTrees, () => this.plugin.refreshWorkspaceViews());
+  }
+};
+var ZoteroInspectorView = class extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.inspectorState = {
+      slotFilter: "all",
+      originFilter: "all",
+      previewOpenAnnKeys: /* @__PURE__ */ new Set()
+    };
+  }
+  getViewType() {
+    return INSPECTOR_VIEW_TYPE;
+  }
+  getDisplayText() {
+    return "Zotero Inspector";
+  }
+  getIcon() {
+    return "book-open";
+  }
+  async onOpen() {
+    this.render();
+    this.plugin.refreshSyncViews();
+  }
+  async onClose() {
+    setTimeout(() => this.plugin.refreshSyncViews(), 0);
+  }
+  render() {
+    const container = this.containerEl.children[1];
+    if (!container) return;
+    container.empty();
+    const selectedItem = this.plugin.getActiveInspectorItem();
+    const pane = container.createDiv({ cls: "tzs-sidebar-pane" });
+    const head = pane.createDiv({ cls: "tzs-sidebar-head" });
+    head.createSpan({
+      cls: "tzs-studio-title",
+      text: selectedItem ? selectedItem.title || selectedItem.displayLabel : "Zotero Inspector"
+    });
+    const acts = head.createDiv({ cls: "tzs-head-actions" });
+    const inlineBtn = acts.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn" });
+    applyIcon(inlineBtn.createSpan({ cls: "tzs-dock-icon" }), "panel-right", "R");
+    inlineBtn.createSpan({ text: " Inline" });
+    setObsTip(inlineBtn, "Move Item Inspector back inside Zotero Desk tab");
+    inlineBtn.addEventListener("click", () => this.plugin.undockInspectorToInline());
+    const body = pane.createDiv({ cls: "tzs-sidebar-body" });
+    renderItemInspectorBody(this.plugin, body, selectedItem, this.inspectorState, () => this.render());
   }
 };
 var TaxonomyZoteroSyncSettingTab = class extends PluginSettingTab {
@@ -3100,8 +3980,24 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     this.pdfDocCache = /* @__PURE__ */ new Map();
     this._loupeEl = null;
     this._loupeTimer = null;
+    this._tagTimer = null;
+    this._pendingTreeFocus = null;
+    this._refreshingViews = false;
+    this.browserState = {
+      libraryFilter: "all",
+      activeCollectionKey: null,
+      activeVirtualScope: null,
+      activeTagFilter: null,
+      tagQuery: "",
+      tagsExpanded: true,
+      expandedCollections: /* @__PURE__ */ new Set(),
+      selectedItemId: null,
+      tableDisplayLimit: 200
+    };
     await this.loadIndexCache();
     this.registerView(VIEW_TYPE, (leaf) => new TaxonomyZoteroSyncView(leaf, this));
+    this.registerView(COLLECTIONS_VIEW_TYPE, (leaf) => new ZoteroCollectionsView(leaf, this));
+    this.registerView(INSPECTOR_VIEW_TYPE, (leaf) => new ZoteroInspectorView(leaf, this));
     this.addSettingTab(new TaxonomyZoteroSyncSettingTab(this.app, this));
     this.addRibbonIcon("refresh-cw", "Zotero Desk \u2014 Command Center", () => this.openCommandCenter("sync"));
     this.addCommand({
@@ -3134,6 +4030,16 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
       name: "Migrate from ZotLit + ZotFlow Bridge",
       callback: () => this.openCommandCenter("migration")
     });
+    this.addCommand({
+      id: "open-zotero-collections",
+      name: "Dock Zotero Collections to Left Sidebar",
+      callback: () => this.dockCollectionsToLeftSidebar()
+    });
+    this.addCommand({
+      id: "open-zotero-inspector",
+      name: "Dock Zotero Inspector to Right Sidebar",
+      callback: () => this.dockInspectorToRightSidebar()
+    });
     this.registerObsidianProtocolHandler("taxonomy-zotero-sync", async (params) => {
       const parsed = core.parseObsidianProtocolParams(params);
       if (parsed.action === "sync") await this.syncNow({ interactive: true });
@@ -3147,7 +4053,10 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       this.setupHoverLoupeListeners();
       this.refreshWriteBackBar();
-      this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.refreshWriteBackBar()));
+      this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
+        this.refreshWriteBackBar();
+        this.syncActiveItemFromMarkdownLeaf();
+      }));
       this.registerEvent(this.app.workspace.on("window-open", (_win, domWin) => {
         if (domWin && domWin.document) this.bindHoverLoupeOnDoc(domWin.document);
       }));
@@ -3157,6 +4066,7 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     });
   }
   onunload() {
+    clearTimeout(this._tagTimer);
     this.unregisterFromSuiteRegistry();
     this.hideLoupe();
     this.clearPdfCache();
@@ -3489,7 +4399,10 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
         }
         const noteFile = this.findNoteForZoteroKey(keyUp);
         const colKeys = Array.isArray(d.collections) ? d.collections.map((c) => String(c).toUpperCase()) : [];
-        const colLabel = colKeys.length ? colPaths.get(colKeys[0]) || colKeys[0] : "";
+        const colNames = colKeys.map((k) => colPaths.get(k) || k);
+        const colLabel = colNames.length ? colNames[0] : "";
+        const cleanTags = (Array.isArray(d.tags) ? d.tags : []).map((t) => typeof t === "string" ? t.trim() : t && typeof t.tag === "string" ? t.tag.trim() : "").filter(Boolean);
+        const primaryPdf = core.pickPrimaryPdfAttachment(atts);
         let status = "missing";
         if (noteFile) {
           const fm = this.app.metadataCache.getFileCache(noteFile)?.frontmatter || {};
@@ -3500,15 +4413,27 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
         rows.push({
           id: lib.apiPath + ":" + keyUp,
           key: keyUp,
+          itemType: String(d.itemType || "document"),
+          title: String(d.title || d.shortTitle || keyUp),
+          creators: core.formatCreatorsShort(d.creators),
+          year: core.extractYear(d.date),
+          publicationTitle: String(d.publicationTitle || d.bookTitle || d.proceedingsTitle || d.websiteTitle || ""),
           libraryScope: lib.apiPath,
           libraryName: lib.name,
           citekey: core.resolveCitationKey(d),
           displayLabel: core.formatDisplayLabel(d),
+          collectionKeys: colKeys,
+          collectionNames: colNames,
           collectionLabel: colLabel,
+          tags: cleanTags,
+          primaryPdf: primaryPdf ? { key: String(primaryPdf.key || "").toUpperCase(), filename: String(primaryPdf.filename || ""), title: String(primaryPdf.title || "") } : null,
+          hasPdf: Boolean(primaryPdf && primaryPdf.key),
+          pdfUri: primaryPdf && primaryPdf.key ? core.buildZoteroUri("open-pdf", lib, String(primaryPdf.key).toUpperCase()) : null,
           doi: core.extractDoi(d),
           annotationCount: annCount,
           notePath: noteFile ? noteFile.path : null,
           status,
+          dateModified: d.dateModified || "",
           selectUri: core.buildZoteroUri("select", lib, keyUp)
         });
       }
@@ -3541,7 +4466,7 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     }
     const d = rawItem.data || rawItem;
     const atts = items.map((x) => x.data || x).filter((x) => x.itemType === "attachment" && String(x.parentItem || "").toUpperCase() === keyUp);
-    const primaryPdf = atts.find((a) => String(a.contentType || "").includes("pdf")) || atts[0] || null;
+    const primaryPdf = core.pickPrimaryPdfAttachment(atts) || atts[0] || null;
     const attKeys = new Set(atts.map((a) => String(a.key || "").toUpperCase()));
     const anns = items.map((x) => x.data || x).filter((x) => x.itemType === "annotation" && attKeys.has(String(x.parentItem || "").toUpperCase()));
     const colPaths = core.buildCollectionPaths(lib.collections || []);
@@ -3579,6 +4504,106 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     this.app.workspace.revealLeaf(leaf);
     if (tabId && leaf.view && typeof leaf.view.setTab === "function") {
       leaf.view.setTab(tabId);
+    }
+  }
+  isCollectionsDockedInSidebar() {
+    return this.app.workspace.getLeavesOfType(COLLECTIONS_VIEW_TYPE).length > 0;
+  }
+  isInspectorDockedInSidebar() {
+    return this.app.workspace.getLeavesOfType(INSPECTOR_VIEW_TYPE).length > 0;
+  }
+  async dockCollectionsToLeftSidebar() {
+    const existing = this.app.workspace.getLeavesOfType(COLLECTIONS_VIEW_TYPE)[0];
+    const leaf = existing || this.app.workspace.getLeftLeaf(false);
+    if (!leaf) return;
+    await leaf.setViewState({ type: COLLECTIONS_VIEW_TYPE, active: true });
+    this.app.workspace.revealLeaf(leaf);
+    this.refreshSyncViews();
+  }
+  undockCollectionsToInline() {
+    this.app.workspace.detachLeavesOfType(COLLECTIONS_VIEW_TYPE);
+    this.settings.leftPaneCollapsed = false;
+    this.saveSettings().catch(() => {
+    });
+    this.refreshSyncViews();
+  }
+  async dockInspectorToRightSidebar() {
+    const existing = this.app.workspace.getLeavesOfType(INSPECTOR_VIEW_TYPE)[0];
+    const leaf = existing || this.app.workspace.getRightLeaf(false);
+    if (!leaf) return;
+    await leaf.setViewState({ type: INSPECTOR_VIEW_TYPE, active: true });
+    this.app.workspace.revealLeaf(leaf);
+    this.refreshSyncViews();
+  }
+  undockInspectorToInline() {
+    this.app.workspace.detachLeavesOfType(INSPECTOR_VIEW_TYPE);
+    this.settings.rightPaneCollapsed = false;
+    this.saveSettings().catch(() => {
+    });
+    this.refreshSyncViews();
+  }
+  getActiveInspectorItem() {
+    const allRows = this.getSyncMatrixRows();
+    if (!allRows.length) return null;
+    const id = this.browserState && this.browserState.selectedItemId;
+    if (id) {
+      const hit = allRows.find((r) => r.id === id);
+      if (hit) return hit;
+    }
+    return allRows[0] || null;
+  }
+  syncActiveItemFromMarkdownLeaf() {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view || !view.file) return;
+    const fm = this.app.metadataCache.getFileCache(view.file)?.frontmatter;
+    const zKey = fm && (fm["zotero-key"] || fm.zotero_key || fm.zoteroKey);
+    if (!zKey) return;
+    const keyUp = String(zKey).toUpperCase();
+    const libPath = String(fm["zotero-library"] || (fm["zotero-group-id"] ? "groups/" + fm["zotero-group-id"] : ""));
+    const allRows = this.getSyncMatrixRows();
+    const match = allRows.find((r) => r.key === keyUp && (!libPath || r.libraryScope === libPath)) || allRows.find((r) => r.key === keyUp);
+    if (match && this.browserState.selectedItemId !== match.id) {
+      this.browserState.selectedItemId = match.id;
+      this.refreshInspectorViews();
+    }
+  }
+  refreshSyncViews() {
+    if (this._refreshingViews) return;
+    this._refreshingViews = true;
+    try {
+      const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+      for (let i = 0; i < leaves.length; i++) {
+        if (leaves[i].view && typeof leaves[i].view.render === "function") leaves[i].view.render();
+      }
+    } finally {
+      this._refreshingViews = false;
+    }
+  }
+  refreshInspectorViews() {
+    if (this._refreshingViews) return;
+    this._refreshingViews = true;
+    try {
+      const leaves = this.app.workspace.getLeavesOfType(INSPECTOR_VIEW_TYPE);
+      for (let i = 0; i < leaves.length; i++) {
+        if (leaves[i].view && typeof leaves[i].view.render === "function") leaves[i].view.render();
+      }
+    } finally {
+      this._refreshingViews = false;
+    }
+  }
+  refreshWorkspaceViews() {
+    if (this._refreshingViews) return;
+    this._refreshingViews = true;
+    try {
+      const types = [VIEW_TYPE, COLLECTIONS_VIEW_TYPE, INSPECTOR_VIEW_TYPE];
+      for (let t = 0; t < types.length; t++) {
+        const leaves = this.app.workspace.getLeavesOfType(types[t]);
+        for (let i = 0; i < leaves.length; i++) {
+          if (leaves[i].view && typeof leaves[i].view.render === "function") leaves[i].view.render();
+        }
+      }
+    } finally {
+      this._refreshingViews = false;
     }
   }
   openSearchModal(initialQuery) {

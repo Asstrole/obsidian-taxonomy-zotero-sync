@@ -15,7 +15,7 @@
 
   const PLUGIN_ID = "taxonomy-zotero-sync";
   const PLUGIN_NAME = "Zotero Desk";
-  const PLUGIN_VERSION = "1.0.2";
+  const PLUGIN_VERSION = "1.1.0";
   const ZOTERO_LOCAL_HOST = "localhost";
   const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
   const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -1545,14 +1545,239 @@
         .trim();
       const parentTitle = String(parent.title || "").trim().toLowerCase();
       if (attTag && attTag.toLowerCase() !== parentTitle) {
-        return "[Zotero] " + base + " · " + attTag;
+        const shortTag = attTag.length > 36 ? attTag.slice(0, 35).trim() + "…" : attTag;
+        return "[Zotero] [" + shortTag + "] " + base;
       }
       const keyUp = String((att && att.key) || "").trim().toUpperCase();
       if (keyUp) {
-        return "[Zotero] " + base + " · " + keyUp;
+        return "[Zotero] [" + keyUp + "] " + base;
       }
     }
     return "[Zotero] " + base;
+  }
+
+  const ITEM_TYPE_META = {
+    journalArticle: { icon: "📄", label: "Article" },
+    book: { icon: "📘", label: "Book" },
+    bookSection: { icon: "📑", label: "Chapter" },
+    conferencePaper: { icon: "🎤", label: "Paper" },
+    thesis: { icon: "🎓", label: "Thesis" },
+    webpage: { icon: "🌐", label: "Web" },
+    magazineArticle: { icon: "📰", label: "Press" },
+    newspaperArticle: { icon: "📰", label: "Press" },
+    preprint: { icon: "🧪", label: "Preprint" },
+    report: { icon: "📝", label: "Report" },
+    manuscript: { icon: "📝", label: "Report" },
+  };
+
+  function getItemTypeMeta(itemType) {
+    const key = String(itemType || "").trim();
+    return ITEM_TYPE_META[key] || { icon: "📎", label: "Item" };
+  }
+
+  function buildCollectionTree(collections, rows, libraryScope) {
+    const colList = Array.isArray(collections) ? collections : [];
+    const rowList = Array.isArray(rows) ? rows : [];
+    const byKey = new Map();
+    const scope = String(libraryScope || "users/0");
+
+    for (let i = 0; i < colList.length; i++) {
+      const raw = (colList[i] && colList[i].data) || colList[i] || {};
+      const key = String(raw.key || "").trim().toUpperCase();
+      if (!key) continue;
+      const parentKey = raw.parentCollection ? String(raw.parentCollection).trim().toUpperCase() : null;
+      byKey.set(key, {
+        key,
+        name: String(raw.name || key),
+        fullPath: "",
+        libraryScope: scope,
+        parentKey: parentKey && parentKey !== key ? parentKey : null,
+        directCount: 0,
+        totalCount: 0,
+        children: [],
+        _directIds: new Set(),
+      });
+    }
+
+    // Populate direct item membership within this library scope.
+    for (let i = 0; i < rowList.length; i++) {
+      const r = rowList[i];
+      if (!r || (r.libraryScope && r.libraryScope !== scope)) continue;
+      const cKeys = Array.isArray(r.collectionKeys) ? r.collectionKeys : [];
+      const rowId = r.id || (scope + ":" + String(r.key || i));
+      for (let j = 0; j < cKeys.length; j++) {
+        const node = byKey.get(String(cKeys[j] || "").trim().toUpperCase());
+        if (node) node._directIds.add(rowId);
+      }
+    }
+
+    // Link children to parents (cycle-safe check before linking).
+    const wouldCycle = (nodeKey, candParentKey) => {
+      let cur = candParentKey;
+      const seen = new Set([nodeKey]);
+      while (cur) {
+        if (seen.has(cur)) return true;
+        seen.add(cur);
+        const p = byKey.get(cur);
+        cur = p ? p.parentKey : null;
+      }
+      return false;
+    };
+
+    const roots = [];
+    for (const node of byKey.values()) {
+      if (node.parentKey && byKey.has(node.parentKey) && !wouldCycle(node.key, node.parentKey)) {
+        byKey.get(node.parentKey).children.push(node);
+      } else {
+        node.parentKey = null;
+        roots.push(node);
+      }
+    }
+
+    const finalize = (node, parentPath, visited) => {
+      if (visited.has(node.key)) return new Set();
+      visited.add(node.key);
+      node.fullPath = parentPath ? parentPath + "/" + node.name : node.name;
+      node.children.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+      const union = new Set(node._directIds);
+      for (let i = 0; i < node.children.length; i++) {
+        const childSet = finalize(node.children[i], node.fullPath, visited);
+        for (const id of childSet) union.add(id);
+      }
+      node.directCount = node._directIds.size;
+      node.totalCount = union.size;
+      delete node._directIds;
+      return union;
+    };
+
+    roots.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    const visited = new Set();
+    for (let i = 0; i < roots.length; i++) {
+      finalize(roots[i], "", visited);
+    }
+    return roots;
+  }
+
+  function collectDescendantCollectionKeys(nodes, targetKey) {
+    const out = new Set();
+    const target = String(targetKey || "").trim().toUpperCase();
+    if (!target) return out;
+    const collectSub = (node, seen) => {
+      if (!node || !node.key || seen.has(node.key)) return;
+      seen.add(node.key);
+      out.add(node.key);
+      const kids = Array.isArray(node.children) ? node.children : [];
+      for (let i = 0; i < kids.length; i++) collectSub(kids[i], seen);
+    };
+    const find = (list, seen) => {
+      const arr = Array.isArray(list) ? list : [];
+      for (let i = 0; i < arr.length; i++) {
+        const n = arr[i];
+        if (!n || seen.has(n.key)) continue;
+        seen.add(n.key);
+        if (String(n.key).toUpperCase() === target) {
+          collectSub(n, new Set());
+          return true;
+        }
+        if (find(n.children, seen)) return true;
+      }
+      return false;
+    };
+    if (!find(nodes, new Set())) out.add(target);
+    return out;
+  }
+
+  function filterLibraryRows(rows, filters) {
+    const list = Array.isArray(rows) ? rows : [];
+    const f = filters && typeof filters === "object" ? filters : {};
+    const libScope = f.libraryScope || "all";
+    const colKey = f.collectionKey ? String(f.collectionKey).trim().toUpperCase() : null;
+    const colSet = f.collectionKeySet instanceof Set ? f.collectionKeySet : null;
+    const vScope = f.virtualScope || null;
+    const tagLower = f.tag ? String(f.tag).trim().toLowerCase() : null;
+    const q = f.query ? String(f.query).trim().toLowerCase() : "";
+
+    return list.filter((r) => {
+      if (!r) return false;
+      if (libScope !== "all" && r.libraryScope !== libScope) return false;
+      if (colKey || colSet) {
+        const rCols = Array.isArray(r.collectionKeys) ? r.collectionKeys.map((c) => String(c || "").trim().toUpperCase()) : [];
+        let hit = false;
+        for (let i = 0; i < rCols.length; i++) {
+          if ((colSet && colSet.has(rCols[i])) || (colKey && rCols[i] === colKey)) {
+            hit = true;
+            break;
+          }
+        }
+        if (!hit) return false;
+      }
+      if (vScope === "unfiled") {
+        if (Array.isArray(r.collectionKeys) && r.collectionKeys.length > 0) return false;
+      } else if (vScope === "with-pdf") {
+        if (!r.hasPdf) return false;
+      } else if (vScope === "synced") {
+        if (r.status !== "synced") return false;
+      } else if (vScope === "pending") {
+        if (r.status !== "pending") return false;
+      } else if (vScope === "unimported") {
+        if (r.status !== "missing") return false;
+      }
+      if (tagLower) {
+        const rTags = Array.isArray(r.tags) ? r.tags : [];
+        if (!rTags.some((t) => String(t || "").trim().toLowerCase() === tagLower)) return false;
+      }
+      if (q) {
+        const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
+        const hay = [
+          r.title || "",
+          r.displayLabel || "",
+          r.creators || "",
+          r.year || "",
+          r.citekey || "",
+          r.doi || "",
+          r.publicationTitle || "",
+          r.collectionLabel || "",
+          tagText,
+          r.libraryName || "",
+        ].join(" ").toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  const STATUS_SORT_RANK = { pending: 3, missing: 2, synced: 1 };
+
+  function sortLibraryRows(rows, sortBy, sortDir) {
+    const out = Array.isArray(rows) ? rows.slice() : [];
+    const col = sortBy || "dateModified";
+    const dir = sortDir === "asc" ? 1 : -1;
+
+    out.sort((a, b) => {
+      let cmp = 0;
+      if (col === "year") {
+        const ya = parseInt(String((a && a.year) || ""), 10) || 0;
+        const yb = parseInt(String((b && b.year) || ""), 10) || 0;
+        cmp = ya - yb;
+      } else if (col === "annotationCount") {
+        cmp = (Number(a && a.annotationCount) || 0) - (Number(b && b.annotationCount) || 0);
+      } else if (col === "status") {
+        cmp = (STATUS_SORT_RANK[a && a.status] || 0) - (STATUS_SORT_RANK[b && b.status] || 0);
+      } else if (col === "dateModified") {
+        const ta = a && a.dateModified ? Date.parse(String(a.dateModified)) || 0 : 0;
+        const tb = b && b.dateModified ? Date.parse(String(b.dateModified)) || 0 : 0;
+        cmp = ta - tb;
+      } else if (col === "creators") {
+        cmp = String((a && a.creators) || "").localeCompare(String((b && b.creators) || ""), undefined, { sensitivity: "base" });
+      } else if (col === "citekey") {
+        cmp = String((a && a.citekey) || "").localeCompare(String((b && b.citekey) || ""), undefined, { sensitivity: "base" });
+      } else {
+        cmp = String((a && (a.title || a.displayLabel)) || "").localeCompare(String((b && (b.title || b.displayLabel)) || ""), undefined, { sensitivity: "base" });
+      }
+      if (cmp !== 0) return cmp * dir;
+      return String((a && (a.title || a.displayLabel)) || "").localeCompare(String((b && (b.title || b.displayLabel)) || ""), undefined, { sensitivity: "base" });
+    });
+    return out;
   }
 
   return {
@@ -1630,5 +1855,10 @@
     isVisualBookAttachment,
     pickPrimaryPdfAttachment,
     formatDualPdfLabel,
+    getItemTypeMeta,
+    buildCollectionTree,
+    collectDescendantCollectionKeys,
+    filterLibraryRows,
+    sortLibraryRows,
   };
 });

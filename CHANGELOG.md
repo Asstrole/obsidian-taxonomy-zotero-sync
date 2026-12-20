@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+- **Zotero-Native 3-Pane Library Browser (`Library & Sync` tab):**
+  - **Left collapsible pane (`Libraries & Collections`):** Nested hierarchical Zotero collection tree with recursive unique item counts (`buildCollectionTree`, `collectDescendantCollectionKeys`), `All Libraries` / `My Library` / Group Library scopes, Quick Views (`Unfiled`, `With PDFs`, `Synced Notes`, `Pending Delta`, `Unimported`), and collapsible searchable tag chips.
+  - **Center pane:** Wide non-clipping search toolbar with active filter breadcrumbs and focus preservation, contextual multi-select batch action bar (`Sync Selected`, `Open in Zotero`, `Copy Citekeys`, `Clear`), sticky multi-column sortable item table (`Title`, `Creator(s)`, `Year`, `PDF`, `Anns`, `Status`), keyboard navigation (`↑`/`↓`, `Enter`), and incremental `+200` / `Show all` pagination for large libraries.
+  - **Right collapsible pane (`Item Inspector`):** Rich bibliographic metadata card, clickable `@citekey` copy pill, primary non-Visual-Book PDF badge, anti-overwrite zone protection pill, 1-click actions (`Sync Note`, `Open Note`, `Open PDF`, `Open Zotero`, `+ Tag`, `+ Collection`, `+ dc:relation`), and 9-slot color + origin-filtered annotations with `Insert Quote`, `Copy Z-Link`, and inline `Preview Region` (`loadPdfJs()`).
+  - **Persisted layout & auto-probe:** Draggable pixel resizers (`leftPanePx`, `rightPanePx`), collapse rail persistence, sort persistence, and non-blocking `probeLocalApi()` on view open so `● Local API Online` updates automatically.
+- **Dockable Left & Right Companion Sidebar Views (`Zotero Collections` & `Zotero Inspector`):**
+  - Click **`◧`** to dock `Zotero Collections` (`taxonomy-zotero-sync-collections`) into Obsidian's Left Sidebar, and **`◨`** to dock `Zotero Inspector` (`taxonomy-zotero-sync-inspector`) into Obsidian's Right Sidebar (also available as commands).
+  - Shared `browserState` keeps tree selection, Quick Views, tag chips, table rows, and Inspector live-synchronized across views, and `Zotero Inspector` auto-follows active synced Literature Notes via `active-leaf-change`. Click **`◧ Inline`** / **`◨ Inline`** inside either sidebar pane to return to the classic inline 3-pane layout.
+- **Theme Contrast & CDP Polish:** Added explicit Light and OLED control specificity overrides (zero `!important`) for buttons, chips, pills, inputs, selects, and textareas; shortened the center search placeholder so it fits cleanly without clipping; front-loaded multi-PDF disambiguation badges in `PdfPickerModal` (`[Zotero] [shortTag] ...`); and switched `syncItem()` primary PDF resolution to `pickPrimaryPdfAttachment()`.
+
 ## 1.0.2
 
 - **Picker Ellipsis Rendering (`styles.css`):** Changed `.tzs-picker-item` to `display: block` so Chromium renders proper `…` ellipsis on truncated long labels in both `PdfPickerModal` and `CollectionPickerModal`.

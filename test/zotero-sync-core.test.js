@@ -355,7 +355,7 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(core.pickPrimaryPdfAttachment([{ key: "HTML1", contentType: "text/html" }]), null);
   });
 
-  it("disambiguates multi-PDF Dual-PDF labels without cluttering single-PDF items", () => {
+  it("disambiguates multi-PDF Dual-PDF labels with front-loaded prefix badges", () => {
     const parent = {
       key: "PAR1",
       title: "NotebookLM Slide Deck",
@@ -366,12 +366,56 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(single, "[Zotero] Studio (2026) — NotebookLM Slide Deck");
 
     const multiDistinct = core.formatDualPdfLabel(parent, { key: "ATT1", title: "Chapter 1 Deck.pdf" }, 3);
-    assert.equal(multiDistinct, "[Zotero] Studio (2026) — NotebookLM Slide Deck · Chapter 1 Deck");
+    assert.equal(multiDistinct, "[Zotero] [Chapter 1 Deck] Studio (2026) — NotebookLM Slide Deck");
+
+    const multiLong = core.formatDualPdfLabel(parent, { key: "ATT2", title: "T08: Very Long Slide Deck Attachment Title For Testing Truncation.pdf" }, 3);
+    assert.ok(multiLong.startsWith("[Zotero] [T08: Very Long Slide Deck Attachmen…] "));
 
     const multiSameTitle = core.formatDualPdfLabel(parent, { key: "att9", title: "NotebookLM Slide Deck" }, 2);
-    assert.equal(multiSameTitle, "[Zotero] Studio (2026) — NotebookLM Slide Deck · ATT9");
+    assert.equal(multiSameTitle, "[Zotero] [ATT9] Studio (2026) — NotebookLM Slide Deck");
 
     const orphan = core.formatDualPdfLabel(null, { key: "ORP1", filename: "standalone.pdf" }, 1);
     assert.equal(orphan, "[Zotero] standalone.pdf");
+  });
+
+  it("maps item types, builds cycle-safe collection trees, filters, and sorts rows", () => {
+    assert.equal(core.getItemTypeMeta("journalArticle").label, "Article");
+    assert.equal(core.getItemTypeMeta("book").label, "Book");
+    assert.equal(core.getItemTypeMeta("unknownType").label, "Item");
+
+    const rows = [
+      { id: "users/0:A", key: "A", libraryScope: "users/0", libraryName: "My Library", title: "Beta Paper", displayLabel: "Beta", creators: "Smith", year: "2024", citekey: "smith2024", doi: "10.1/a", publicationTitle: "J1", collectionKeys: ["C2"], collectionLabel: "Root/Child", tags: ["core"], hasPdf: true, annotationCount: 5, status: "synced", dateModified: "2026-01-02T00:00:00Z" },
+      { id: "users/0:B", key: "B", libraryScope: "users/0", libraryName: "My Library", title: "Alpha Book", displayLabel: "Alpha", creators: "Adams", year: "2019", citekey: "adams2019", doi: "", publicationTitle: "", collectionKeys: [], collectionLabel: "", tags: ["theory"], hasPdf: false, annotationCount: 1, status: "missing", dateModified: "2026-01-05T00:00:00Z" },
+      { id: "users/0:C", key: "C", libraryScope: "users/0", libraryName: "My Library", title: "Gamma Note", displayLabel: "Gamma", creators: "Chen", year: "2022", citekey: "chen2022", doi: "", publicationTitle: "J2", collectionKeys: ["C1"], collectionLabel: "Root", tags: ["core", "methods"], hasPdf: true, annotationCount: 9, status: "pending", dateModified: "2026-01-03T00:00:00Z" },
+    ];
+    const cols = [
+      { key: "C1", name: "Root" },
+      { key: "C2", name: "Child", parentCollection: "C1" },
+      { key: "CYC1", name: "LoopA", parentCollection: "CYC2" },
+      { key: "CYC2", name: "LoopB", parentCollection: "CYC1" },
+    ];
+    const tree = core.buildCollectionTree(cols, rows, "users/0");
+    const rootNode = tree.find((n) => n.key === "C1");
+    assert.equal(rootNode.directCount, 1);
+    assert.equal(rootNode.totalCount, 2);
+    assert.equal(rootNode.children[0].fullPath, "Root/Child");
+
+    const descKeys = core.collectDescendantCollectionKeys(tree, "C1");
+    assert.equal(descKeys.has("C1"), true);
+    assert.equal(descKeys.has("C2"), true);
+    assert.equal(core.filterLibraryRows(rows, { collectionKey: "C1", collectionKeySet: descKeys }).length, 2);
+    assert.equal(core.filterLibraryRows(rows, { virtualScope: "unfiled" }).length, 1);
+    assert.equal(core.filterLibraryRows(rows, { virtualScope: "with-pdf" }).length, 2);
+    assert.equal(core.filterLibraryRows(rows, { virtualScope: "synced" }).length, 1);
+    assert.equal(core.filterLibraryRows(rows, { virtualScope: "pending" }).length, 1);
+    assert.equal(core.filterLibraryRows(rows, { virtualScope: "unimported" }).length, 1);
+    assert.equal(core.filterLibraryRows(rows, { tag: "CORE" }).length, 2);
+    assert.equal(core.filterLibraryRows(rows, { query: "10.1/a" }).length, 1);
+
+    assert.deepEqual(core.sortLibraryRows(rows, "year", "desc").map((r) => r.key), ["A", "C", "B"]);
+    assert.deepEqual(core.sortLibraryRows(rows, "year", "asc").map((r) => r.key), ["B", "C", "A"]);
+    assert.deepEqual(core.sortLibraryRows(rows, "annotationCount", "desc").map((r) => r.key), ["C", "A", "B"]);
+    assert.deepEqual(core.sortLibraryRows(rows, "title", "asc").map((r) => r.key), ["B", "A", "C"]);
+    assert.deepEqual(core.sortLibraryRows(rows, "status", "desc").map((r) => r.key), ["C", "B", "A"]);
   });
 });
