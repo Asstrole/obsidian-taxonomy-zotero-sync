@@ -15,7 +15,7 @@
 
   const PLUGIN_ID = "taxonomy-zotero-sync";
   const PLUGIN_NAME = "Zotero Desk";
-  const PLUGIN_VERSION = "1.1.0";
+  const PLUGIN_VERSION = "1.2.0";
   const ZOTERO_LOCAL_HOST = "localhost";
   const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
   const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -1769,6 +1769,10 @@
         cmp = ta - tb;
       } else if (col === "creators") {
         cmp = String((a && a.creators) || "").localeCompare(String((b && b.creators) || ""), undefined, { sensitivity: "base" });
+      } else if (col === "publicationTitle") {
+        cmp = String((a && a.publicationTitle) || "").localeCompare(String((b && b.publicationTitle) || ""), undefined, { sensitivity: "base" });
+      } else if (col === "itemType") {
+        cmp = String((a && a.itemType) || "").localeCompare(String((b && b.itemType) || ""), undefined, { sensitivity: "base" });
       } else if (col === "citekey") {
         cmp = String((a && a.citekey) || "").localeCompare(String((b && b.citekey) || ""), undefined, { sensitivity: "base" });
       } else {
@@ -1778,6 +1782,81 @@
       return String((a && (a.title || a.displayLabel)) || "").localeCompare(String((b && (b.title || b.displayLabel)) || ""), undefined, { sensitivity: "base" });
     });
     return out;
+  }
+
+  function decodeBasicEntities(str) {
+    return String(str || "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&#(\d+);/g, (_m, n) => {
+        const code = Number(n);
+        return Number.isFinite(code) && code >= 32 && code <= 1114111 ? String.fromCodePoint(code) : "";
+      });
+  }
+
+  function stripNoteHtmlToText(htmlNote) {
+    const raw = String(htmlNote || "");
+    if (!raw) return "";
+    const withBreaks = raw
+      .replace(/<\s*br\s*\/?>/gi, "\n")
+      .replace(/<\s*\/\s*(p|div|li|tr|h[1-6]|blockquote)\s*>/gi, "\n")
+      .replace(/<\s*li\b[^>]*>/gi, "• ");
+    const noTags = withBreaks.replace(/<[^>]+>/g, "");
+    const decoded = decodeBasicEntities(noTags);
+    return decoded
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  function extractNoteTitleSnippet(htmlNote, maxLen) {
+    const limit = Math.max(16, Number(maxLen) || 96);
+    const plain = stripNoteHtmlToText(htmlNote);
+    if (!plain) return "";
+    const single = plain.replace(/\s+/g, " ").trim();
+    if (single.length <= limit) return single;
+    return single.slice(0, limit - 1).trimEnd() + "…";
+  }
+
+  function classifyAttachmentBadge(att) {
+    const a = att && typeof att === "object" ? att : {};
+    const ct = String(a.contentType || "").toLowerCase();
+    const fname = String(a.filename || "").toLowerCase();
+    const title = String(a.title || "").toLowerCase();
+    const url = String(a.url || "").toLowerCase();
+    const linkMode = String(a.linkMode || "").toLowerCase();
+    const combined = fname + " " + title + " " + url;
+    const extMatch = /\.([a-z0-9]{1,8})(?:[?#]|$)/i.exec(fname || url.split("?")[0]);
+    const extLow = extMatch ? extMatch[1].toLowerCase() : "";
+    const extUp = extLow ? extLow.toUpperCase().slice(0, 6) : "";
+
+    if (combined.indexOf("excalidraw") !== -1) {
+      return { kind: "excal", label: "EXCAL", cls: "is-type-excal", isVisualBook: true };
+    }
+    if (ct === "image/svg+xml" || extLow === "svg") {
+      return { kind: "svg", label: "SVG", cls: "is-type-svg", isVisualBook: isVisualBookAttachment(a) };
+    }
+    if (ct === "application/pdf" || extLow === "pdf") {
+      return { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: isVisualBookAttachment(a) };
+    }
+    if (ct === "text/html" || extLow === "html" || extLow === "htm" || linkMode === "linked_url") {
+      return { kind: "html", label: "HTML", cls: "is-type-html", isVisualBook: false };
+    }
+    if (ct === "text/markdown" || extLow === "md" || extLow === "markdown") {
+      return { kind: "md", label: "MD", cls: "is-type-md", isVisualBook: false };
+    }
+    if (extLow === "csv" || extLow === "tsv") {
+      return { kind: "csv", label: extUp, cls: "is-type-csv", isVisualBook: false };
+    }
+    if (extLow === "zip" || extLow === "epub" || extLow === "qdpx" || extLow === "qdc" || extLow === "json") {
+      return { kind: "archive", label: extUp, cls: "is-type-archive", isVisualBook: false };
+    }
+    return { kind: "other", label: extUp || "FILE", cls: "is-type-other", isVisualBook: false };
   }
 
   return {
@@ -1860,5 +1939,8 @@
     collectDescendantCollectionKeys,
     filterLibraryRows,
     sortLibraryRows,
+    stripNoteHtmlToText,
+    extractNoteTitleSnippet,
+    classifyAttachmentBadge,
   };
 });

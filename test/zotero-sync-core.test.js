@@ -384,9 +384,9 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(core.getItemTypeMeta("unknownType").label, "Item");
 
     const rows = [
-      { id: "users/0:A", key: "A", libraryScope: "users/0", libraryName: "My Library", title: "Beta Paper", displayLabel: "Beta", creators: "Smith", year: "2024", citekey: "smith2024", doi: "10.1/a", publicationTitle: "J1", collectionKeys: ["C2"], collectionLabel: "Root/Child", tags: ["core"], hasPdf: true, annotationCount: 5, status: "synced", dateModified: "2026-01-02T00:00:00Z" },
-      { id: "users/0:B", key: "B", libraryScope: "users/0", libraryName: "My Library", title: "Alpha Book", displayLabel: "Alpha", creators: "Adams", year: "2019", citekey: "adams2019", doi: "", publicationTitle: "", collectionKeys: [], collectionLabel: "", tags: ["theory"], hasPdf: false, annotationCount: 1, status: "missing", dateModified: "2026-01-05T00:00:00Z" },
-      { id: "users/0:C", key: "C", libraryScope: "users/0", libraryName: "My Library", title: "Gamma Note", displayLabel: "Gamma", creators: "Chen", year: "2022", citekey: "chen2022", doi: "", publicationTitle: "J2", collectionKeys: ["C1"], collectionLabel: "Root", tags: ["core", "methods"], hasPdf: true, annotationCount: 9, status: "pending", dateModified: "2026-01-03T00:00:00Z" },
+      { id: "users/0:A", key: "A", itemType: "journalArticle", libraryScope: "users/0", libraryName: "My Library", title: "Beta Paper", displayLabel: "Beta", creators: "Smith", year: "2024", citekey: "smith2024", doi: "10.1/a", publicationTitle: "Journal Z", collectionKeys: ["C2"], collectionLabel: "Root/Child", tags: ["core"], hasPdf: true, annotationCount: 5, status: "synced", dateModified: "2026-01-02T00:00:00Z" },
+      { id: "users/0:B", key: "B", itemType: "book", libraryScope: "users/0", libraryName: "My Library", title: "Alpha Book", displayLabel: "Alpha", creators: "Adams", year: "2019", citekey: "adams2019", doi: "", publicationTitle: "Alpha Press", collectionKeys: [], collectionLabel: "", tags: ["theory"], hasPdf: false, annotationCount: 1, status: "missing", dateModified: "2026-01-05T00:00:00Z" },
+      { id: "users/0:C", key: "C", itemType: "report", libraryScope: "users/0", libraryName: "My Library", title: "Gamma Note", displayLabel: "Gamma", creators: "Chen", year: "2022", citekey: "chen2022", doi: "", publicationTitle: "Middle Review", collectionKeys: ["C1"], collectionLabel: "Root", tags: ["core", "methods"], hasPdf: true, annotationCount: 9, status: "pending", dateModified: "2026-01-03T00:00:00Z" },
     ];
     const cols = [
       { key: "C1", name: "Root" },
@@ -417,5 +417,20 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.deepEqual(core.sortLibraryRows(rows, "annotationCount", "desc").map((r) => r.key), ["C", "A", "B"]);
     assert.deepEqual(core.sortLibraryRows(rows, "title", "asc").map((r) => r.key), ["B", "A", "C"]);
     assert.deepEqual(core.sortLibraryRows(rows, "status", "desc").map((r) => r.key), ["C", "B", "A"]);
+    assert.deepEqual(core.sortLibraryRows(rows, "publicationTitle", "asc").map((r) => r.key), ["B", "A", "C"]);
+    assert.deepEqual(core.sortLibraryRows(rows, "itemType", "asc").map((r) => r.key), ["B", "A", "C"]);
+  });
+
+  it("classifies attachment badges and strips Zotero child note HTML safely", () => {
+    assert.deepEqual(core.classifyAttachmentBadge({ contentType: "application/pdf", filename: "paper.pdf", title: "Full text PDF" }), { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: false });
+    assert.deepEqual(core.classifyAttachmentBadge({ contentType: "application/pdf", filename: "Visual Book — Study.pdf", title: "Visual Book" }), { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: true });
+    assert.equal(core.classifyAttachmentBadge({ contentType: "image/svg+xml", filename: "Visual Board — Study.svg" }).label, "SVG");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "text/html", linkMode: "linked_url", title: "Visual Book (Excalidraw): Study", url: "obsidian://open?file=test.excalidraw.md" }).label, "EXCAL");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "text/html", title: "Snapshot" }).label, "HTML");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "application/epub+zip", filename: "book.epub" }).label, "EPUB");
+
+    const html = "<h2>Heading&nbsp;One</h2><p>First &amp; second <b>point</b>.</p><ul><li>Item &lt;A&gt;</li><li>Item &#39;B&#39;</li></ul>";
+    assert.equal(core.stripNoteHtmlToText(html), "Heading One\nFirst & second point.\n• Item <A>\n• Item 'B'");
+    assert.equal(core.extractNoteTitleSnippet(html, 28), "Heading One First & second…");
   });
 });

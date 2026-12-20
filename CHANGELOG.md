@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0
+
+- **Zotero-Style Expandable Sub-Items (`▸`/`▾` & `→`/`←`):**
+  - Expand any parent item row (or click **`▸ Expand`** / **`▾ Collapse`** in the toolbar) to reveal indented child rows for **Zotero Attachments** (primary PDF, secondary PDFs, Visual Books, Visual Board SVGs, linked Excalidraw URLs, HTML snapshots), **linked Obsidian Vault files** (`MD` Literature Note, `.excalidraw.md`, `.svg`), and **Zotero Child Notes** (`NOTE`), each with 1-click `Open` / `Read` actions and double-click launching.
+  - Clicking a Zotero child note opens a clean HTML-stripped plain-text **Note Preview** card inside the docked or inline **Item Inspector** (with `Open in Zotero` and `Copy Note Text`); the Inspector also includes an `Attachments & Notes (N)` section accessible even when rows are collapsed.
+- **Zero-Scroll Default Table Fit (`Library & Sync`):** Switched to fixed-layout compact table columns so all 7 default columns (`checkbox`, `Title`, `Creator(s)`, `Year`, `Type`, `Anns`, `Status`) stay visible with zero horizontal scrolling at docked sidebar widths (`759px`+).
+- **Resizable Columns & Visibility Toggle Menu:** Added draggable resize handles on every column header (live resize, double-click to reset, persisted in `columnWidths`, pop-out safe) plus a native Obsidian `Menu` (`Columns` toolbar button and right-click on `<thead>`) to toggle columns on/off (including optional `Publication`, `Kind`, `Citekey`, and `Modified`) and reset widths/visibility.
+- **Suite-Unified `Type` Pill Badges (matching `Taxonomy Triage > Command Center > Assets`):** Added clickable semantic `PDF`, `EXCAL`, `SVG`, `MD`, `HTML`, and `NOTE` badges (plus `ARTICLE` / `BOOK` / `CHAPTER` / `THESIS` / `REPORT` / `PREPRINT` / `CONF` / `WEB` item-kind badges) in both the table and Item Inspector using a single-pass `buildVaultAssetIndex()` scan plus pure-JS `classifyAttachmentBadge()` that detects Zotero-linked Excalidraw Visual Books and SVGs.
+- **Core Helpers:** Added `classifyAttachmentBadge()`, `stripNoteHtmlToText()`, `extractNoteTitleSnippet()`, and `publicationTitle`/`itemType` sorting in `src/core/zotero-sync-core.js`.
+- **Roll-Up Graphic Banner, Compact Mode & Full-Rail Clickable Drawers:** Added a persisted `▴`/`▾` roll-up toggle on the tab graphic banner, a persisted **`Compact` / `Full`** header toggle (and `Toggle Compact Mode` command) that shrinks header padding/logo, hides the banner, and tightens table rows for smaller screens, plus full-rail click targets with hover highlights on inline `COLLECTIONS` / `INSPECTOR` collapse rails.
+- **Inspector & Checkbox Polish:** Prevented long `@citekey` pills from overflowing `.tzs-inspector-meta` via ellipsis truncation and balanced `th.tzs-col-chk` padding so the header checkbox centers cleanly.
+
 ## 1.1.0
 
 - **Zotero-Native 3-Pane Library Browser (`Library & Sync` tab):**
