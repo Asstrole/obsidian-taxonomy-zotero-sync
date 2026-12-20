@@ -15,7 +15,7 @@
 
   const PLUGIN_ID = "taxonomy-zotero-sync";
   const PLUGIN_NAME = "Zotero Desk";
-  const PLUGIN_VERSION = "1.0.1";
+  const PLUGIN_VERSION = "1.0.2";
   const ZOTERO_LOCAL_HOST = "localhost";
   const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
   const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -1535,6 +1535,26 @@
     return nonVisual || pdfs[0];
   }
 
+  function formatDualPdfLabel(parent, att, siblingPdfCount) {
+    const base = parent
+      ? formatDisplayLabel(parent)
+      : ((att && (att.filename || att.title || att.key)) || "Untitled PDF");
+    if (parent && Number(siblingPdfCount) > 1) {
+      const attTag = String((att && (att.title || att.filename)) || "")
+        .replace(/\.pdf$/i, "")
+        .trim();
+      const parentTitle = String(parent.title || "").trim().toLowerCase();
+      if (attTag && attTag.toLowerCase() !== parentTitle) {
+        return "[Zotero] " + base + " · " + attTag;
+      }
+      const keyUp = String((att && att.key) || "").trim().toUpperCase();
+      if (keyUp) {
+        return "[Zotero] " + base + " · " + keyUp;
+      }
+    }
+    return "[Zotero] " + base;
+  }
+
   return {
     PLUGIN_ID,
     PLUGIN_NAME,
@@ -1609,5 +1629,6 @@
     buildDcRelationPatchPayload,
     isVisualBookAttachment,
     pickPrimaryPdfAttachment,
+    formatDualPdfLabel,
   };
 });

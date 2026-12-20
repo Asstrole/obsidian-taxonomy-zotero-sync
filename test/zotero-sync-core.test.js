@@ -354,4 +354,24 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(core.pickPrimaryPdfAttachment(mixed).key, "ART1");
     assert.equal(core.pickPrimaryPdfAttachment([{ key: "HTML1", contentType: "text/html" }]), null);
   });
+
+  it("disambiguates multi-PDF Dual-PDF labels without cluttering single-PDF items", () => {
+    const parent = {
+      key: "PAR1",
+      title: "NotebookLM Slide Deck",
+      creators: [{ lastName: "Studio" }],
+      date: "2026",
+    };
+    const single = core.formatDualPdfLabel(parent, { key: "ATT1", filename: "deck-ch1.pdf" }, 1);
+    assert.equal(single, "[Zotero] Studio (2026) — NotebookLM Slide Deck");
+
+    const multiDistinct = core.formatDualPdfLabel(parent, { key: "ATT1", title: "Chapter 1 Deck.pdf" }, 3);
+    assert.equal(multiDistinct, "[Zotero] Studio (2026) — NotebookLM Slide Deck · Chapter 1 Deck");
+
+    const multiSameTitle = core.formatDualPdfLabel(parent, { key: "att9", title: "NotebookLM Slide Deck" }, 2);
+    assert.equal(multiSameTitle, "[Zotero] Studio (2026) — NotebookLM Slide Deck · ATT9");
+
+    const orphan = core.formatDualPdfLabel(null, { key: "ORP1", filename: "standalone.pdf" }, 1);
+    assert.equal(orphan, "[Zotero] standalone.pdf");
+  });
 });

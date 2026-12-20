@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- **Picker Ellipsis Rendering (`styles.css`):** Changed `.tzs-picker-item` to `display: block` so Chromium renders proper `…` ellipsis on truncated long labels in both `PdfPickerModal` and `CollectionPickerModal`.
+- **Multi-PDF Label Disambiguation (`src/core/zotero-sync-core.js`, `src/main.js`):** Added `formatDualPdfLabel()` so items with multiple PDF attachments append the attachment title/filename (or attachment key if identical to parent title), keeping single-PDF labels clean.
+
 ## 1.0.1
 
 - Renamed user-facing display name to **Zotero Desk** (internal plugin ID `taxonomy-zotero-sync` remains unchanged for compatibility with existing vaults, BRAT, Vault Fleet Sync, and Suite Registry).

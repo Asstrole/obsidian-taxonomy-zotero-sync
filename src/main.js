@@ -2245,6 +2245,17 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
           parentHasRegularPdf.add(String(d.parentItem).toUpperCase());
         }
       }
+      const parentPdfCounts = new Map();
+      for (let j = 0; j < (lib.items || []).length; j++) {
+        const d = (lib.items[j] && lib.items[j].data) || lib.items[j] || {};
+        if (d.itemType === "attachment" && String(d.contentType || "").includes("pdf") && d.key) {
+          const parentKey = d.parentItem ? String(d.parentItem).toUpperCase() : "";
+          if (parentKey && parentHasRegularPdf.has(parentKey) && core.isVisualBookAttachment(d)) {
+            continue;
+          }
+          if (parentKey) parentPdfCounts.set(parentKey, (parentPdfCounts.get(parentKey) || 0) + 1);
+        }
+      }
       for (let j = 0; j < (lib.items || []).length; j++) {
         const d = (lib.items[j] && lib.items[j].data) || lib.items[j] || {};
         if (d.itemType === "attachment" && String(d.contentType || "").includes("pdf") && d.key) {
@@ -2259,7 +2270,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
             libraryScope: lib.apiPath,
             itemKey: parent ? String(parent.key).toUpperCase() : "",
             attachmentKey: String(d.key).toUpperCase(),
-            label: "[Zotero] " + (parent ? core.formatDisplayLabel(parent) : (d.filename || d.key)),
+            label: core.formatDualPdfLabel(parent, d, parentKey ? (parentPdfCounts.get(parentKey) || 1) : 1),
             authorYear: parent ? core.formatAuthorYear(parent) : (d.filename || d.key),
             author: parent ? core.formatCreatorsShort(parent.creators) : (d.filename || d.key),
             year: parent ? core.extractYear(parent.date) : "",
