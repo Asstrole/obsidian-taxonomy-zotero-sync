@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0
+
+- **In-App Media & PDF Lightbox (`MediaLightboxModal`):** Clicking or double-clicking PDFs (configurable in Settings: Lightbox vs Zotero Reader), SVGs, PNG/JPG/WebP/GIF images, WAV/M4A/MP3 audio, and MP4/WebM video opens natively inside Obsidian with page nav, zoom, Dark PDF toggle, Dark/Light image backdrop toggle, and 1-click Zotero Reader fallback.
+- **Smart File Type Audit & Cross-Vault Excalidraw Handling:** Classified `linked_url` attachments (e.g., ResearchGate `.pdf` links) as `URL` instead of false `PDF` badges; added `PNG`/`JPG`/`WAV`/`M4A`/`MP4`/`DOCX`/`XLSX`/`PPTX`/`MOBI` classification; resolved `obsidian://open?vault=...` links in the current vault first and surfaced a clear cross-vault `Notice` instead of Obsidian's `Vault not found.` modal.
+- **Multi-Rect Loupe & Dark PDF Mode:** Fixed `renderPdfCropInto()` to crop the **union bounding box across all `rects`** (instead of only `rects[0]`) with translucent highlight overlays and `scale: 1.5`, plus Zotero-style dark-mode PDF inversion (`☾ Dark PDF` / `☀ Original` toggle in Loupe, Search & Loupe, Lightbox, and Settings).
+- **Full Zotero Columns & Interactive Sidebar Toggles:** Expanded `Columns` menu to include `Item Type (Kind)`, `Date Added`, `Date Modified`, `Publisher`, `Publication`, `Attachments`, `Notes`, `Extra`, `Citekey`, and `DOI`; converted `Left Sidebar` and `Right Sidebar` toolbar pills into true ON/OFF dock toggles; tightened `.tzs-type-pill` tags (`9px`).
+- **Full-Pane Zotero Note Reader:** Selecting a Zotero child note fills the entire Right Inspector pane (`← Back to Item`, `Card View` toggle, `Copy Note Text`, `Open in Zotero`).
+- **Right-Click Context Menus Everywhere:** Added native Obsidian `Menu` context menus on Library parent rows, sub-items, Inspector `Attachments & Notes`, Collection tree rows, and Search results with `New Tab`, `Split Right`, `Split Down (Lower Pane)`, `New Window`, `Preview in Lightbox`, Zotero actions, Copy, and write-back items.
+- **Clean Search & Graceful Opening:** Sanitized inline HTML tags (`<b>`, `<i>`, `&nbsp;`, etc.) inside `buildSearchIndex()` so Quick Search shows zero tag noise; double-clicking search results opens Literature Notes or PDF Lightbox natively in Obsidian (never hits `"No active Markdown editor"`).
+- **Tighter Migration Table:** Replaced wide headers with `ZF¹`, `Callouts²`, `Data³` + tooltips + footnote legend and fixed layout (`0px` overflow) with clickable `Note Path` links.
+
 ## 1.2.0
 
 - **Zotero-Style Expandable Sub-Items (`▸`/`▾` & `→`/`←`):**

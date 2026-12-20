@@ -419,18 +419,55 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.deepEqual(core.sortLibraryRows(rows, "status", "desc").map((r) => r.key), ["C", "B", "A"]);
     assert.deepEqual(core.sortLibraryRows(rows, "publicationTitle", "asc").map((r) => r.key), ["B", "A", "C"]);
     assert.deepEqual(core.sortLibraryRows(rows, "itemType", "asc").map((r) => r.key), ["B", "A", "C"]);
+    const rows2 = [
+      { id: "1", key: "X", title: "X", dateAdded: "2024-01-01T00:00:00Z", publisher: "MIT", extra: "z", doi: "10.2/b", attachmentCount: 1, noteCount: 4 },
+      { id: "2", key: "Y", title: "Y", dateAdded: "2026-01-01T00:00:00Z", publisher: "APA", extra: "a", doi: "10.1/a", attachmentCount: 5, noteCount: 0 },
+    ];
+    assert.deepEqual(core.sortLibraryRows(rows2, "dateAdded", "desc").map((r) => r.key), ["Y", "X"]);
+    assert.deepEqual(core.sortLibraryRows(rows2, "publisher", "asc").map((r) => r.key), ["Y", "X"]);
+    assert.deepEqual(core.sortLibraryRows(rows2, "extra", "asc").map((r) => r.key), ["Y", "X"]);
+    assert.deepEqual(core.sortLibraryRows(rows2, "doi", "asc").map((r) => r.key), ["Y", "X"]);
+    assert.deepEqual(core.sortLibraryRows(rows2, "attachmentCount", "desc").map((r) => r.key), ["Y", "X"]);
+    assert.deepEqual(core.sortLibraryRows(rows2, "noteCount", "desc").map((r) => r.key), ["X", "Y"]);
   });
 
-  it("classifies attachment badges and strips Zotero child note HTML safely", () => {
-    assert.deepEqual(core.classifyAttachmentBadge({ contentType: "application/pdf", filename: "paper.pdf", title: "Full text PDF" }), { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: false });
-    assert.deepEqual(core.classifyAttachmentBadge({ contentType: "application/pdf", filename: "Visual Book — Study.pdf", title: "Visual Book" }), { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: true });
+  it("classifies attachment badges, cleans annotation HTML, and parses obsidian:// URLs", () => {
+    assert.deepEqual(core.classifyAttachmentBadge({ contentType: "application/pdf", filename: "paper.pdf", title: "Full text PDF" }), { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: false, isExternalUrl: false, canLightbox: "pdf" });
+    assert.deepEqual(core.classifyAttachmentBadge({ contentType: "application/pdf", filename: "Visual Book — Study.pdf", title: "Visual Book" }), { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: true, isExternalUrl: false, canLightbox: "pdf" });
+    assert.equal(core.classifyAttachmentBadge({ linkMode: "linked_url", title: "ResearchGate Link", url: "https://example.org/paper.pdf" }).label, "URL");
     assert.equal(core.classifyAttachmentBadge({ contentType: "image/svg+xml", filename: "Visual Board — Study.svg" }).label, "SVG");
-    assert.equal(core.classifyAttachmentBadge({ contentType: "text/html", linkMode: "linked_url", title: "Visual Book (Excalidraw): Study", url: "obsidian://open?file=test.excalidraw.md" }).label, "EXCAL");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "image/svg+xml", filename: "Visual Board — Study.svg" }).canLightbox, "image");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "image/png", filename: "fig1.png" }).label, "PNG");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "audio/wav", filename: "podcast.wav" }).label, "WAV");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "audio/wav", filename: "podcast.wav" }).canLightbox, "audio");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "video/mp4", filename: "talk.mp4" }).canLightbox, "video");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", filename: "notes.docx" }).label, "DOCX");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "text/html", linkMode: "linked_url", title: "Visual Book (Excalidraw): Study", url: "obsidian://open?vault=PhD&file=test.excalidraw.md" }).label, "EXCAL");
     assert.equal(core.classifyAttachmentBadge({ contentType: "text/html", title: "Snapshot" }).label, "HTML");
     assert.equal(core.classifyAttachmentBadge({ contentType: "application/epub+zip", filename: "book.epub" }).label, "EPUB");
 
     const html = "<h2>Heading&nbsp;One</h2><p>First &amp; second <b>point</b>.</p><ul><li>Item &lt;A&gt;</li><li>Item &#39;B&#39;</li></ul>";
     assert.equal(core.stripNoteHtmlToText(html), "Heading One\nFirst & second point.\n• Item <A>\n• Item 'B'");
     assert.equal(core.extractNoteTitleSnippet(html, 28), "Heading One First & second…");
+
+    assert.equal(core.cleanAnnotationText("An <b>indexical</b> &amp; <i>historical</i>&nbsp;cue"), "An indexical & historical cue");
+    const idx = core.buildSearchIndex({
+      libraries: [{
+        type: "user", id: "0", name: "My Library", collections: [],
+        items: [
+          { key: "PAR1", itemType: "journalArticle", title: "Test", creators: [{ lastName: "Newman" }], date: "2019" },
+          { key: "ATT1", itemType: "attachment", parentItem: "PAR1", contentType: "application/pdf" },
+          { key: "ANN1", itemType: "annotation", parentItem: "ATT1", annotationText: "<b>Original</b> <i>Picasso</i>&nbsp;painting", annotationComment: "<i>Key</i> note" },
+        ],
+      }],
+    }, core.DEFAULT_SLOTS);
+    assert.equal(idx[0].text, "Original Picasso painting");
+    assert.equal(idx[0].comment, "Key note");
+
+    assert.deepEqual(
+      core.parseObsidianOpenUrl("obsidian://open?vault=PhD&file=_Visual_Summaries_Artwork%2FVSA%20%E2%80%94%20Lehman.excalidraw.md"),
+      { vault: "PhD", file: "_Visual_Summaries_Artwork/VSA — Lehman.excalidraw.md", basename: "VSA — Lehman.excalidraw.md" }
+    );
+    assert.equal(core.parseObsidianOpenUrl("https://example.org/file.pdf"), null);
   });
 });

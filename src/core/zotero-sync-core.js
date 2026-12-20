@@ -15,7 +15,7 @@
 
   const PLUGIN_ID = "taxonomy-zotero-sync";
   const PLUGIN_NAME = "Zotero Desk";
-  const PLUGIN_VERSION = "1.2.0";
+  const PLUGIN_VERSION = "1.3.0";
   const ZOTERO_LOCAL_HOST = "localhost";
   const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
   const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -777,8 +777,8 @@
         const tagList = []
           .concat(Array.isArray(d.tags) ? d.tags.map((t) => String((t && t.tag) || t)) : [])
           .concat(parent && Array.isArray(parent.tags) ? parent.tags.map((t) => String((t && t.tag) || t)) : []);
-        const text = String(d.annotationText || d.text || "").trim();
-        const comment = String(d.annotationComment || d.comment || "").trim();
+        const text = cleanAnnotationText(d.annotationText || d.text || "");
+        const comment = cleanAnnotationText(d.annotationComment || d.comment || "");
         const pageLabel = String(d.annotationPageLabel || d.pageLabel || "").trim();
         const annType = String(d.annotationType || d.type || "highlight").toLowerCase();
         const attType = att && att.contentType
@@ -1761,16 +1761,30 @@
         cmp = ya - yb;
       } else if (col === "annotationCount") {
         cmp = (Number(a && a.annotationCount) || 0) - (Number(b && b.annotationCount) || 0);
+      } else if (col === "attachmentCount") {
+        cmp = (Number(a && a.attachmentCount) || 0) - (Number(b && b.attachmentCount) || 0);
+      } else if (col === "noteCount") {
+        cmp = (Number(a && a.noteCount) || 0) - (Number(b && b.noteCount) || 0);
       } else if (col === "status") {
         cmp = (STATUS_SORT_RANK[a && a.status] || 0) - (STATUS_SORT_RANK[b && b.status] || 0);
       } else if (col === "dateModified") {
         const ta = a && a.dateModified ? Date.parse(String(a.dateModified)) || 0 : 0;
         const tb = b && b.dateModified ? Date.parse(String(b.dateModified)) || 0 : 0;
         cmp = ta - tb;
+      } else if (col === "dateAdded") {
+        const ta = a && a.dateAdded ? Date.parse(String(a.dateAdded)) || 0 : 0;
+        const tb = b && b.dateAdded ? Date.parse(String(b.dateAdded)) || 0 : 0;
+        cmp = ta - tb;
       } else if (col === "creators") {
         cmp = String((a && a.creators) || "").localeCompare(String((b && b.creators) || ""), undefined, { sensitivity: "base" });
+      } else if (col === "publisher") {
+        cmp = String((a && a.publisher) || "").localeCompare(String((b && b.publisher) || ""), undefined, { sensitivity: "base" });
       } else if (col === "publicationTitle") {
         cmp = String((a && a.publicationTitle) || "").localeCompare(String((b && b.publicationTitle) || ""), undefined, { sensitivity: "base" });
+      } else if (col === "extra") {
+        cmp = String((a && a.extra) || "").localeCompare(String((b && b.extra) || ""), undefined, { sensitivity: "base" });
+      } else if (col === "doi") {
+        cmp = String((a && a.doi) || "").localeCompare(String((b && b.doi) || ""), undefined, { sensitivity: "base" });
       } else if (col === "itemType") {
         cmp = String((a && a.itemType) || "").localeCompare(String((b && b.itemType) || ""), undefined, { sensitivity: "base" });
       } else if (col === "citekey") {
@@ -1814,6 +1828,47 @@
       .trim();
   }
 
+  function cleanAnnotationText(raw) {
+    const s = String(raw || "");
+    if (!s) return "";
+    if (s.indexOf("<") === -1 && s.indexOf("&") === -1) {
+      return s.replace(/[ \t]{2,}/g, " ").trim();
+    }
+    const stripped = s
+      .replace(/<\s*br\s*\/?>/gi, " ")
+      .replace(/<\s*\/\s*(p|div|li|h[1-6]|blockquote)\s*>/gi, " ")
+      .replace(/<\/?(?:b|i|u|em|strong|span|mark|sub|sup|code|small|a|p|div|li|ul|ol|h[1-6]|blockquote|font|s|strike|del|ins)\b[^>]*>/gi, "");
+    return decodeBasicEntities(stripped)
+      .replace(/\r\n?/g, " ")
+      .replace(/[ \t\n]{2,}/g, " ")
+      .trim();
+  }
+
+  function parseObsidianOpenUrl(url) {
+    const raw = String(url || "").trim();
+    if (!/^obsidian:\/\/open\?/i.test(raw)) return null;
+    const qIdx = raw.indexOf("?");
+    if (qIdx === -1) return null;
+    const query = raw.slice(qIdx + 1);
+    const params = {};
+    const parts = query.split("&");
+    for (let i = 0; i < parts.length; i++) {
+      const eq = parts[i].indexOf("=");
+      if (eq === -1) continue;
+      const k = parts[i].slice(0, eq).toLowerCase();
+      let v = parts[i].slice(eq + 1).replace(/\+/g, " ");
+      try { v = decodeURIComponent(v); } catch (_err) {}
+      params[k] = v;
+    }
+    const file = String(params.file || "").trim();
+    const vault = String(params.vault || "").trim();
+    if (!file) return null;
+    const cleanFile = file.replace(/\\/g, "/").replace(/^\/+/, "");
+    const segs = cleanFile.split("/");
+    const basename = segs[segs.length - 1] || cleanFile;
+    return { vault, file: cleanFile, basename };
+  }
+
   function extractNoteTitleSnippet(htmlNote, maxLen) {
     const limit = Math.max(16, Number(maxLen) || 96);
     const plain = stripNoteHtmlToText(htmlNote);
@@ -1835,28 +1890,44 @@
     const extLow = extMatch ? extMatch[1].toLowerCase() : "";
     const extUp = extLow ? extLow.toUpperCase().slice(0, 6) : "";
 
+    if (linkMode === "linked_url") {
+      if (combined.indexOf("excalidraw") !== -1) {
+        return { kind: "excal", label: "EXCAL", cls: "is-type-excal", isVisualBook: true, isExternalUrl: true, canLightbox: null };
+      }
+      return { kind: "url", label: "URL", cls: "is-type-html", isVisualBook: false, isExternalUrl: true, canLightbox: null };
+    }
     if (combined.indexOf("excalidraw") !== -1) {
-      return { kind: "excal", label: "EXCAL", cls: "is-type-excal", isVisualBook: true };
+      return { kind: "excal", label: "EXCAL", cls: "is-type-excal", isVisualBook: true, isExternalUrl: false, canLightbox: null };
     }
     if (ct === "image/svg+xml" || extLow === "svg") {
-      return { kind: "svg", label: "SVG", cls: "is-type-svg", isVisualBook: isVisualBookAttachment(a) };
+      return { kind: "svg", label: "SVG", cls: "is-type-svg", isVisualBook: isVisualBookAttachment(a), isExternalUrl: false, canLightbox: "image" };
+    }
+    if (/^image\/(png|jpeg|jpg|webp|gif)/.test(ct) || ["png", "jpg", "jpeg", "webp", "gif"].indexOf(extLow) !== -1) {
+      const imgLbl = extLow === "jpeg" ? "JPG" : (extUp || "IMG");
+      return { kind: "image", label: imgLbl, cls: "is-type-svg", isVisualBook: false, isExternalUrl: false, canLightbox: "image" };
     }
     if (ct === "application/pdf" || extLow === "pdf") {
-      return { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: isVisualBookAttachment(a) };
+      return { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: isVisualBookAttachment(a), isExternalUrl: false, canLightbox: "pdf" };
     }
-    if (ct === "text/html" || extLow === "html" || extLow === "htm" || linkMode === "linked_url") {
-      return { kind: "html", label: "HTML", cls: "is-type-html", isVisualBook: false };
+    if (/^audio\//.test(ct) || ["wav", "m4a", "mp3", "ogg", "flac"].indexOf(extLow) !== -1) {
+      return { kind: "audio", label: extUp || "AUDIO", cls: "is-type-archive", isVisualBook: false, isExternalUrl: false, canLightbox: "audio" };
+    }
+    if (/^video\//.test(ct) || ["mp4", "webm", "mov"].indexOf(extLow) !== -1) {
+      return { kind: "video", label: extUp || "VIDEO", cls: "is-type-archive", isVisualBook: false, isExternalUrl: false, canLightbox: "video" };
+    }
+    if (ct === "text/html" || extLow === "html" || extLow === "htm") {
+      return { kind: "html", label: "HTML", cls: "is-type-html", isVisualBook: false, isExternalUrl: false, canLightbox: null };
     }
     if (ct === "text/markdown" || extLow === "md" || extLow === "markdown") {
-      return { kind: "md", label: "MD", cls: "is-type-md", isVisualBook: false };
+      return { kind: "md", label: "MD", cls: "is-type-md", isVisualBook: false, isExternalUrl: false, canLightbox: null };
     }
-    if (extLow === "csv" || extLow === "tsv") {
-      return { kind: "csv", label: extUp, cls: "is-type-csv", isVisualBook: false };
+    if (["csv", "tsv", "docx", "doc", "xlsx", "xls", "pptx", "ppt"].indexOf(extLow) !== -1) {
+      return { kind: "csv", label: extUp, cls: "is-type-csv", isVisualBook: false, isExternalUrl: false, canLightbox: null };
     }
-    if (extLow === "zip" || extLow === "epub" || extLow === "qdpx" || extLow === "qdc" || extLow === "json") {
-      return { kind: "archive", label: extUp, cls: "is-type-archive", isVisualBook: false };
+    if (["zip", "epub", "mobi", "qdpx", "qdc", "json"].indexOf(extLow) !== -1) {
+      return { kind: "archive", label: extUp, cls: "is-type-archive", isVisualBook: false, isExternalUrl: false, canLightbox: null };
     }
-    return { kind: "other", label: extUp || "FILE", cls: "is-type-other", isVisualBook: false };
+    return { kind: "other", label: extUp || "FILE", cls: "is-type-other", isVisualBook: false, isExternalUrl: false, canLightbox: null };
   }
 
   return {
@@ -1940,6 +2011,8 @@
     filterLibraryRows,
     sortLibraryRows,
     stripNoteHtmlToText,
+    cleanAnnotationText,
+    parseObsidianOpenUrl,
     extractNoteTitleSnippet,
     classifyAttachmentBadge,
   };

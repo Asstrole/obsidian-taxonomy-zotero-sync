@@ -20,7 +20,7 @@ var require_zotero_sync_core = __commonJS({
       "use strict";
       const PLUGIN_ID = "taxonomy-zotero-sync";
       const PLUGIN_NAME = "Zotero Desk";
-      const PLUGIN_VERSION = "1.2.0";
+      const PLUGIN_VERSION = "1.3.0";
       const ZOTERO_LOCAL_HOST = "localhost";
       const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
       const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -673,8 +673,8 @@ var require_zotero_sync_core = __commonJS({
             const colKeys = parent && Array.isArray(parent.collections) ? parent.collections.map((c) => String(c).toUpperCase()) : [];
             const colNames = colKeys.map((k) => colNameByKey.get(scope.apiPath + ":" + k) || k);
             const tagList = [].concat(Array.isArray(d.tags) ? d.tags.map((t) => String(t && t.tag || t)) : []).concat(parent && Array.isArray(parent.tags) ? parent.tags.map((t) => String(t && t.tag || t)) : []);
-            const text = String(d.annotationText || d.text || "").trim();
-            const comment = String(d.annotationComment || d.comment || "").trim();
+            const text = cleanAnnotationText(d.annotationText || d.text || "");
+            const comment = cleanAnnotationText(d.annotationComment || d.comment || "");
             const pageLabel = String(d.annotationPageLabel || d.pageLabel || "").trim();
             const annType = String(d.annotationType || d.type || "highlight").toLowerCase();
             const attType = att && att.contentType ? att.contentType.includes("pdf") ? "pdf" : att.contentType.includes("epub") ? "epub" : "other" : "pdf";
@@ -1555,16 +1555,30 @@ var require_zotero_sync_core = __commonJS({
             cmp = ya - yb;
           } else if (col === "annotationCount") {
             cmp = (Number(a && a.annotationCount) || 0) - (Number(b && b.annotationCount) || 0);
+          } else if (col === "attachmentCount") {
+            cmp = (Number(a && a.attachmentCount) || 0) - (Number(b && b.attachmentCount) || 0);
+          } else if (col === "noteCount") {
+            cmp = (Number(a && a.noteCount) || 0) - (Number(b && b.noteCount) || 0);
           } else if (col === "status") {
             cmp = (STATUS_SORT_RANK[a && a.status] || 0) - (STATUS_SORT_RANK[b && b.status] || 0);
           } else if (col === "dateModified") {
             const ta = a && a.dateModified ? Date.parse(String(a.dateModified)) || 0 : 0;
             const tb = b && b.dateModified ? Date.parse(String(b.dateModified)) || 0 : 0;
             cmp = ta - tb;
+          } else if (col === "dateAdded") {
+            const ta = a && a.dateAdded ? Date.parse(String(a.dateAdded)) || 0 : 0;
+            const tb = b && b.dateAdded ? Date.parse(String(b.dateAdded)) || 0 : 0;
+            cmp = ta - tb;
           } else if (col === "creators") {
             cmp = String(a && a.creators || "").localeCompare(String(b && b.creators || ""), void 0, { sensitivity: "base" });
+          } else if (col === "publisher") {
+            cmp = String(a && a.publisher || "").localeCompare(String(b && b.publisher || ""), void 0, { sensitivity: "base" });
           } else if (col === "publicationTitle") {
             cmp = String(a && a.publicationTitle || "").localeCompare(String(b && b.publicationTitle || ""), void 0, { sensitivity: "base" });
+          } else if (col === "extra") {
+            cmp = String(a && a.extra || "").localeCompare(String(b && b.extra || ""), void 0, { sensitivity: "base" });
+          } else if (col === "doi") {
+            cmp = String(a && a.doi || "").localeCompare(String(b && b.doi || ""), void 0, { sensitivity: "base" });
           } else if (col === "itemType") {
             cmp = String(a && a.itemType || "").localeCompare(String(b && b.itemType || ""), void 0, { sensitivity: "base" });
           } else if (col === "citekey") {
@@ -1591,6 +1605,42 @@ var require_zotero_sync_core = __commonJS({
         const decoded = decodeBasicEntities(noTags);
         return decoded.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
       }
+      function cleanAnnotationText(raw) {
+        const s = String(raw || "");
+        if (!s) return "";
+        if (s.indexOf("<") === -1 && s.indexOf("&") === -1) {
+          return s.replace(/[ \t]{2,}/g, " ").trim();
+        }
+        const stripped = s.replace(/<\s*br\s*\/?>/gi, " ").replace(/<\s*\/\s*(p|div|li|h[1-6]|blockquote)\s*>/gi, " ").replace(/<\/?(?:b|i|u|em|strong|span|mark|sub|sup|code|small|a|p|div|li|ul|ol|h[1-6]|blockquote|font|s|strike|del|ins)\b[^>]*>/gi, "");
+        return decodeBasicEntities(stripped).replace(/\r\n?/g, " ").replace(/[ \t\n]{2,}/g, " ").trim();
+      }
+      function parseObsidianOpenUrl(url) {
+        const raw = String(url || "").trim();
+        if (!/^obsidian:\/\/open\?/i.test(raw)) return null;
+        const qIdx = raw.indexOf("?");
+        if (qIdx === -1) return null;
+        const query = raw.slice(qIdx + 1);
+        const params = {};
+        const parts = query.split("&");
+        for (let i = 0; i < parts.length; i++) {
+          const eq = parts[i].indexOf("=");
+          if (eq === -1) continue;
+          const k = parts[i].slice(0, eq).toLowerCase();
+          let v = parts[i].slice(eq + 1).replace(/\+/g, " ");
+          try {
+            v = decodeURIComponent(v);
+          } catch (_err) {
+          }
+          params[k] = v;
+        }
+        const file = String(params.file || "").trim();
+        const vault = String(params.vault || "").trim();
+        if (!file) return null;
+        const cleanFile = file.replace(/\\/g, "/").replace(/^\/+/, "");
+        const segs = cleanFile.split("/");
+        const basename = segs[segs.length - 1] || cleanFile;
+        return { vault, file: cleanFile, basename };
+      }
       function extractNoteTitleSnippet(htmlNote, maxLen) {
         const limit = Math.max(16, Number(maxLen) || 96);
         const plain = stripNoteHtmlToText(htmlNote);
@@ -1610,28 +1660,44 @@ var require_zotero_sync_core = __commonJS({
         const extMatch = /\.([a-z0-9]{1,8})(?:[?#]|$)/i.exec(fname || url.split("?")[0]);
         const extLow = extMatch ? extMatch[1].toLowerCase() : "";
         const extUp = extLow ? extLow.toUpperCase().slice(0, 6) : "";
+        if (linkMode === "linked_url") {
+          if (combined.indexOf("excalidraw") !== -1) {
+            return { kind: "excal", label: "EXCAL", cls: "is-type-excal", isVisualBook: true, isExternalUrl: true, canLightbox: null };
+          }
+          return { kind: "url", label: "URL", cls: "is-type-html", isVisualBook: false, isExternalUrl: true, canLightbox: null };
+        }
         if (combined.indexOf("excalidraw") !== -1) {
-          return { kind: "excal", label: "EXCAL", cls: "is-type-excal", isVisualBook: true };
+          return { kind: "excal", label: "EXCAL", cls: "is-type-excal", isVisualBook: true, isExternalUrl: false, canLightbox: null };
         }
         if (ct === "image/svg+xml" || extLow === "svg") {
-          return { kind: "svg", label: "SVG", cls: "is-type-svg", isVisualBook: isVisualBookAttachment(a) };
+          return { kind: "svg", label: "SVG", cls: "is-type-svg", isVisualBook: isVisualBookAttachment(a), isExternalUrl: false, canLightbox: "image" };
+        }
+        if (/^image\/(png|jpeg|jpg|webp|gif)/.test(ct) || ["png", "jpg", "jpeg", "webp", "gif"].indexOf(extLow) !== -1) {
+          const imgLbl = extLow === "jpeg" ? "JPG" : extUp || "IMG";
+          return { kind: "image", label: imgLbl, cls: "is-type-svg", isVisualBook: false, isExternalUrl: false, canLightbox: "image" };
         }
         if (ct === "application/pdf" || extLow === "pdf") {
-          return { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: isVisualBookAttachment(a) };
+          return { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: isVisualBookAttachment(a), isExternalUrl: false, canLightbox: "pdf" };
         }
-        if (ct === "text/html" || extLow === "html" || extLow === "htm" || linkMode === "linked_url") {
-          return { kind: "html", label: "HTML", cls: "is-type-html", isVisualBook: false };
+        if (/^audio\//.test(ct) || ["wav", "m4a", "mp3", "ogg", "flac"].indexOf(extLow) !== -1) {
+          return { kind: "audio", label: extUp || "AUDIO", cls: "is-type-archive", isVisualBook: false, isExternalUrl: false, canLightbox: "audio" };
+        }
+        if (/^video\//.test(ct) || ["mp4", "webm", "mov"].indexOf(extLow) !== -1) {
+          return { kind: "video", label: extUp || "VIDEO", cls: "is-type-archive", isVisualBook: false, isExternalUrl: false, canLightbox: "video" };
+        }
+        if (ct === "text/html" || extLow === "html" || extLow === "htm") {
+          return { kind: "html", label: "HTML", cls: "is-type-html", isVisualBook: false, isExternalUrl: false, canLightbox: null };
         }
         if (ct === "text/markdown" || extLow === "md" || extLow === "markdown") {
-          return { kind: "md", label: "MD", cls: "is-type-md", isVisualBook: false };
+          return { kind: "md", label: "MD", cls: "is-type-md", isVisualBook: false, isExternalUrl: false, canLightbox: null };
         }
-        if (extLow === "csv" || extLow === "tsv") {
-          return { kind: "csv", label: extUp, cls: "is-type-csv", isVisualBook: false };
+        if (["csv", "tsv", "docx", "doc", "xlsx", "xls", "pptx", "ppt"].indexOf(extLow) !== -1) {
+          return { kind: "csv", label: extUp, cls: "is-type-csv", isVisualBook: false, isExternalUrl: false, canLightbox: null };
         }
-        if (extLow === "zip" || extLow === "epub" || extLow === "qdpx" || extLow === "qdc" || extLow === "json") {
-          return { kind: "archive", label: extUp, cls: "is-type-archive", isVisualBook: false };
+        if (["zip", "epub", "mobi", "qdpx", "qdc", "json"].indexOf(extLow) !== -1) {
+          return { kind: "archive", label: extUp, cls: "is-type-archive", isVisualBook: false, isExternalUrl: false, canLightbox: null };
         }
-        return { kind: "other", label: extUp || "FILE", cls: "is-type-other", isVisualBook: false };
+        return { kind: "other", label: extUp || "FILE", cls: "is-type-other", isVisualBook: false, isExternalUrl: false, canLightbox: null };
       }
       return {
         PLUGIN_ID,
@@ -1714,6 +1780,8 @@ var require_zotero_sync_core = __commonJS({
         filterLibraryRows,
         sortLibraryRows,
         stripNoteHtmlToText,
+        cleanAnnotationText,
+        parseObsidianOpenUrl,
         extractNoteTitleSnippet,
         classifyAttachmentBadge
       };
@@ -1938,22 +2006,34 @@ var DEFAULT_VISIBLE_COLUMNS = {
   files: true,
   annotationCount: true,
   status: true,
-  publicationTitle: false,
   itemType: false,
+  dateAdded: false,
+  dateModified: false,
+  publisher: false,
+  publicationTitle: false,
+  attachmentCount: false,
+  noteCount: false,
+  extra: false,
   citekey: false,
-  dateModified: false
+  doi: false
 };
 var LIBRARY_COLUMNS = [
   { id: "title", label: "Title", sortable: true, required: true, defaultPx: null, minPx: 150, maxPx: 600 },
   { id: "creators", label: "Creator(s)", sortable: true, defaultPx: 116, minPx: 70, maxPx: 320 },
   { id: "year", label: "Year", sortable: true, defaultPx: 54, minPx: 44, maxPx: 110 },
-  { id: "files", label: "Type", menuLabel: "Type (PDF / EXCAL / MD)", sortable: false, defaultPx: 68, minPx: 48, maxPx: 150 },
+  { id: "files", label: "Type", menuLabel: "Type (PDF / EXCAL / MD)", sortable: false, defaultPx: 62, minPx: 44, maxPx: 150 },
   { id: "annotationCount", label: "Anns", menuLabel: "Annotations (Anns)", sortable: true, defaultPx: 54, minPx: 44, maxPx: 110 },
   { id: "status", label: "Status", sortable: true, defaultPx: 84, minPx: 70, maxPx: 150 },
+  { id: "itemType", label: "Kind", menuLabel: "Item Type (Article, Book\u2026)", sortable: true, defaultPx: 86, minPx: 64, maxPx: 160 },
+  { id: "dateAdded", label: "Added", menuLabel: "Date Added", sortable: true, defaultPx: 92, minPx: 76, maxPx: 150 },
+  { id: "dateModified", label: "Modified", menuLabel: "Date Modified", sortable: true, defaultPx: 92, minPx: 76, maxPx: 150 },
+  { id: "publisher", label: "Publisher", sortable: true, defaultPx: 120, minPx: 76, maxPx: 280 },
   { id: "publicationTitle", label: "Publication", sortable: true, defaultPx: 140, minPx: 80, maxPx: 320 },
-  { id: "itemType", label: "Kind", menuLabel: "Item Kind (Article, Book\u2026)", sortable: true, defaultPx: 86, minPx: 64, maxPx: 160 },
+  { id: "attachmentCount", label: "Atts", menuLabel: "Attachments (count)", sortable: true, defaultPx: 52, minPx: 42, maxPx: 100 },
+  { id: "noteCount", label: "Notes", menuLabel: "Notes (count)", sortable: true, defaultPx: 54, minPx: 44, maxPx: 100 },
+  { id: "extra", label: "Extra", sortable: true, defaultPx: 130, minPx: 76, maxPx: 320 },
   { id: "citekey", label: "Citekey", sortable: true, defaultPx: 130, minPx: 80, maxPx: 260 },
-  { id: "dateModified", label: "Modified", sortable: true, defaultPx: 92, minPx: 76, maxPx: 150 }
+  { id: "doi", label: "DOI", sortable: true, defaultPx: 140, minPx: 80, maxPx: 300 }
 ];
 var DEFAULT_SETTINGS = {
   useLocalApi: true,
@@ -1984,7 +2064,11 @@ var DEFAULT_SETTINGS = {
   visibleColumns: Object.assign({}, DEFAULT_VISIBLE_COLUMNS),
   columnWidths: {},
   bannerCollapsed: false,
-  compactMode: false
+  compactMode: false,
+  defaultPdfOpenMode: "lightbox",
+  // "lightbox" | "zotero"
+  darkPdfMode: true,
+  noteFullPaneMode: true
 };
 function setObsTip(el, text) {
   if (!el || !text) return;
@@ -2032,8 +2116,16 @@ function renderItemTypePills(plugin, parentEl, item, opts) {
     count++;
   };
   if (item.hasPdf) {
-    addPill("PDF", "is-type-pdf", "Open primary PDF in Zotero Reader", () => {
-      if (item.pdfUri) plugin.openZoteroTarget(item.pdfUri);
+    addPill("PDF", "is-type-pdf", "Open primary PDF (Lightbox / Zotero per settings)", () => {
+      plugin.openAttachmentOrNoteTarget({
+        attachmentKey: item.primaryPdf ? item.primaryPdf.key : "",
+        libraryScope: item.libraryScope,
+        filename: item.primaryPdf ? item.primaryPdf.filename : "",
+        label: item.title,
+        badge: { kind: "pdf", canLightbox: "pdf" },
+        openUrl: item.pdfUri,
+        selectUri: item.selectUri
+      });
     });
   }
   if (item.excalPath || item.zoteroExcalUrl) {
@@ -2049,15 +2141,11 @@ function renderItemTypePills(plugin, parentEl, item, opts) {
     });
   }
   if (item.svgPath || item.zoteroSvgUri) {
-    addPill("SVG", "is-type-svg", item.svgPath ? "Open SVG board in Obsidian" : "Open SVG attachment in Zotero", async () => {
-      if (item.svgPath) {
-        const f = plugin.app.vault.getAbstractFileByPath(item.svgPath);
-        if (f instanceof TFile) {
-          await plugin.app.workspace.getLeaf(false).openFile(f);
-          return;
-        }
-      }
-      if (item.zoteroSvgUri) await plugin.openZoteroTarget(item.zoteroSvgUri);
+    addPill("SVG", "is-type-svg", item.svgPath ? "Preview SVG board in Lightbox" : "Preview SVG attachment in Lightbox", () => {
+      const svgChild = (item.children || []).find((c) => c.badge && c.badge.kind === "svg");
+      if (svgChild) plugin.openAttachmentOrNoteTarget(svgChild);
+      else if (item.svgPath) plugin.openAttachmentOrNoteTarget({ vaultPath: item.svgPath, label: item.title, badge: { kind: "svg", canLightbox: "image" } });
+      else if (item.zoteroSvgUri) plugin.openZoteroTarget(item.zoteroSvgUri);
     });
   }
   if (item.notePath) {
@@ -2367,6 +2455,245 @@ var PdfPickerModal = class extends Modal {
     searchInput.focus();
   }
 };
+var MediaLightboxModal = class extends Modal {
+  constructor(app, plugin, spec) {
+    super(app);
+    this.plugin = plugin;
+    this.spec = spec || {};
+    this.pageNum = Math.max(1, parseInt(this.spec.pageLabel, 10) || 1);
+    this.numPages = 1;
+    this.zoom = 1;
+    this.darkBackdrop = true;
+    this._blobUrl = null;
+    this._pdfDoc = null;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl.addClass("tzs-lightbox-shell");
+    const kind = this.spec.mediaKind || "image";
+    const head = contentEl.createDiv({ cls: "tzs-lightbox-head" });
+    head.createSpan({ cls: "tzs-studio-title", text: this.spec.title || this.spec.filename || "Preview" });
+    this.controlsEl = head.createDiv({ cls: "tzs-btn-row tzs-lightbox-controls" });
+    this.stageEl = contentEl.createDiv({ cls: "tzs-lightbox-stage" });
+    this.stageEl.createDiv({ cls: "tzs-muted", text: "Loading attachment\u2026" });
+    if (kind === "pdf") this.initPdf();
+    else if (kind === "image") this.initImage();
+    else if (kind === "audio" || kind === "video") this.initMedia(kind);
+  }
+  onClose() {
+    if (this._blobUrl) {
+      try {
+        URL.revokeObjectURL(this._blobUrl);
+      } catch (_err) {
+      }
+      this._blobUrl = null;
+    }
+    this.contentEl.empty();
+  }
+  async initPdf() {
+    this.renderPdfControls();
+    const buf = await this.plugin.resolveAttachmentBinary(this.spec);
+    if (!buf) {
+      this.stageEl.empty();
+      this.stageEl.createDiv({ cls: "tzs-empty", text: "PDF unavailable locally. Ensure Zotero Desktop is running or check Zotero storage path." });
+      return;
+    }
+    const cacheKey = this.spec.vaultPath || (this.spec.libraryScope || "users/0") + ":" + (this.spec.attachmentKey || "");
+    try {
+      this._pdfDoc = await this.plugin.getOrLoadPdfDoc(cacheKey, buf);
+      this.numPages = this._pdfDoc.numPages || 1;
+      this.pageNum = Math.max(1, Math.min(this.numPages, this.pageNum));
+      await this.renderCurrentPdfPage();
+    } catch (_err) {
+      this.stageEl.empty();
+      this.stageEl.createDiv({ cls: "tzs-empty", text: "Could not decode PDF document." });
+    }
+  }
+  renderPdfControls() {
+    this.controlsEl.empty();
+    const prevBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "\u25C0 Prev" });
+    prevBtn.addEventListener("click", () => {
+      if (this.pageNum > 1) {
+        this.pageNum--;
+        this.renderCurrentPdfPage();
+      }
+    });
+    const pgInp = this.controlsEl.createEl("input", { type: "number", cls: "tzs-page-input" });
+    pgInp.min = "1";
+    pgInp.max = String(this.numPages);
+    pgInp.value = String(this.pageNum);
+    pgInp.addEventListener("change", () => {
+      this.pageNum = Math.max(1, Math.min(this.numPages, parseInt(pgInp.value, 10) || 1));
+      this.renderCurrentPdfPage();
+    });
+    this.controlsEl.createSpan({ cls: "tzs-muted", text: "/ " + this.numPages });
+    const nextBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Next \u25B6" });
+    nextBtn.addEventListener("click", () => {
+      if (this.pageNum < this.numPages) {
+        this.pageNum++;
+        this.renderCurrentPdfPage();
+      }
+    });
+    const zmOut = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "\u2212" });
+    zmOut.addEventListener("click", () => {
+      this.zoom = Math.max(0.5, Number((this.zoom - 0.2).toFixed(2)));
+      this.renderCurrentPdfPage();
+    });
+    const zmFit = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: Math.round(this.zoom * 100) + "%" });
+    zmFit.addEventListener("click", () => {
+      this.zoom = 1;
+      this.renderCurrentPdfPage();
+    });
+    const zmIn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "+" });
+    zmIn.addEventListener("click", () => {
+      this.zoom = Math.min(2.6, Number((this.zoom + 0.2).toFixed(2)));
+      this.renderCurrentPdfPage();
+    });
+    const isDark = Boolean(this.plugin.settings.darkPdfMode);
+    const dkBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn" + (isDark ? " is-active-toggle" : ""), text: isDark ? "\u263E Dark PDF" : "\u2600 Original" });
+    dkBtn.addEventListener("click", async () => {
+      this.plugin.settings.darkPdfMode = !this.plugin.settings.darkPdfMode;
+      await this.plugin.saveSettings();
+      await this.renderCurrentPdfPage();
+    });
+    if (this.spec.vaultPath) {
+      const tabBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Tab" });
+      tabBtn.addEventListener("click", async () => {
+        const f = this.app.vault.getAbstractFileByPath(this.spec.vaultPath);
+        if (f instanceof TFile) {
+          await this.plugin.openFileInObsidianPane(f, "tab");
+          this.close();
+        }
+      });
+    }
+    if (this.spec.zoteroUri) {
+      const zBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn is-primary tzs-cc-mini-btn", text: "Open in Zotero Reader" });
+      zBtn.addEventListener("click", () => this.plugin.openZoteroTarget(this.spec.zoteroUri));
+    }
+  }
+  async renderCurrentPdfPage() {
+    if (!this._pdfDoc) return;
+    this.renderPdfControls();
+    const doc = getSafeDoc(this.stageEl);
+    if (!doc) return;
+    const page = await this._pdfDoc.getPage(this.pageNum);
+    const viewport = page.getViewport({ scale: 1.25 * this.zoom });
+    const canvas = doc.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+    canvas.addClass("tzs-lightbox-canvas");
+    if (this.plugin.shouldInvertPdf(doc)) canvas.addClass("is-dark-pdf");
+    this.stageEl.empty();
+    this.stageEl.appendChild(canvas);
+  }
+  async initImage() {
+    const buf = await this.plugin.resolveAttachmentBinary(this.spec);
+    if (!buf) {
+      this.stageEl.empty();
+      this.stageEl.createDiv({ cls: "tzs-empty", text: "Image unavailable locally." });
+      return;
+    }
+    const mime = this.guessMime(this.spec, "image/png");
+    this._blobUrl = URL.createObjectURL(new Blob([buf], { type: mime }));
+    this.renderImageControls();
+    this.renderImageStage();
+  }
+  renderImageControls() {
+    this.controlsEl.empty();
+    const zmOut = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "\u2212" });
+    zmOut.addEventListener("click", () => {
+      this.zoom = Math.max(0.25, Number((this.zoom - 0.25).toFixed(2)));
+      this.renderImageStage();
+    });
+    const fitBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Fit" });
+    fitBtn.addEventListener("click", () => {
+      this.zoom = 0;
+      this.renderImageStage();
+    });
+    const oneBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "100%" });
+    oneBtn.addEventListener("click", () => {
+      this.zoom = 1;
+      this.renderImageStage();
+    });
+    const zmIn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "+" });
+    zmIn.addEventListener("click", () => {
+      this.zoom = Math.min(4, Number((this.zoom + 0.25).toFixed(2)));
+      this.renderImageStage();
+    });
+    const bgBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: this.darkBackdrop ? "Light BG" : "Dark BG" });
+    bgBtn.addEventListener("click", () => {
+      this.darkBackdrop = !this.darkBackdrop;
+      this.renderImageControls();
+      this.renderImageStage();
+    });
+    if (this.spec.vaultPath) {
+      const tabBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Tab" });
+      tabBtn.addEventListener("click", async () => {
+        const f = this.app.vault.getAbstractFileByPath(this.spec.vaultPath);
+        if (f instanceof TFile) {
+          await this.plugin.openFileInObsidianPane(f, "tab");
+          this.close();
+        }
+      });
+    }
+    if (this.spec.selectUri) {
+      const zBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Zotero" });
+      zBtn.addEventListener("click", () => this.plugin.openZoteroTarget(this.spec.selectUri));
+    }
+  }
+  renderImageStage() {
+    this.stageEl.empty();
+    this.stageEl.toggleClass("is-light-backdrop", !this.darkBackdrop);
+    const img = this.stageEl.createEl("img", { cls: "tzs-lightbox-img" });
+    img.src = this._blobUrl;
+    img.alt = this.spec.title || "Image";
+    if (this.zoom === 0) {
+      img.style.maxWidth = "100%";
+      img.style.maxHeight = "70vh";
+      img.style.width = "auto";
+    } else {
+      img.style.maxWidth = "none";
+      img.style.maxHeight = "none";
+      img.style.width = Math.round(this.zoom * 100) + "%";
+    }
+  }
+  async initMedia(kind) {
+    this.controlsEl.empty();
+    if (this.spec.selectUri) {
+      const zBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Zotero" });
+      zBtn.addEventListener("click", () => this.plugin.openZoteroTarget(this.spec.selectUri));
+    }
+    const buf = await this.plugin.resolveAttachmentBinary(this.spec);
+    if (!buf) {
+      this.stageEl.empty();
+      this.stageEl.createDiv({ cls: "tzs-empty", text: "Media file unavailable locally." });
+      return;
+    }
+    const mime = this.guessMime(this.spec, kind === "audio" ? "audio/mpeg" : "video/mp4");
+    this._blobUrl = URL.createObjectURL(new Blob([buf], { type: mime }));
+    this.stageEl.empty();
+    const el = this.stageEl.createEl(kind === "audio" ? "audio" : "video", { cls: "tzs-lightbox-media" });
+    el.controls = true;
+    el.src = this._blobUrl;
+  }
+  guessMime(spec, fallback) {
+    if (spec.contentType) return spec.contentType;
+    const f = String(spec.filename || spec.vaultPath || "").toLowerCase();
+    if (f.endsWith(".svg")) return "image/svg+xml";
+    if (f.endsWith(".png")) return "image/png";
+    if (f.endsWith(".jpg") || f.endsWith(".jpeg")) return "image/jpeg";
+    if (f.endsWith(".webp")) return "image/webp";
+    if (f.endsWith(".gif")) return "image/gif";
+    if (f.endsWith(".wav")) return "audio/wav";
+    if (f.endsWith(".m4a")) return "audio/mp4";
+    if (f.endsWith(".mp3")) return "audio/mpeg";
+    if (f.endsWith(".mp4")) return "video/mp4";
+    if (f.endsWith(".webm")) return "video/webm";
+    return fallback;
+  }
+};
 var AnnotationSearchModal = class extends Modal {
   constructor(app, plugin, initialQuery) {
     super(app);
@@ -2390,7 +2717,7 @@ var AnnotationSearchModal = class extends Modal {
     bento.mountSvg(logoHost, bento.renderSyncLogoBentoSVG(this.plugin.getEffectiveTheme(contentEl.ownerDocument)));
     const headText = head.createDiv({ cls: "tzs-search-head-copy" });
     headText.createEl("h3", { cls: "tzs-brand-title", text: "Library & Annotation Search" });
-    headText.createDiv({ cls: "tzs-muted", text: "Enter: insert quote + deep-link \xB7 Shift+Enter: copy Z-Link \xB7 Ctrl+Enter: open PDF in Zotero" });
+    headText.createDiv({ cls: "tzs-muted", text: "Double-click / Enter: open natively in Obsidian \xB7 Shift+Enter: copy Z-Link \xB7 Ctrl+Enter: open PDF in Zotero" });
     this.inputEl = contentEl.createEl("input", { cls: "tzs-cc-search-input tzs-search-main-input", type: "text" });
     this.inputEl.placeholder = "Search Author (Year), title, quote, comment, tag, or citekey...";
     this.inputEl.value = this.query;
@@ -2428,7 +2755,9 @@ var AnnotationSearchModal = class extends Modal {
           new Notice("Copied Z-Link to clipboard.");
           this.close();
         } else {
-          this.plugin.insertAnnotationQuote(hit);
+          const activeMd = this.app.workspace.getActiveViewOfType(MarkdownView);
+          if (activeMd && activeMd.editor) this.plugin.insertAnnotationQuote(hit);
+          else await this.plugin.openSearchResultInObsidian(hit, "tab");
           this.close();
         }
       }
@@ -2543,9 +2872,13 @@ var AnnotationSearchModal = class extends Modal {
         this.selectedIdx = i;
         this.highlightSelection();
       });
-      row.addEventListener("dblclick", () => {
-        this.plugin.insertAnnotationQuote(hit);
+      row.addEventListener("dblclick", async () => {
+        await this.plugin.openSearchResultInObsidian(hit, "tab");
         this.close();
+      });
+      row.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        this.plugin.openSearchHitContextMenu(ev, hit, () => this.close());
       });
     }
   }
@@ -2625,6 +2958,10 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
         bs.activeVirtualScope = null;
         bs.tableDisplayLimit = 200;
         onSelectChange();
+      });
+      row.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        plugin.openCollectionContextMenu(ev, n, libApiPath, onSelectChange);
       });
       if (hasKids && isExp) {
         renderColNodes(n.children, libApiPath, depth + 1);
@@ -2739,6 +3076,36 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh)
     return;
   }
   const itemAnns = plugin.getAnnotationsForItem(selectedItem.libraryScope, selectedItem.key);
+  const childrenList = Array.isArray(selectedItem.children) ? selectedItem.children : [];
+  const activeSubKey = plugin.browserState && plugin.browserState.selectedSubItemKey;
+  const activeNoteChild = activeSubKey ? childrenList.find((c) => c.id === activeSubKey && c.subType === "note") : null;
+  if (activeNoteChild && plugin.settings.noteFullPaneMode !== false) {
+    const full = hostEl.createDiv({ cls: "tzs-note-full-pane" });
+    const fHead = full.createDiv({ cls: "tzs-note-full-head" });
+    const backBtn = fHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "\u2190 Back to Item" });
+    backBtn.addEventListener("click", () => {
+      plugin.browserState.selectedSubItemKey = null;
+      plugin.refreshWorkspaceViews();
+    });
+    fHead.createSpan({ cls: "tzs-type-pill is-type-csv", text: "NOTE" });
+    const cardBtn = fHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Card View" });
+    cardBtn.addEventListener("click", async () => {
+      plugin.settings.noteFullPaneMode = false;
+      await plugin.saveSettings();
+      plugin.refreshWorkspaceViews();
+    });
+    full.createDiv({ cls: "tzs-note-full-title", text: activeNoteChild.label });
+    full.createDiv({ cls: "tzs-note-full-body", text: activeNoteChild.fullText || "(Empty Zotero note)" });
+    const npActs = full.createDiv({ cls: "tzs-btn-row tzs-note-full-actions" });
+    const openZnBtn = npActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Zotero" });
+    openZnBtn.addEventListener("click", () => plugin.openAttachmentOrNoteTarget(activeNoteChild));
+    const copyZnBtn = npActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Copy Note Text" });
+    copyZnBtn.addEventListener("click", async () => {
+      await copyTextSafe(activeNoteChild.fullText || "", getSafeDoc(copyZnBtn));
+      new Notice("Copied Zotero note text.");
+    });
+    return;
+  }
   const metaCard = hostEl.createDiv({ cls: "tzs-inspector-meta" });
   const kindBadge = getItemKindBadge(selectedItem.itemType);
   const badgeRow = metaCard.createDiv({ cls: "tzs-meta-pills" });
@@ -2789,7 +3156,15 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh)
   }
   if (selectedItem.pdfUri) {
     const openPdfBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Open PDF" });
-    openPdfBtn.addEventListener("click", () => plugin.openZoteroTarget(selectedItem.pdfUri));
+    openPdfBtn.addEventListener("click", () => plugin.openAttachmentOrNoteTarget({
+      attachmentKey: selectedItem.primaryPdf ? selectedItem.primaryPdf.key : "",
+      libraryScope: selectedItem.libraryScope,
+      filename: selectedItem.primaryPdf ? selectedItem.primaryPdf.filename : "",
+      label: selectedItem.title,
+      badge: { kind: "pdf", canLightbox: "pdf" },
+      openUrl: selectedItem.pdfUri,
+      selectUri: selectedItem.selectUri
+    }));
   }
   const openZBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Open Zotero" });
   openZBtn.addEventListener("click", () => plugin.openZoteroTarget(selectedItem.selectUri));
@@ -2799,14 +3174,17 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh)
   colBtn2.addEventListener("click", () => plugin.promptAddCollection(selectedItem.libraryScope, selectedItem.key));
   const relBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "+ dc:relation" });
   relBtn.addEventListener("click", () => plugin.promptAddRelation(selectedItem.libraryScope, selectedItem.key));
-  const childrenList = Array.isArray(selectedItem.children) ? selectedItem.children : [];
-  const activeSubKey = plugin.browserState && plugin.browserState.selectedSubItemKey;
-  const activeNoteChild = activeSubKey ? childrenList.find((c) => c.id === activeSubKey && c.subType === "note") : null;
   if (activeNoteChild) {
     const npCard = hostEl.createDiv({ cls: "tzs-note-preview-card tzs-mt-sm" });
     const npHead = npCard.createDiv({ cls: "tzs-note-preview-head" });
     npHead.createSpan({ cls: "tzs-type-pill is-type-csv", text: "NOTE" });
     npHead.createSpan({ cls: "tzs-studio-title", text: activeNoteChild.label });
+    const fpBtn = npHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Full Pane" });
+    fpBtn.addEventListener("click", async () => {
+      plugin.settings.noteFullPaneMode = true;
+      await plugin.saveSettings();
+      plugin.refreshWorkspaceViews();
+    });
     const closeNp = npHead.createEl("button", { type: "button", cls: "tzs-cc-drawer-expand-btn", text: "\xD7" });
     setObsTip(closeNp, "Close note preview");
     closeNp.addEventListener("click", () => {
@@ -2851,6 +3229,10 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh)
       chRow.addEventListener("click", () => {
         plugin.browserState.selectedSubItemKey = ch.id;
         plugin.refreshWorkspaceViews();
+      });
+      chRow.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        plugin.openSubItemContextMenu(ev, selectedItem, ch);
       });
     }
   }
@@ -3281,20 +3663,28 @@ var TaxonomyZoteroSyncView = class extends ItemView {
     searchInput.placeholder = "Search title, author, citekey, tag\u2026";
     searchInput.value = this.queryText;
     const crumbs = toolbar.createDiv({ cls: "tzs-cc-pill-group" });
-    if (collectionsDocked) {
-      const lChip = crumbs.createEl("button", { cls: "tzs-cc-pill is-active tzs-dock-chip" });
-      applyIcon(lChip.createSpan({ cls: "tzs-dock-icon" }), "panel-left", "L");
-      lChip.createSpan({ text: " Collections in Left Sidebar" });
-      setObsTip(lChip, "Reveal Zotero Collections in Obsidian Left Sidebar");
-      lChip.addEventListener("click", () => this.plugin.dockCollectionsToLeftSidebar());
-    }
-    if (inspectorDocked) {
-      const rChip = crumbs.createEl("button", { cls: "tzs-cc-pill is-active tzs-dock-chip" });
-      applyIcon(rChip.createSpan({ cls: "tzs-dock-icon" }), "panel-right", "R");
-      rChip.createSpan({ text: " Inspector in Right Sidebar" });
-      setObsTip(rChip, "Reveal Zotero Inspector in Obsidian Right Sidebar");
-      rChip.addEventListener("click", () => this.plugin.dockInspectorToRightSidebar());
-    }
+    const lToggle = crumbs.createEl("button", {
+      type: "button",
+      cls: "tzs-cc-pill tzs-dock-chip" + (collectionsDocked ? " is-active" : "")
+    });
+    applyIcon(lToggle.createSpan({ cls: "tzs-dock-icon" }), "panel-left", "L");
+    lToggle.createSpan({ text: collectionsDocked ? " Left Sidebar" : " Left Sidebar" });
+    setObsTip(lToggle, collectionsDocked ? "Move Collections back inline" : "Dock Collections to Left Sidebar");
+    lToggle.addEventListener("click", () => {
+      if (collectionsDocked) this.plugin.undockCollectionsToInline();
+      else this.plugin.dockCollectionsToLeftSidebar();
+    });
+    const rToggle = crumbs.createEl("button", {
+      type: "button",
+      cls: "tzs-cc-pill tzs-dock-chip" + (inspectorDocked ? " is-active" : "")
+    });
+    applyIcon(rToggle.createSpan({ cls: "tzs-dock-icon" }), "panel-right", "R");
+    rToggle.createSpan({ text: inspectorDocked ? " Right Sidebar" : " Right Sidebar" });
+    setObsTip(rToggle, inspectorDocked ? "Move Inspector back inline" : "Dock Inspector to Right Sidebar");
+    rToggle.addEventListener("click", () => {
+      if (inspectorDocked) this.plugin.undockInspectorToInline();
+      else this.plugin.dockInspectorToRightSidebar();
+    });
     if (bs.activeCollectionKey) {
       const cLabel = colLabelByKey.get(bs.libraryFilter + ":" + bs.activeCollectionKey) || bs.activeCollectionKey;
       const chip = crumbs.createEl("button", { cls: "tzs-cc-pill is-active", text: "Collection: " + cLabel + " \xD7" });
@@ -3427,7 +3817,7 @@ var TaxonomyZoteroSyncView = class extends ItemView {
           if (s.sortBy === col.id) s.sortDir = s.sortDir === "asc" ? "desc" : "asc";
           else {
             s.sortBy = col.id;
-            s.sortDir = col.id === "year" || col.id === "annotationCount" || col.id === "status" || col.id === "dateModified" ? "desc" : "asc";
+            s.sortDir = col.id === "year" || col.id === "annotationCount" || col.id === "attachmentCount" || col.id === "noteCount" || col.id === "status" || col.id === "dateModified" || col.id === "dateAdded" ? "desc" : "asc";
           }
           await this.plugin.saveSettings();
           this.render();
@@ -3464,13 +3854,17 @@ var TaxonomyZoteroSyncView = class extends ItemView {
           if (item.notePath) {
             const f = this.app.vault.getAbstractFileByPath(item.notePath);
             if (f instanceof TFile) {
-              await this.app.workspace.getLeaf(false).openFile(f);
+              await this.plugin.openFileInObsidianPane(f, "tab");
               return;
             }
           }
           const created = await this.plugin.syncItem(item.libraryScope, item.key);
-          if (created) await this.app.workspace.getLeaf(false).openFile(created);
+          if (created) await this.plugin.openFileInObsidianPane(created, "tab");
           this.render();
+        });
+        tr.addEventListener("contextmenu", (ev) => {
+          ev.preventDefault();
+          this.plugin.openItemContextMenu(ev, item, () => this.render());
         });
         const tdC = tr.createEl("td", { cls: "tzs-col-chk" });
         const chk = tdC.createEl("input", { type: "checkbox" });
@@ -3547,11 +3941,29 @@ var TaxonomyZoteroSyncView = class extends ItemView {
           } else if (col.id === "citekey") {
             const tdCk = tr.createEl("td", { cls: "tzs-td-citekey", text: item.citekey || "\u2014" });
             if (item.citekey) setObsTip(tdCk, "@" + item.citekey);
+          } else if (col.id === "dateAdded") {
+            const rawAdd = String(item.dateAdded || "");
+            const isoA = rawAdd.length >= 10 ? rawAdd.slice(0, 10) : "\u2014";
+            const tdAdd = tr.createEl("td", { cls: "tzs-td-modified", text: isoA });
+            if (rawAdd) setObsTip(tdAdd, rawAdd);
           } else if (col.id === "dateModified") {
             const rawMod = String(item.dateModified || "");
             const iso = rawMod.length >= 10 ? rawMod.slice(0, 10) : "\u2014";
             const tdMod = tr.createEl("td", { cls: "tzs-td-modified", text: iso });
             if (rawMod) setObsTip(tdMod, rawMod);
+          } else if (col.id === "publisher") {
+            const tdPubr = tr.createEl("td", { cls: "tzs-td-pub", text: item.publisher || "\u2014" });
+            if (item.publisher) setObsTip(tdPubr, item.publisher);
+          } else if (col.id === "attachmentCount") {
+            tr.createEl("td", { cls: "tzs-td-anns", text: String(item.attachmentCount || 0) });
+          } else if (col.id === "noteCount") {
+            tr.createEl("td", { cls: "tzs-td-anns", text: String(item.noteCount || 0) });
+          } else if (col.id === "extra") {
+            const tdEx = tr.createEl("td", { cls: "tzs-td-pub", text: item.extra || "\u2014" });
+            if (item.extra) setObsTip(tdEx, item.extra);
+          } else if (col.id === "doi") {
+            const tdDoi = tr.createEl("td", { cls: "tzs-td-citekey", text: item.doi || "\u2014" });
+            if (item.doi) setObsTip(tdDoi, item.doi);
           }
         }
         if (isExpanded) {
@@ -3573,6 +3985,10 @@ var TaxonomyZoteroSyncView = class extends ItemView {
               } else {
                 this.plugin.openAttachmentOrNoteTarget(ch);
               }
+            });
+            str.addEventListener("contextmenu", (ev) => {
+              ev.preventDefault();
+              this.plugin.openSubItemContextMenu(ev, item, ch);
             });
             str.createEl("td", { cls: "tzs-col-chk tzs-sub-chk" });
             for (let ci = 0; ci < visibleCols.length; ci++) {
@@ -3803,6 +4219,13 @@ var TaxonomyZoteroSyncView = class extends ItemView {
         this.selectedHitId = hit.id;
         this.render();
       });
+      tr.addEventListener("dblclick", () => {
+        this.plugin.openSearchResultInObsidian(hit, "tab");
+      });
+      tr.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        this.plugin.openSearchHitContextMenu(ev, hit);
+      });
     }
     const vRes = split.createDiv({ cls: "tzs-cc-resizer" });
     this.bindVerticalResizer(vRes, split, (pct) => {
@@ -3811,6 +4234,13 @@ var TaxonomyZoteroSyncView = class extends ItemView {
     const right = split.createDiv({ cls: "tzs-cc-studio-pane" });
     const rHead = right.createDiv({ cls: "tzs-cc-studio-head" });
     rHead.createSpan({ cls: "tzs-studio-title", text: "Live PDF Hover-Crop Loupe" });
+    const isDkPdf = Boolean(this.plugin.settings.darkPdfMode);
+    const dkToggle = rHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn" + (isDkPdf ? " is-active-toggle" : ""), text: isDkPdf ? "\u263E Dark PDF" : "\u2600 Original" });
+    dkToggle.addEventListener("click", async () => {
+      this.plugin.settings.darkPdfMode = !this.plugin.settings.darkPdfMode;
+      await this.plugin.saveSettings();
+      this.render();
+    });
     const rBody = right.createDiv({ cls: "tzs-cc-studio-body tzs-cc-body-scroll" });
     const sel = hits.find((h) => h.id === this.selectedHitId) || hits[0] || null;
     if (!sel) {
@@ -3823,7 +4253,8 @@ var TaxonomyZoteroSyncView = class extends ItemView {
         libraryScope: sel.libraryScope,
         attachmentKey: sel.attachmentKey,
         pageLabel: sel.pageLabel || "1",
-        position: sel.position
+        position: sel.position,
+        color: sel.color
       });
       if (sel.text) rBody.createDiv({ cls: "tzs-hit-quote tzs-mt-sm", text: "\u201C" + sel.text + "\u201D" });
       const act = rBody.createDiv({ cls: "tzs-btn-row tzs-mt-sm" });
@@ -4119,9 +4550,19 @@ var TaxonomyZoteroSyncView = class extends ItemView {
     }
     if (this.migrationState.scanned) {
       const wrap = scroll.createDiv({ cls: "tzs-cc-table-wrap tzs-mt-sm" });
-      const table = wrap.createEl("table", { cls: "tzs-cc-table" });
+      const table = wrap.createEl("table", { cls: "tzs-cc-table tzs-mig-table" });
       const hr = table.createEl("thead").createEl("tr");
-      ["Note Path", "ZF_NOTE_BEG", "[!zotflow-*]", "data-annotation", "Status"].forEach((h) => hr.createEl("th", { text: h }));
+      const migCols = [
+        { label: "Note Path", cls: "tzs-mig-col-path", tip: "Click any note path to open natively in Obsidian" },
+        { label: "ZF\xB9", cls: "tzs-mig-col-num", tip: "Legacy <!-- ZF_NOTE_BEG_... --> markers" },
+        { label: "Callouts\xB2", cls: "tzs-mig-col-num", tip: "Legacy [!zotflow-*] callout blocks" },
+        { label: "Data\xB3", cls: "tzs-mig-col-num", tip: "Legacy data-annotation span attributes" },
+        { label: "Status", cls: "tzs-mig-col-status", tip: "Migration wrap status" }
+      ];
+      for (let m = 0; m < migCols.length; m++) {
+        const th = hr.createEl("th", { cls: migCols[m].cls, text: migCols[m].label });
+        setObsTip(th, migCols[m].tip);
+      }
       const tb = table.createEl("tbody");
       if (!this.migrationState.legacyNotes.length) {
         const td = tb.createEl("tr").createEl("td", { cls: "tzs-empty", text: "No legacy ZotFlow/ZotLit notes found in your vault." });
@@ -4130,17 +4571,27 @@ var TaxonomyZoteroSyncView = class extends ItemView {
         for (let i = 0; i < this.migrationState.legacyNotes.length; i++) {
           const n = this.migrationState.legacyNotes[i];
           const tr = tb.createEl("tr");
-          tr.createEl("td", { text: n.path });
-          tr.createEl("td", { text: String(n.info.zfNoteBegCount) });
-          tr.createEl("td", { text: String(n.info.zfCalloutCount) });
-          tr.createEl("td", { text: String(n.info.dataAnnoCount) });
-          const tdS = tr.createEl("td");
+          const tdP = tr.createEl("td", { cls: "tzs-mig-path-cell" });
+          const pLink = tdP.createEl("button", { type: "button", cls: "tzs-mig-path-btn", text: n.path });
+          setObsTip(pLink, "Open " + n.path + " in Obsidian");
+          pLink.addEventListener("click", async () => {
+            const f = this.app.vault.getAbstractFileByPath(n.path);
+            if (f instanceof TFile) await this.plugin.openFileInObsidianPane(f, "tab");
+          });
+          tr.createEl("td", { cls: "tzs-mig-num-cell", text: String(n.info.zfNoteBegCount) });
+          tr.createEl("td", { cls: "tzs-mig-num-cell", text: String(n.info.zfCalloutCount) });
+          tr.createEl("td", { cls: "tzs-mig-num-cell", text: String(n.info.dataAnnoCount) });
+          const tdS = tr.createEl("td", { cls: "tzs-mig-status-cell" });
           tdS.createSpan({
             cls: "tzs-cc-cell-pill " + (n.alreadyMigrated ? "is-ok" : "is-outdated"),
             text: n.alreadyMigrated ? "Wrapped" : "Ready"
           });
         }
       }
+      scroll.createDiv({
+        cls: "tzs-mig-footnotes tzs-muted",
+        text: "\xB9 ZF_NOTE_BEG markers   \xB2 [!zotflow-*] callouts   \xB3 data-annotation spans"
+      });
     }
   }
   // ── Draggable Split Resizers (Pop-Out Safe via ownerDocument) ──────────
@@ -4518,6 +4969,14 @@ var TaxonomyZoteroSyncSettingTab = class extends PluginSettingTab {
     }));
     new Setting(containerEl).setName("Enable Zotero write-back requests (opt-in)").setDesc("Allow PATCH/POST write-back calls for tags, collections, dc:relation, and E-Ink annotations.").addToggle((t) => t.setValue(s.enableWriteBackRequests).onChange(async (v) => {
       s.enableWriteBackRequests = v;
+      await save();
+    }));
+    new Setting(containerEl).setName("Default PDF open action").setDesc("Open PDFs inside Zotero Desk's built-in Lightbox viewer or launch Zotero Reader externally.").addDropdown((d) => d.addOption("lightbox", "Built-in Lightbox (Obsidian)").addOption("zotero", "Zotero Reader (external)").setValue(s.defaultPdfOpenMode || "lightbox").onChange(async (v) => {
+      s.defaultPdfOpenMode = v;
+      await save();
+    }));
+    new Setting(containerEl).setName("Invert PDF pages in dark mode").setDesc("Match Zotero's dark PDF reading surface in the Loupe, Lightbox, and Dual-PDF Split.").addToggle((t) => t.setValue(s.darkPdfMode !== false).onChange(async (v) => {
+      s.darkPdfMode = v;
       await save();
     }));
     new Setting(containerEl).setName("Command Center theme").setDesc("Follow Obsidian's native neutral theme by default, or select OLED Dark (#05070a) or Light.").addDropdown((d) => d.addOption("auto", "Follow Obsidian theme").addOption("oled-dark", "OLED Dark (#05070a)").addOption("light", "Light").setValue(s.themeMode).onChange(async (v) => {
@@ -5037,6 +5496,9 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
             _rank: rank,
             id: lib.apiPath + ":" + keyUp + ":att:" + ak,
             key: ak,
+            libraryScope: lib.apiPath,
+            attachmentKey: ak,
+            contentType: String(a.contentType || ""),
             subType: "attachment",
             label: String(a.title || a.filename || ak).trim(),
             filename: String(a.filename || "").trim(),
@@ -5147,6 +5609,11 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
           childNoteCount: childNotes.length,
           children,
           doi: core.extractDoi(d),
+          publisher: String(d.publisher || d.institution || d.university || ""),
+          extra: String(d.extra || "").trim(),
+          dateAdded: String(d.dateAdded || ""),
+          attachmentCount: atts.length,
+          noteCount: childNotes.length,
           annotationCount: annCount,
           notePath: noteFile ? noteFile.path : null,
           status,
@@ -5353,18 +5820,80 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     }
     return false;
   }
-  async openAttachmentOrNoteTarget(target) {
+  async openAttachmentOrNoteTarget(target, opts) {
     if (!target) return false;
+    const o = opts || {};
+    const paneMode = o.paneMode || "tab";
     if (target.vaultPath) {
       const f = this.app.vault.getAbstractFileByPath(target.vaultPath);
       if (f instanceof TFile) {
-        await this.app.workspace.getLeaf(false).openFile(f);
+        const extLow = String(f.extension || "").toLowerCase();
+        if (!o.paneMode && (extLow === "svg" || ["png", "jpg", "jpeg", "webp", "gif"].indexOf(extLow) !== -1)) {
+          new MediaLightboxModal(this.app, this, {
+            mediaKind: "image",
+            vaultPath: f.path,
+            title: target.label || f.basename,
+            filename: f.name,
+            selectUri: target.selectUri || ""
+          }).open();
+          return true;
+        }
+        if (!o.paneMode && extLow === "pdf" && this.settings.defaultPdfOpenMode !== "zotero" && !o.preferExternal) {
+          new MediaLightboxModal(this.app, this, {
+            mediaKind: "pdf",
+            vaultPath: f.path,
+            title: target.label || f.basename,
+            filename: f.name,
+            pageLabel: target.pageLabel || "1",
+            zoteroUri: target.openUrl && /^zotero:\/\//i.test(target.openUrl) ? target.openUrl : "",
+            selectUri: target.selectUri || ""
+          }).open();
+          return true;
+        }
+        await this.openFileInObsidianPane(f, paneMode);
         return true;
       }
       return false;
     }
     const openUrl = String(target.openUrl || "").trim();
-    if (openUrl && /^(zotero|obsidian|https?):\/\//i.test(openUrl)) {
+    if (/^obsidian:\/\/open\?/i.test(openUrl)) {
+      const parsed = core.parseObsidianOpenUrl(openUrl);
+      if (parsed) {
+        const exact = this.app.vault.getAbstractFileByPath(parsed.file) || this.app.vault.getAbstractFileByPath(normalizePath(parsed.file));
+        if (exact instanceof TFile) {
+          await this.openFileInObsidianPane(exact, paneMode);
+          return true;
+        }
+        const byName = this.app.vault.getFiles().find((f) => f.name.toLowerCase() === parsed.basename.toLowerCase());
+        if (byName instanceof TFile) {
+          await this.openFileInObsidianPane(byName, paneMode);
+          return true;
+        }
+        if (!o.forceExternal && parsed.vault) {
+          new Notice('Linked file lives in vault "' + parsed.vault + '" (' + parsed.basename + "). Not found in current vault.");
+          return false;
+        }
+      }
+    }
+    const badge = target.badge || {};
+    const lbKind = badge.canLightbox || null;
+    const isPdfAllowed = lbKind === "pdf" && (o.forceLightbox || this.settings.defaultPdfOpenMode !== "zotero" && !o.preferExternal);
+    const isMediaLb = lbKind === "image" || lbKind === "audio" || lbKind === "video";
+    if ((isPdfAllowed || isMediaLb) && target.attachmentKey && !o.preferExternal) {
+      new MediaLightboxModal(this.app, this, {
+        mediaKind: lbKind,
+        libraryScope: target.libraryScope || "users/0",
+        attachmentKey: target.attachmentKey,
+        filename: target.filename || "",
+        contentType: target.contentType || "",
+        title: target.label || target.filename || target.attachmentKey,
+        pageLabel: target.pageLabel || "1",
+        zoteroUri: /^zotero:\/\/open-pdf/i.test(openUrl) ? openUrl : "",
+        selectUri: target.selectUri || ""
+      }).open();
+      return true;
+    }
+    if (openUrl && /^(zotero|https?|obsidian):\/\//i.test(openUrl)) {
       const win = typeof activeWindow !== "undefined" ? activeWindow : typeof window !== "undefined" ? window : null;
       if (win && typeof win.open === "function") {
         win.open(openUrl, "_external");
@@ -5373,6 +5902,233 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     }
     if (target.selectUri) return this.openZoteroTarget(target.selectUri);
     return false;
+  }
+  shouldInvertPdf(doc) {
+    if (this.settings.darkPdfMode === false) return false;
+    return this.getEffectiveTheme(doc) === "dark";
+  }
+  async openFileInObsidianPane(file, mode) {
+    if (!(file instanceof TFile)) return false;
+    const ws = this.app.workspace;
+    let leaf = null;
+    if (mode === "split-right") leaf = ws.getLeaf("split", "vertical");
+    else if (mode === "split-down") leaf = ws.getLeaf("split", "horizontal");
+    else if (mode === "window") leaf = ws.getLeaf("window");
+    else if (mode === "tab") leaf = ws.getLeaf("tab");
+    else leaf = ws.getLeaf(false);
+    if (!leaf) leaf = ws.getLeaf("tab");
+    await leaf.openFile(file);
+    ws.revealLeaf(leaf);
+    return true;
+  }
+  async openSearchResultInObsidian(hit, paneMode) {
+    if (!hit) return false;
+    const keyUp = String(hit.parentKey || "").toUpperCase();
+    if (keyUp) {
+      const noteFile = this.findNoteForZoteroKey(keyUp);
+      if (noteFile instanceof TFile) {
+        await this.openFileInObsidianPane(noteFile, paneMode || "tab");
+        return true;
+      }
+    }
+    if (hit.attachmentKey && this.settings.defaultPdfOpenMode !== "zotero") {
+      new MediaLightboxModal(this.app, this, {
+        mediaKind: "pdf",
+        libraryScope: hit.libraryScope || "users/0",
+        attachmentKey: hit.attachmentKey,
+        title: hit.displayLabel || "PDF Preview",
+        pageLabel: hit.pageLabel || "1",
+        zoteroUri: hit.zoteroUri || "",
+        selectUri: hit.selectUri || ""
+      }).open();
+      return true;
+    }
+    if (keyUp) {
+      this.browserState.selectedItemId = (hit.libraryScope || "users/0") + ":" + keyUp;
+      await this.openCommandCenter("sync");
+      return true;
+    }
+    return false;
+  }
+  openItemContextMenu(ev, item, onRefresh) {
+    if (typeof Menu !== "function" || !item) return;
+    const menu = new Menu();
+    const noteFile = item.notePath ? this.app.vault.getAbstractFileByPath(item.notePath) : null;
+    if (noteFile instanceof TFile) {
+      menu.addItem((mi) => mi.setTitle("Open Literature Note (New Tab)").setIcon("file-text").onClick(() => this.openFileInObsidianPane(noteFile, "tab")));
+      menu.addItem((mi) => mi.setTitle("Open Note \u2014 Split Right").setIcon("split-square-horizontal").onClick(() => this.openFileInObsidianPane(noteFile, "split-right")));
+      menu.addItem((mi) => mi.setTitle("Open Note \u2014 Split Down (Lower Pane)").setIcon("split-square-vertical").onClick(() => this.openFileInObsidianPane(noteFile, "split-down")));
+      menu.addItem((mi) => mi.setTitle("Open Note \u2014 New Window").setIcon("external-link").onClick(() => this.openFileInObsidianPane(noteFile, "window")));
+      menu.addSeparator();
+    }
+    if (item.hasPdf) {
+      menu.addItem((mi) => mi.setTitle("Preview PDF in Lightbox").setIcon("eye").onClick(() => {
+        this.openAttachmentOrNoteTarget({
+          attachmentKey: item.primaryPdf ? item.primaryPdf.key : "",
+          libraryScope: item.libraryScope,
+          filename: item.primaryPdf ? item.primaryPdf.filename : "",
+          label: item.title,
+          badge: { kind: "pdf", canLightbox: "pdf" },
+          openUrl: item.pdfUri,
+          selectUri: item.selectUri
+        }, { forceLightbox: true });
+      }));
+      menu.addItem((mi) => mi.setTitle("Open PDF in Zotero Reader").setIcon("external-link").onClick(() => this.openZoteroTarget(item.pdfUri)));
+    }
+    menu.addItem((mi) => mi.setTitle("Reveal in Zotero").setIcon("arrow-up-right").onClick(() => this.openZoteroTarget(item.selectUri)));
+    menu.addSeparator();
+    menu.addItem((mi) => mi.setTitle(item.notePath ? "Re-sync Literature Note" : "Create Literature Note").setIcon("refresh-cw").onClick(async () => {
+      await this.syncItem(item.libraryScope, item.key);
+      if (onRefresh) onRefresh();
+    }));
+    if (item.children && item.children.length > 0) {
+      const exp = this.browserState.expandedItemIds.has(item.id);
+      menu.addItem((mi) => mi.setTitle(exp ? "Collapse Sub-Items" : "Expand Sub-Items (" + item.children.length + ")").setIcon(exp ? "chevron-up" : "chevron-down").onClick(() => {
+        if (exp) this.browserState.expandedItemIds.delete(item.id);
+        else this.browserState.expandedItemIds.add(item.id);
+        if (onRefresh) onRefresh();
+      }));
+    }
+    menu.addSeparator();
+    menu.addItem((mi) => mi.setTitle("Copy Citekey (@" + item.citekey + ")").setIcon("copy").onClick(async () => {
+      await copyTextSafe("@" + item.citekey, getSafeDoc());
+      new Notice("Copied @" + item.citekey);
+    }));
+    menu.addItem((mi) => mi.setTitle("Copy Zotero Link").setIcon("link").onClick(async () => {
+      await copyTextSafe(item.selectUri, getSafeDoc());
+      new Notice("Copied Zotero link.");
+    }));
+    menu.addSeparator();
+    menu.addItem((mi) => mi.setTitle("+ Add Tag\u2026").setIcon("tag").onClick(() => this.promptAddTag(item.libraryScope, item.key)));
+    menu.addItem((mi) => mi.setTitle("+ Add to Collection\u2026").setIcon("folder-plus").onClick(() => this.promptAddCollection(item.libraryScope, item.key)));
+    menu.addItem((mi) => mi.setTitle("+ Add dc:relation\u2026").setIcon("git-branch").onClick(() => this.promptAddRelation(item.libraryScope, item.key)));
+    menu.showAtMouseEvent(ev);
+  }
+  openSubItemContextMenu(ev, parentItem, ch) {
+    if (typeof Menu !== "function" || !ch) return;
+    const menu = new Menu();
+    if (ch.subType === "note") {
+      menu.addItem((mi) => mi.setTitle("Read Note in Inspector").setIcon("book-open").onClick(() => {
+        this.browserState.selectedItemId = parentItem.id;
+        this.browserState.selectedSubItemKey = ch.id;
+        this.refreshWorkspaceViews();
+      }));
+      menu.addItem((mi) => mi.setTitle("Copy Note Text").setIcon("copy").onClick(async () => {
+        await copyTextSafe(ch.fullText || "", getSafeDoc());
+        new Notice("Copied Zotero note text.");
+      }));
+      menu.addItem((mi) => mi.setTitle("Open in Zotero").setIcon("arrow-up-right").onClick(() => this.openZoteroTarget(ch.selectUri)));
+      menu.showAtMouseEvent(ev);
+      return;
+    }
+    if (ch.vaultPath) {
+      const f = this.app.vault.getAbstractFileByPath(ch.vaultPath);
+      if (f instanceof TFile) {
+        menu.addItem((mi) => mi.setTitle("Open in New Tab").setIcon("file-text").onClick(() => this.openFileInObsidianPane(f, "tab")));
+        menu.addItem((mi) => mi.setTitle("Split Right").setIcon("split-square-horizontal").onClick(() => this.openFileInObsidianPane(f, "split-right")));
+        menu.addItem((mi) => mi.setTitle("Split Down (Lower Pane)").setIcon("split-square-vertical").onClick(() => this.openFileInObsidianPane(f, "split-down")));
+        menu.addItem((mi) => mi.setTitle("New Window").setIcon("external-link").onClick(() => this.openFileInObsidianPane(f, "window")));
+        menu.addSeparator();
+      }
+    }
+    if (ch.badge && ch.badge.canLightbox) {
+      menu.addItem((mi) => mi.setTitle("Preview in Lightbox").setIcon("eye").onClick(() => this.openAttachmentOrNoteTarget(ch, { forceLightbox: true })));
+    }
+    if (ch.openUrl && /^https?:\/\//i.test(ch.openUrl)) {
+      menu.addItem((mi) => mi.setTitle("Open URL in Browser").setIcon("globe").onClick(() => this.openAttachmentOrNoteTarget(ch, { preferExternal: true })));
+    } else if (ch.openUrl && /^obsidian:\/\//i.test(ch.openUrl)) {
+      menu.addItem((mi) => mi.setTitle("Open in Obsidian (Resolve Vault)").setIcon("file-text").onClick(() => this.openAttachmentOrNoteTarget(ch)));
+      menu.addItem((mi) => mi.setTitle("Launch External obsidian:// URI").setIcon("external-link").onClick(() => this.openAttachmentOrNoteTarget(ch, { forceExternal: true })));
+    }
+    if (ch.selectUri) {
+      menu.addItem((mi) => mi.setTitle("Open / Reveal in Zotero").setIcon("arrow-up-right").onClick(() => this.openZoteroTarget(ch.badge && ch.badge.kind === "pdf" ? ch.openUrl : ch.selectUri)));
+    }
+    menu.addSeparator();
+    menu.addItem((mi) => mi.setTitle("Copy Path / Link").setIcon("copy").onClick(async () => {
+      await copyTextSafe(ch.vaultPath || ch.openUrl || ch.selectUri || "", getSafeDoc());
+      new Notice("Copied.");
+    }));
+    menu.showAtMouseEvent(ev);
+  }
+  openCollectionContextMenu(ev, node, libApiPath, onRefresh) {
+    if (typeof Menu !== "function" || !node) return;
+    const menu = new Menu();
+    const bs = this.browserState;
+    menu.addItem((mi) => mi.setTitle('Filter to "' + node.name + '"').setIcon("filter").onClick(() => {
+      bs.libraryFilter = libApiPath;
+      bs.activeCollectionKey = node.key;
+      bs.activeVirtualScope = null;
+      bs.tableDisplayLimit = 200;
+      if (onRefresh) onRefresh();
+    }));
+    if (node.children && node.children.length > 0) {
+      const nodeKey = libApiPath + ":" + node.key;
+      const isExp = bs.expandedCollections.has(nodeKey);
+      menu.addItem((mi) => mi.setTitle(isExp ? "Collapse Subcollections" : "Expand Subcollections").setIcon(isExp ? "chevron-up" : "chevron-down").onClick(() => {
+        if (isExp) bs.expandedCollections.delete(nodeKey);
+        else bs.expandedCollections.add(nodeKey);
+        if (onRefresh) onRefresh();
+      }));
+    }
+    menu.addItem((mi) => mi.setTitle("Copy Collection Path").setIcon("copy").onClick(async () => {
+      await copyTextSafe(node.fullPath || node.name, getSafeDoc());
+      new Notice("Copied collection path.");
+    }));
+    menu.showAtMouseEvent(ev);
+  }
+  openSearchHitContextMenu(ev, hit, onDone) {
+    if (typeof Menu !== "function" || !hit) return;
+    const menu = new Menu();
+    const keyUp = String(hit.parentKey || "").toUpperCase();
+    const noteFile = keyUp ? this.findNoteForZoteroKey(keyUp) : null;
+    if (noteFile instanceof TFile) {
+      menu.addItem((mi) => mi.setTitle("Open Literature Note (New Tab)").setIcon("file-text").onClick(async () => {
+        await this.openFileInObsidianPane(noteFile, "tab");
+        if (onDone) onDone();
+      }));
+      menu.addItem((mi) => mi.setTitle("Split Right").setIcon("split-square-horizontal").onClick(async () => {
+        await this.openFileInObsidianPane(noteFile, "split-right");
+        if (onDone) onDone();
+      }));
+      menu.addItem((mi) => mi.setTitle("Split Down (Lower Pane)").setIcon("split-square-vertical").onClick(async () => {
+        await this.openFileInObsidianPane(noteFile, "split-down");
+        if (onDone) onDone();
+      }));
+      menu.addItem((mi) => mi.setTitle("New Window").setIcon("external-link").onClick(async () => {
+        await this.openFileInObsidianPane(noteFile, "window");
+        if (onDone) onDone();
+      }));
+      menu.addSeparator();
+    }
+    if (hit.attachmentKey) {
+      menu.addItem((mi) => mi.setTitle("Preview PDF Page " + (hit.pageLabel || "1") + " in Lightbox").setIcon("eye").onClick(() => {
+        new MediaLightboxModal(this.app, this, {
+          mediaKind: "pdf",
+          libraryScope: hit.libraryScope || "users/0",
+          attachmentKey: hit.attachmentKey,
+          title: hit.displayLabel,
+          pageLabel: hit.pageLabel || "1",
+          zoteroUri: hit.zoteroUri || "",
+          selectUri: hit.selectUri || ""
+        }).open();
+        if (onDone) onDone();
+      }));
+    }
+    menu.addItem((mi) => mi.setTitle("Insert Quote into Active Note").setIcon("quote").onClick(() => {
+      this.insertAnnotationQuote(hit);
+      if (onDone) onDone();
+    }));
+    if (hit.zoteroUri) {
+      menu.addItem((mi) => mi.setTitle("Open PDF in Zotero Reader").setIcon("arrow-up-right").onClick(() => {
+        this.openZoteroTarget(hit.zoteroUri);
+        if (onDone) onDone();
+      }));
+      menu.addItem((mi) => mi.setTitle("Copy Z-Link").setIcon("copy").onClick(async () => {
+        await copyTextSafe(hit.zoteroUri, getSafeDoc());
+        new Notice("Copied Z-Link.");
+      }));
+    }
+    menu.showAtMouseEvent(ev);
   }
   // ── PDF Binary Resolution & Live Hover-Crop Loupe (loadPdfJs) ──────────
   getDualPdfSourceOptions() {
@@ -5449,6 +6205,9 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     return opts;
   }
   async resolvePdfArrayBuffer(ref) {
+    return this.resolveAttachmentBinary(ref);
+  }
+  async resolveAttachmentBinary(ref) {
     if (!ref) return null;
     if (ref.vaultPath) {
       const f = this.app.vault.getAbstractFileByPath(ref.vaultPath);
@@ -5463,10 +6222,18 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
         const dir = node.path.join(storageRoot, attKey);
         try {
           if (node.fs.existsSync(dir)) {
-            const entries = node.fs.readdirSync(dir);
-            const pdfName = entries.find((n) => n.toLowerCase().endsWith(".pdf"));
-            if (pdfName) {
-              const buf = node.fs.readFileSync(node.path.join(dir, pdfName));
+            const entries = node.fs.readdirSync(dir).filter((n) => !n.startsWith(".zotero"));
+            const wantName = String(ref.filename || "").trim().toLowerCase();
+            let chosen = wantName ? entries.find((n) => n.toLowerCase() === wantName) : null;
+            if (!chosen && ref.contentType) {
+              const ctLow = String(ref.contentType).toLowerCase();
+              const extMap = { "application/pdf": ".pdf", "image/svg+xml": ".svg", "image/png": ".png", "image/jpeg": ".jpg", "audio/wav": ".wav", "audio/mp4": ".m4a", "video/mp4": ".mp4" };
+              const wantExt = extMap[ctLow] || "";
+              if (wantExt) chosen = entries.find((n) => n.toLowerCase().endsWith(wantExt));
+            }
+            if (!chosen) chosen = entries.find((n) => n.toLowerCase().endsWith(".pdf")) || entries[0];
+            if (chosen) {
+              const buf = node.fs.readFileSync(node.path.join(dir, chosen));
               return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
             }
           }
@@ -5548,31 +6315,57 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
       }
       const pageNum = posObj && Number.isInteger(posObj.pageIndex) ? Math.max(1, Math.min(pdfDoc.numPages, posObj.pageIndex + 1)) : Math.max(1, Math.min(pdfDoc.numPages, parseInt(ref.pageLabel, 10) || 1));
       const page = await pdfDoc.getPage(pageNum);
-      const viewport = page.getViewport({ scale: 1.35 });
+      const viewport = page.getViewport({ scale: 1.5 });
       const canvas = doc.createElement("canvas");
       canvas.width = Math.round(viewport.width);
       canvas.height = Math.round(viewport.height);
       const ctx = canvas.getContext("2d");
       await page.render({ canvasContext: ctx, viewport }).promise;
       let outputEl = canvas;
-      if (posObj && Array.isArray(posObj.rects) && posObj.rects.length && Array.isArray(posObj.rects[0])) {
-        const r = posObj.rects[0];
-        const pt1 = viewport.convertToViewportPoint(r[0], r[1]);
-        const pt2 = viewport.convertToViewportPoint(r[2], r[3]);
-        const pad = 42;
-        const sx = Math.max(0, Math.min(pt1[0], pt2[0]) - pad);
-        const sy = Math.max(0, Math.min(pt1[1], pt2[1]) - pad);
-        const sw = Math.min(canvas.width - sx, Math.abs(pt2[0] - pt1[0]) + pad * 2);
-        const sh = Math.min(canvas.height - sy, Math.abs(pt2[1] - pt1[1]) + pad * 2);
-        if (sw > 10 && sh > 10) {
-          const crop = doc.createElement("canvas");
-          crop.width = Math.round(sw);
-          crop.height = Math.round(sh);
-          crop.getContext("2d").drawImage(canvas, sx, sy, sw, sh, 0, 0, crop.width, crop.height);
-          outputEl = crop;
+      if (posObj && Array.isArray(posObj.rects) && posObj.rects.length) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        const hlRects = [];
+        for (let ri = 0; ri < posObj.rects.length; ri++) {
+          const r = posObj.rects[ri];
+          if (!Array.isArray(r) || r.length < 4) continue;
+          const pt1 = viewport.convertToViewportPoint(r[0], r[1]);
+          const pt2 = viewport.convertToViewportPoint(r[2], r[3]);
+          const rx1 = Math.min(pt1[0], pt2[0]);
+          const ry1 = Math.min(pt1[1], pt2[1]);
+          const rx2 = Math.max(pt1[0], pt2[0]);
+          const ry2 = Math.max(pt1[1], pt2[1]);
+          hlRects.push([rx1, ry1, rx2 - rx1, ry2 - ry1]);
+          if (rx1 < minX) minX = rx1;
+          if (ry1 < minY) minY = ry1;
+          if (rx2 > maxX) maxX = rx2;
+          if (ry2 > maxY) maxY = ry2;
+        }
+        if (hlRects.length > 0 && Number.isFinite(minX)) {
+          ctx.save();
+          ctx.fillStyle = core.normalizeHex(ref.color, "#FFD400");
+          ctx.globalAlpha = 0.22;
+          for (let ri = 0; ri < hlRects.length; ri++) {
+            const h = hlRects[ri];
+            ctx.fillRect(h[0], h[1], h[2], h[3]);
+          }
+          ctx.restore();
+          const padX = 40;
+          const padY = 48;
+          const sx = Math.max(0, minX - padX);
+          const sy = Math.max(0, minY - padY);
+          const sw = Math.min(canvas.width - sx, maxX - minX + padX * 2);
+          const sh = Math.min(canvas.height - sy, maxY - minY + padY * 2);
+          if (sw > 10 && sh > 10) {
+            const crop = doc.createElement("canvas");
+            crop.width = Math.round(sw);
+            crop.height = Math.round(sh);
+            crop.getContext("2d").drawImage(canvas, sx, sy, sw, sh, 0, 0, crop.width, crop.height);
+            outputEl = crop;
+          }
         }
       }
       outputEl.addClass("tzs-loupe-canvas");
+      if (this.shouldInvertPdf(doc)) outputEl.addClass("is-dark-pdf");
       host.empty();
       host.appendChild(outputEl);
     } catch (_err) {
@@ -5602,6 +6395,7 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
       canvas.height = Math.round(viewport.height);
       await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
       canvas.addClass("tzs-dual-canvas");
+      if (this.shouldInvertPdf(doc)) canvas.addClass("is-dark-pdf");
       host.empty();
       host.createDiv({ cls: "tzs-muted tzs-dual-page-meta", text: "Page " + clamped + " / " + pdfDoc.numPages });
       host.appendChild(canvas);
@@ -5636,13 +6430,14 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     this.hideLoupe();
     const loupe = doc.createElement("div");
     loupe.addClass("tzs-hover-loupe");
-    const head = loupe.createDiv({ cls: "tzs-loupe-head", text: "PDF Loupe \xB7 p. " + (parsedUri.page || "1") });
+    const head = loupe.createDiv({ cls: "tzs-loupe-head" });
+    head.createSpan({ text: "PDF Loupe \xB7 p. " + (parsedUri.page || "1") });
     setObsTip(head, parsedUri.raw);
     const body = loupe.createDiv({ cls: "tzs-loupe-body" });
     body.createDiv({ cls: "tzs-muted", text: "Rendering region\u2026" });
     const rect = anchorEl.getBoundingClientRect();
-    loupe.style.left = Math.max(12, Math.min(doc.defaultView.innerWidth - 380, rect.left)) + "px";
-    loupe.style.top = (rect.bottom + 8 + 260 > doc.defaultView.innerHeight ? Math.max(12, rect.top - 260) : rect.bottom + 8) + "px";
+    loupe.style.left = Math.max(12, Math.min(doc.defaultView.innerWidth - 440, rect.left)) + "px";
+    loupe.style.top = (rect.bottom + 8 + 320 > doc.defaultView.innerHeight ? Math.max(12, rect.top - 320) : rect.bottom + 8) + "px";
     doc.body.appendChild(loupe);
     this._loupeEl = loupe;
     const hit = parsedUri.annotation ? this.searchIndex.find((r) => r.annotationKey === parsedUri.annotation) : null;
@@ -5650,7 +6445,8 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
       libraryScope: parsedUri.libraryScope,
       attachmentKey: parsedUri.itemKey,
       pageLabel: parsedUri.page || "1",
-      position: hit ? hit.position : null
+      position: hit ? hit.position : null,
+      color: hit ? hit.color : "#FFD400"
     });
   }
   hideLoupe() {
