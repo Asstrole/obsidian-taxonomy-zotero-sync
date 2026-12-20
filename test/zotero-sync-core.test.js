@@ -336,4 +336,22 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     ]);
     assert.equal(paths.get("C3"), "Methods/Qualitative/Coding");
   });
+
+  it("identifies Visual Book PDFs and prefers primary article PDF attachments", () => {
+    assert.equal(core.isVisualBookAttachment({ filename: "Smith_2024_Visual Book.pdf" }), true);
+    assert.equal(core.isVisualBookAttachment({ title: "Taxonomy Visual Summary", contentType: "application/pdf" }), true);
+    assert.equal(core.isVisualBookAttachment({ filename: "board.pdf", tags: [{ tag: "#visual-book" }] }), true);
+    assert.equal(core.isVisualBookAttachment({ filename: "Smith_2024_Article.pdf", tags: [{ tag: "core" }] }), false);
+
+    const visualOnly = [{ key: "VIS1", contentType: "application/pdf", filename: "Visual Book.pdf" }];
+    assert.equal(core.pickPrimaryPdfAttachment(visualOnly).key, "VIS1");
+
+    const mixed = [
+      { key: "HTML1", contentType: "text/html", filename: "snapshot.html" },
+      { key: "VIS1", contentType: "application/pdf", filename: "Taxonomy Visual Board.pdf" },
+      { key: "ART1", contentType: "application/pdf", filename: "smith2024.pdf" },
+    ];
+    assert.equal(core.pickPrimaryPdfAttachment(mixed).key, "ART1");
+    assert.equal(core.pickPrimaryPdfAttachment([{ key: "HTML1", contentType: "text/html" }]), null);
+  });
 });

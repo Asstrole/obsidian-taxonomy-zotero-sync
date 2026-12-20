@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1
+
+- Renamed user-facing display name to **Zotero Desk** (internal plugin ID `taxonomy-zotero-sync` remains unchanged for compatibility with existing vaults, BRAT, Vault Fleet Sync, and Suite Registry).
+- Updated brand accent palette from coral (`#fb7185` → `#be123c`) to Zotero Brand Crimson Red (`#cc2936` → `#991b1b`) with high-contrast white button labels and updated Bento SVG logo, tab banners, and documentation graphics.
+- Switched default Obsidian Command Center theme mode to follow Obsidian's native neutral theme tokens (`var(--background-primary)`, `var(--background-secondary)`, `var(--background-modifier-border)`, `var(--text-normal)`), keeping OLED Dark (`#05070a`) and Light as explicit toggle modes.
+- Replaced overflowing Dual-PDF `<select>` controls with searchable, left-aligned truncated PDF picker modals (`PdfPickerModal`), added live search filtering and left alignment to `CollectionPickerModal`, and ensured horizontal table scroll containment in narrow splits.
+- Filtered out Taxonomy Triage Visual Book / Visual Board PDFs in Dual-PDF source selection when a regular article PDF exists for the same item.
+- Removed the default `Ctrl+Shift+O` hotkey from `Library & Annotation Search` to eliminate collisions with ZotFlow / other search plugins.
+
 ## 1.0.0
 
 Initial release of **Taxonomy Zotero Sync** — Layer 0 of the Asstrole Researcher Suite.

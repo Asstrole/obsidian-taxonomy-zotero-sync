@@ -1,7 +1,7 @@
 {
   "id": "taxonomy-zotero-sync",
-  "name": "Taxonomy Zotero Sync",
-  "version": "1.0.0",
+  "name": "Zotero Desk",
+  "version": "1.0.1",
   "minAppVersion": "1.5.0",
   "description": "Direct Zotero 7/8/10 Local HTTP API sync for Obsidian with anti-overwrite literature notes, 9-slot color taxonomy mapping, instant annotation search, PDF hover loupe, dual-PDF dialectical pairs, and E-Ink PDF import.",
   "author": "Asstrole",

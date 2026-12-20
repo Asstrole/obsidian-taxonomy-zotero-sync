@@ -20,7 +20,7 @@ function mountSvg(host, svgMarkup) {
 }
 
 /**
- * Canonical 76x46 Zotero Coral-Crimson Bento SVG logo (#fb7185 -> #be123c)
+ * Canonical 76x46 Zotero Brand Crimson Red Bento SVG logo (#cc2936 -> #991b1b)
  * matching 00_ASSTROLE_SUITE_BENTO_UI_DESIGN_SYSTEM.md.
  */
 function renderSyncLogoBentoSVG(theme) {
@@ -29,15 +29,15 @@ function renderSyncLogoBentoSVG(theme) {
   const cell = isLight ? "#ffffff" : "#111827";
   const stroke = isLight ? "#cbd5e1" : "#24324a";
   const muted = isLight ? "#64748b" : "#94a3b8";
-  const acc = isLight ? "#e11d48" : "#fb7185";
+  const acc = isLight ? "#b91c1c" : "#cc2936";
   const ok = isLight ? "#059669" : "#34d399";
   const sky = isLight ? "#0284c7" : "#38bdf8";
   const gradId = "tzs-logo-hub-" + (isLight ? "light" : "dark");
 
   return [
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy Zotero Sync logo">',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Zotero Desk logo">',
     '<defs><linearGradient id="' + gradId + '" x1="0" y1="0" x2="1" y2="1">',
-    '<stop offset="0" stop-color="#fb7185"/><stop offset="1" stop-color="#be123c"/>',
+    '<stop offset="0" stop-color="#cc2936"/><stop offset="1" stop-color="#991b1b"/>',
     "</linearGradient></defs>",
     '<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="' + bg + '" stroke="' + stroke + '" stroke-width="1"/>',
     '<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#' + gradId + ')"/>',
@@ -75,14 +75,14 @@ function renderTabBannerSVG(tabId, theme) {
   const card = isLight ? "#ffffff" : "#111827";
   const stroke = isLight ? "#cbd5e1" : "#24324a";
   const muted = isLight ? "#64748b" : "#94a3b8";
-  const acc = "#fb7185";
+  const acc = isLight ? "#b91c1c" : "#cc2936";
   const ok = "#34d399";
   const sky = "#38bdf8";
   const violet = "#a78bfa";
   const amber = "#fbbf24";
   const gId = "tzs-bn-" + String(tabId || "sync") + "-" + (isLight ? "l" : "d");
 
-  const defs = '<defs><linearGradient id="' + gId + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fb7185"/><stop offset="1" stop-color="#be123c"/></linearGradient></defs>';
+  const defs = '<defs><linearGradient id="' + gId + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cc2936"/><stop offset="1" stop-color="#991b1b"/></linearGradient></defs>';
   const frame = '<rect x="0.5" y="0.5" width="143" height="55" rx="9" fill="' + bg + '" stroke="' + stroke + '"/>';
 
   if (tabId === "search") {

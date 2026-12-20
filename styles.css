@@ -1,21 +1,24 @@
-/* Taxonomy Zotero Sync — Bento & Command Center UI Chrome (Layer 0)
- * Hub gradient: Zotero Coral-Crimson (#fb7185 -> #be123c)
- * OLED near-black (#05070a) dark default with full Light parity & clean print rules.
+/* Zotero Desk — Bento & Command Center UI Chrome (Layer 0)
+ * Hub gradient: Zotero Brand Crimson Red (#cc2936 -> #991b1b)
+ * Follows Obsidian's native neutral theme by default, with optional OLED (#05070a) and Light modes.
  */
 
 .tzs-cc-root {
-  --tzs-bg: #05070a;
-  --tzs-surface: #0b101b;
-  --tzs-card: #111827;
-  --tzs-border: #24324a;
-  --tzs-text: #f8fafc;
-  --tzs-muted: #94a3b8;
-  --tzs-accent: #fb7185;
-  --tzs-accent-deep: #be123c;
+  --tzs-bg: var(--background-primary);
+  --tzs-surface: var(--background-secondary);
+  --tzs-card: var(--background-secondary-alt, var(--background-primary-alt, var(--background-secondary)));
+  --tzs-border: var(--background-modifier-border);
+  --tzs-text: var(--text-normal);
+  --tzs-muted: var(--text-muted);
+  --tzs-accent: #cc2936;
+  --tzs-accent-deep: #991b1b;
   --tzs-ok: #34d399;
   --tzs-warn: #fbbf24;
   --tzs-missing: #c4b5fd;
-  --tzs-banner-accent: #fb7185;
+  --tzs-banner-accent: #cc2936;
+  --tzs-badge-bg: rgba(204, 41, 54, 0.16);
+  --tzs-badge-fg: #fca5a5;
+  --tzs-badge-border: rgba(204, 41, 54, 0.5);
 
   display: flex;
   flex-direction: column;
@@ -25,8 +28,39 @@
   padding: 12px;
   background: var(--tzs-bg);
   color: var(--tzs-text);
-  color-scheme: dark;
   box-sizing: border-box;
+}
+
+.tzs-cc-root[data-tzs-theme="oled"] {
+  --tzs-bg: #05070a;
+  --tzs-surface: #0b101b;
+  --tzs-card: #111827;
+  --tzs-border: #24324a;
+  --tzs-text: #f8fafc;
+  --tzs-muted: #94a3b8;
+  --tzs-accent: #cc2936;
+  --tzs-accent-deep: #991b1b;
+  --tzs-ok: #34d399;
+  --tzs-warn: #fbbf24;
+  --tzs-missing: #c4b5fd;
+  --tzs-banner-accent: #cc2936;
+  --tzs-badge-bg: rgba(204, 41, 54, 0.18);
+  --tzs-badge-fg: #fca5a5;
+  --tzs-badge-border: rgba(204, 41, 54, 0.55);
+  color-scheme: dark;
+}
+
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]),
+.tzs-cc-root[data-tzs-theme="light"] {
+  --tzs-accent: #b91c1c;
+  --tzs-accent-deep: #991b1b;
+  --tzs-ok: #047857;
+  --tzs-warn: #b45309;
+  --tzs-missing: #6d28d9;
+  --tzs-banner-accent: #b91c1c;
+  --tzs-badge-bg: rgba(185, 28, 28, 0.08);
+  --tzs-badge-fg: #991b1b;
+  --tzs-badge-border: rgba(185, 28, 28, 0.4);
 }
 
 .tzs-cc-root[data-tzs-theme="light"] {
@@ -36,11 +70,6 @@
   --tzs-border: #cbd5e1;
   --tzs-text: #0f172a;
   --tzs-muted: #475569;
-  --tzs-accent: #e11d48;
-  --tzs-accent-deep: #9f1239;
-  --tzs-ok: #047857;
-  --tzs-warn: #b45309;
-  --tzs-missing: #6d28d9;
   color-scheme: light;
 }
 
@@ -108,15 +137,9 @@
   letter-spacing: 0.08em;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(251, 113, 133, 0.16);
-  color: #fda4af;
-  border: 1px solid rgba(251, 113, 133, 0.5);
-}
-
-.tzs-cc-root[data-tzs-theme="light"] .tzs-layer-badge {
-  background: rgba(225, 29, 72, 0.08);
-  color: #be123c;
-  border-color: rgba(225, 29, 72, 0.4);
+  background: var(--tzs-badge-bg);
+  color: var(--tzs-badge-fg);
+  border: 1px solid var(--tzs-badge-border);
 }
 
 .tzs-brand-sub,
@@ -167,8 +190,8 @@
 .tzs-cc-root .tzs-cc-tabs button.tzs-cc-tab-btn.is-active {
   background: var(--tzs-card);
   color: var(--tzs-text);
-  border-color: rgba(251, 113, 133, 0.65);
-  box-shadow: 0 0 0 1px rgba(251, 113, 133, 0.2);
+  border-color: rgba(204, 41, 54, 0.72);
+  box-shadow: 0 0 0 1px rgba(204, 41, 54, 0.25);
 }
 
 /* ── 144x56 Accented Tab Banner (3px left accent bar) ────────────────────── */
@@ -220,15 +243,9 @@
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  background: rgba(251, 113, 133, 0.14);
-  color: #fda4af;
-  border: 1px solid rgba(251, 113, 133, 0.45);
-}
-
-.tzs-cc-root[data-tzs-theme="light"] .tzs-page-banner-kicker {
-  background: rgba(225, 29, 72, 0.08);
-  color: #be123c;
-  border-color: rgba(225, 29, 72, 0.35);
+  background: var(--tzs-badge-bg);
+  color: var(--tzs-badge-fg);
+  border: 1px solid var(--tzs-badge-border);
 }
 
 .tzs-page-banner-title {
@@ -289,6 +306,8 @@
   display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .tzs-cc-pill-group button.tzs-cc-pill {
@@ -306,9 +325,9 @@
 }
 
 .tzs-cc-pill-group button.tzs-cc-pill.is-active {
-  border-color: var(--tzs-accent, #fb7185);
+  border-color: var(--tzs-accent, #cc2936);
   color: var(--tzs-text, var(--text-normal));
-  background: rgba(251, 113, 133, 0.16);
+  background: rgba(204, 41, 54, 0.18);
 }
 
 .tzs-cc-pill-group button.tzs-cc-pill.is-zero {
@@ -487,7 +506,9 @@
 .tzs-cc-table-wrap {
   flex-shrink: 0;
   min-height: 0;
-  overflow: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
   border: 1px solid var(--tzs-border);
   border-radius: 8px;
   background: var(--tzs-surface);
@@ -522,7 +543,7 @@
 
 .tzs-cc-table tbody tr:hover td,
 .tzs-cc-table tbody tr.is-selected-row td {
-  background: rgba(251, 113, 133, 0.08);
+  background: rgba(204, 41, 54, 0.1);
 }
 
 .tzs-cc-meta-cell {
@@ -649,9 +670,9 @@
 }
 
 .tzs-btn.is-primary {
-  background: linear-gradient(135deg, #fb7185, #be123c);
+  background: linear-gradient(135deg, #cc2936, #991b1b);
   color: #ffffff;
-  border-color: #fb7185;
+  border-color: #991b1b;
 }
 
 .tzs-cc-mini-btn {
@@ -732,12 +753,13 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
-  min-width: 240px;
+  min-width: 0;
   min-height: 0;
   padding: 8px;
   border-radius: 10px;
   border: 1px solid var(--tzs-border);
   background: var(--tzs-surface);
+  overflow: hidden;
 }
 
 .tzs-dual-top > .tzs-dual-pane:first-child {
@@ -750,6 +772,33 @@
   gap: 6px;
   margin-bottom: 6px;
   flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tzs-pdf-picker-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  justify-content: flex-start;
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--tzs-border, var(--background-modifier-border));
+  background: var(--tzs-surface, var(--background-primary));
+  color: var(--tzs-text, var(--text-normal));
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.tzs-pdf-picker-btn:hover {
+  border-color: var(--tzs-accent, #cc2936);
 }
 
 .tzs-dual-canvas-host {
@@ -778,7 +827,7 @@
   overflow-y: auto;
 }
 
-/* ── Search Modal (Ctrl+Shift+O) ─────────────────────────────────────────── */
+/* ── Search Modal ────────────────────────────────────────────────────────── */
 
 .tzs-search-modal-shell {
   width: min(860px, 92vw);
@@ -842,7 +891,7 @@
 
 .tzs-hit-row:hover,
 .tzs-hit-row.is-selected {
-  background: rgba(251, 113, 133, 0.14);
+  background: rgba(204, 41, 54, 0.16);
 }
 
 .tzs-hit-top {
@@ -880,7 +929,7 @@
   border-radius: 10px;
   background: #0b101b;
   color: #f8fafc;
-  border: 1px solid rgba(251, 113, 133, 0.65);
+  border: 1px solid rgba(204, 41, 54, 0.7);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
 
@@ -916,8 +965,15 @@
   font-family: var(--font-monospace);
   font-size: 11px;
   font-weight: 700;
-  color: #fb7185;
+  color: #cc2936;
   margin-right: 4px;
+}
+
+.tzs-picker-search {
+  width: 100%;
+  margin-top: 6px;
+  margin-bottom: 4px;
+  box-sizing: border-box;
 }
 
 .tzs-picker-list {
@@ -926,20 +982,29 @@
   gap: 4px;
   max-height: 50vh;
   overflow-y: auto;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .tzs-picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
   text-align: left;
+  width: 100%;
   padding: 7px 10px;
   border-radius: 6px;
   border: 1px solid var(--background-modifier-border);
   background: var(--background-secondary);
+  color: var(--text-normal);
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-sizing: border-box;
 }
 
 .tzs-picker-item:hover {
-  border-color: #fb7185;
+  border-color: #cc2936;
 }
 
 /* ── Clean Light Paper Print Rules ───────────────────────────────────────── */

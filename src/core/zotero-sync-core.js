@@ -1,4 +1,4 @@
-/* Taxonomy Zotero Sync — Pure-JS Core Engine (Layer 0)
+/* Zotero Desk — Pure-JS Core Engine (Layer 0)
  * Zero DOM, zero Node built-ins, zero network globals, zero regex lookbehinds (iOS < 16.4 safe).
  * Exports module.exports (for node --test / bundling) and globalThis.TaxonomyZoteroSyncCore.
  */
@@ -14,8 +14,8 @@
   "use strict";
 
   const PLUGIN_ID = "taxonomy-zotero-sync";
-  const PLUGIN_NAME = "Taxonomy Zotero Sync";
-  const PLUGIN_VERSION = "1.0.0";
+  const PLUGIN_NAME = "Zotero Desk";
+  const PLUGIN_VERSION = "1.0.1";
   const ZOTERO_LOCAL_HOST = "localhost";
   const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
   const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -67,7 +67,7 @@
 
   const DIALECTICAL_RELATIONS = [
     { id: "Supports", label: "Supports", badge: "Support", accent: "#34d399" },
-    { id: "Contradicts", label: "Contradicts", badge: "Tension", accent: "#fb7185" },
+    { id: "Contradicts", label: "Contradicts", badge: "Tension", accent: "#cc2936" },
     { id: "Extends", label: "Extends", badge: "Extension", accent: "#38bdf8" },
     { id: "Methodological Critique", label: "Methodological Critique", badge: "Methods", accent: "#a78bfa" },
   ];
@@ -1488,6 +1488,53 @@
     return { relations: rel };
   }
 
+  function isVisualBookAttachment(att) {
+    if (!att || typeof att !== "object") return false;
+    const data = att.data && typeof att.data === "object" ? att.data : att;
+    const fields = [
+      att.filename,
+      att.title,
+      att.path,
+      data.filename,
+      data.title,
+      data.path,
+    ];
+    for (let i = 0; i < fields.length; i++) {
+      const val = String(fields[i] || "");
+      if (val && /visual\s*book|taxonomy\s*visual|visual\s*board/i.test(val)) {
+        return true;
+      }
+    }
+    const rawTags = Array.isArray(att.tags) ? att.tags : Array.isArray(data.tags) ? data.tags : [];
+    for (let i = 0; i < rawTags.length; i++) {
+      const tagStr = typeof rawTags[i] === "string"
+        ? rawTags[i]
+        : rawTags[i] && typeof rawTags[i].tag === "string"
+          ? rawTags[i].tag
+          : "";
+      const norm = tagStr.trim().toLowerCase().replace(/^#+/, "");
+      if (norm === "visual-book") return true;
+    }
+    return false;
+  }
+
+  function isPdfAttachmentData(att) {
+    if (!att || typeof att !== "object") return false;
+    const data = att.data && typeof att.data === "object" ? att.data : att;
+    const ct = String(att.contentType || data.contentType || "");
+    if (/application\/pdf/i.test(ct)) return true;
+    const fn = String(att.filename || data.filename || att.path || data.path || att.title || data.title || "");
+    return /\.pdf$/i.test(fn.trim());
+  }
+
+  function pickPrimaryPdfAttachment(attachments) {
+    if (!Array.isArray(attachments) || !attachments.length) return null;
+    const pdfs = attachments.filter((a) => isPdfAttachmentData(a));
+    if (!pdfs.length) return null;
+    const nonVisual = pdfs.find((a) => !isVisualBookAttachment(a));
+    return nonVisual || pdfs[0];
+  }
+
   return {
     PLUGIN_ID,
     PLUGIN_NAME,
@@ -1560,5 +1607,7 @@
     buildTagPatchPayload,
     buildCollectionPatchPayload,
     buildDcRelationPatchPayload,
+    isVisualBookAttachment,
+    pickPrimaryPdfAttachment,
   };
 });

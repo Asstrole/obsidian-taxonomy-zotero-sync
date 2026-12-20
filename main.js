@@ -19,8 +19,8 @@ var require_zotero_sync_core = __commonJS({
     })(typeof globalThis !== "undefined" ? globalThis : typeof window !== "undefined" ? window : exports2, function() {
       "use strict";
       const PLUGIN_ID = "taxonomy-zotero-sync";
-      const PLUGIN_NAME = "Taxonomy Zotero Sync";
-      const PLUGIN_VERSION = "1.0.0";
+      const PLUGIN_NAME = "Zotero Desk";
+      const PLUGIN_VERSION = "1.0.1";
       const ZOTERO_LOCAL_HOST = "localhost";
       const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
       const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -66,7 +66,7 @@ var require_zotero_sync_core = __commonJS({
       };
       const DIALECTICAL_RELATIONS = [
         { id: "Supports", label: "Supports", badge: "Support", accent: "#34d399" },
-        { id: "Contradicts", label: "Contradicts", badge: "Tension", accent: "#fb7185" },
+        { id: "Contradicts", label: "Contradicts", badge: "Tension", accent: "#cc2936" },
         { id: "Extends", label: "Extends", badge: "Extension", accent: "#38bdf8" },
         { id: "Methodological Critique", label: "Methodological Critique", badge: "Methods", accent: "#a78bfa" }
       ];
@@ -1310,6 +1310,46 @@ var require_zotero_sync_core = __commonJS({
         rel["dc:relation"] = curList.length === 1 ? curList[0] : curList;
         return { relations: rel };
       }
+      function isVisualBookAttachment(att) {
+        if (!att || typeof att !== "object") return false;
+        const data = att.data && typeof att.data === "object" ? att.data : att;
+        const fields = [
+          att.filename,
+          att.title,
+          att.path,
+          data.filename,
+          data.title,
+          data.path
+        ];
+        for (let i = 0; i < fields.length; i++) {
+          const val = String(fields[i] || "");
+          if (val && /visual\s*book|taxonomy\s*visual|visual\s*board/i.test(val)) {
+            return true;
+          }
+        }
+        const rawTags = Array.isArray(att.tags) ? att.tags : Array.isArray(data.tags) ? data.tags : [];
+        for (let i = 0; i < rawTags.length; i++) {
+          const tagStr = typeof rawTags[i] === "string" ? rawTags[i] : rawTags[i] && typeof rawTags[i].tag === "string" ? rawTags[i].tag : "";
+          const norm = tagStr.trim().toLowerCase().replace(/^#+/, "");
+          if (norm === "visual-book") return true;
+        }
+        return false;
+      }
+      function isPdfAttachmentData(att) {
+        if (!att || typeof att !== "object") return false;
+        const data = att.data && typeof att.data === "object" ? att.data : att;
+        const ct = String(att.contentType || data.contentType || "");
+        if (/application\/pdf/i.test(ct)) return true;
+        const fn = String(att.filename || data.filename || att.path || data.path || att.title || data.title || "");
+        return /\.pdf$/i.test(fn.trim());
+      }
+      function pickPrimaryPdfAttachment(attachments) {
+        if (!Array.isArray(attachments) || !attachments.length) return null;
+        const pdfs = attachments.filter((a) => isPdfAttachmentData(a));
+        if (!pdfs.length) return null;
+        const nonVisual = pdfs.find((a) => !isVisualBookAttachment(a));
+        return nonVisual || pdfs[0];
+      }
       return {
         PLUGIN_ID,
         PLUGIN_NAME,
@@ -1381,7 +1421,9 @@ var require_zotero_sync_core = __commonJS({
         buildZoteroItemUri,
         buildTagPatchPayload,
         buildCollectionPatchPayload,
-        buildDcRelationPatchPayload
+        buildDcRelationPatchPayload,
+        isVisualBookAttachment,
+        pickPrimaryPdfAttachment
       };
     });
   }
@@ -1413,14 +1455,14 @@ var require_bento_svg = __commonJS({
       const cell = isLight ? "#ffffff" : "#111827";
       const stroke = isLight ? "#cbd5e1" : "#24324a";
       const muted = isLight ? "#64748b" : "#94a3b8";
-      const acc = isLight ? "#e11d48" : "#fb7185";
+      const acc = isLight ? "#b91c1c" : "#cc2936";
       const ok = isLight ? "#059669" : "#34d399";
       const sky = isLight ? "#0284c7" : "#38bdf8";
       const gradId = "tzs-logo-hub-" + (isLight ? "light" : "dark");
       return [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy Zotero Sync logo">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Zotero Desk logo">',
         '<defs><linearGradient id="' + gradId + '" x1="0" y1="0" x2="1" y2="1">',
-        '<stop offset="0" stop-color="#fb7185"/><stop offset="1" stop-color="#be123c"/>',
+        '<stop offset="0" stop-color="#cc2936"/><stop offset="1" stop-color="#991b1b"/>',
         "</linearGradient></defs>",
         '<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="' + bg + '" stroke="' + stroke + '" stroke-width="1"/>',
         '<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#' + gradId + ')"/>',
@@ -1454,13 +1496,13 @@ var require_bento_svg = __commonJS({
       const card = isLight ? "#ffffff" : "#111827";
       const stroke = isLight ? "#cbd5e1" : "#24324a";
       const muted = isLight ? "#64748b" : "#94a3b8";
-      const acc = "#fb7185";
+      const acc = isLight ? "#b91c1c" : "#cc2936";
       const ok = "#34d399";
       const sky = "#38bdf8";
       const violet = "#a78bfa";
       const amber = "#fbbf24";
       const gId = "tzs-bn-" + String(tabId || "sync") + "-" + (isLight ? "l" : "d");
-      const defs = '<defs><linearGradient id="' + gId + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fb7185"/><stop offset="1" stop-color="#be123c"/></linearGradient></defs>';
+      const defs = '<defs><linearGradient id="' + gId + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cc2936"/><stop offset="1" stop-color="#991b1b"/></linearGradient></defs>';
       const frame = '<rect x="0.5" y="0.5" width="143" height="55" rx="9" fill="' + bg + '" stroke="' + stroke + '"/>';
       if (tabId === "search") {
         return [
@@ -1791,6 +1833,7 @@ var CollectionPickerModal = class extends Modal {
     super(app);
     this.collections = Array.isArray(collections) ? collections : [];
     this.onPick = onPick;
+    this.filterText = "";
   }
   onOpen() {
     const { contentEl } = this;
@@ -1801,18 +1844,105 @@ var CollectionPickerModal = class extends Modal {
       contentEl.createDiv({ cls: "tzs-muted", text: "No collections indexed yet. Run Sync Now first." });
       return;
     }
+    const searchInput = contentEl.createEl("input", {
+      cls: "tzs-text-input tzs-picker-search",
+      type: "text",
+      placeholder: "Filter collections\u2026"
+    });
     const list = contentEl.createDiv({ cls: "tzs-picker-list" });
-    for (let i = 0; i < this.collections.length; i++) {
-      const col = this.collections[i];
-      const btn = list.createEl("button", {
-        cls: "tzs-picker-item",
-        text: (col.pathLabel || col.name || col.key) + " (" + col.libraryName + ")"
-      });
-      btn.addEventListener("click", async () => {
-        this.close();
-        await this.onPick(col);
-      });
-    }
+    const renderList = () => {
+      list.empty();
+      const q = this.filterText.trim().toLowerCase();
+      const matches = q ? this.collections.filter((col) => {
+        const full = ((col.pathLabel || col.name || col.key || "") + " (" + (col.libraryName || "") + ")").toLowerCase();
+        return full.includes(q);
+      }) : this.collections;
+      if (!matches.length) {
+        list.createDiv({ cls: "tzs-empty", text: "No collections match your filter." });
+        return;
+      }
+      for (let i = 0; i < matches.length; i++) {
+        const col = matches[i];
+        const fullLabel = (col.pathLabel || col.name || col.key) + " (" + col.libraryName + ")";
+        const btn = list.createEl("button", {
+          cls: "tzs-picker-item",
+          text: fullLabel
+        });
+        btn.setAttribute("title", fullLabel);
+        btn.addEventListener("click", async () => {
+          this.close();
+          await this.onPick(col);
+        });
+      }
+    };
+    searchInput.addEventListener("input", () => {
+      this.filterText = searchInput.value;
+      renderList();
+    });
+    renderList();
+    searchInput.focus();
+  }
+};
+var PdfPickerModal = class extends Modal {
+  constructor(app, heading, sources, currentId, onPick) {
+    super(app);
+    this.heading = heading || "Choose PDF Source";
+    this.sources = Array.isArray(sources) ? sources : [];
+    this.currentId = currentId || "";
+    this.onPick = onPick;
+    this.filterText = "";
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("tzs-modal-compact");
+    contentEl.createEl("h3", { text: this.heading });
+    const searchInput = contentEl.createEl("input", {
+      cls: "tzs-text-input tzs-picker-search",
+      type: "text",
+      placeholder: "Search Vault or Zotero PDFs\u2026"
+    });
+    const list = contentEl.createDiv({ cls: "tzs-picker-list" });
+    const renderList = () => {
+      list.empty();
+      const q = this.filterText.trim().toLowerCase();
+      if (!q && this.currentId) {
+        const clearBtn = list.createEl("button", {
+          cls: "tzs-picker-item",
+          text: "Clear selection"
+        });
+        clearBtn.addEventListener("click", () => {
+          this.close();
+          this.onPick(null);
+        });
+      }
+      const matches = q ? this.sources.filter((s) => {
+        const hay = ((s.label || "") + " " + (s.vaultPath || "") + " " + (s.authorYear || "")).toLowerCase();
+        return hay.includes(q);
+      }) : this.sources;
+      if (!matches.length) {
+        list.createDiv({ cls: "tzs-empty", text: "No PDFs match your filter." });
+        return;
+      }
+      for (let i = 0; i < matches.length; i++) {
+        const src = matches[i];
+        const btn = list.createEl("button", {
+          cls: "tzs-picker-item",
+          text: src.label
+        });
+        btn.setAttribute("title", src.vaultPath || src.label);
+        btn.addEventListener("click", () => {
+          this.close();
+          this.onPick(src);
+        });
+      }
+    };
+    searchInput.addEventListener("input", () => {
+      this.filterText = searchInput.value;
+      renderList();
+    });
+    renderList();
+    searchInput.focus();
   }
 };
 var AnnotationSearchModal = class extends Modal {
@@ -1970,7 +2100,7 @@ var AnnotationSearchModal = class extends Modal {
     if (!this.results.length) {
       this.listEl.createDiv({
         cls: "tzs-empty",
-        text: this.plugin.searchIndex.length ? "No annotations match the active filters." : "Index is empty. Click Sync Now in the Taxonomy Zotero Sync Command Center to pull your Zotero libraries."
+        text: this.plugin.searchIndex.length ? "No annotations match the active filters." : "Index is empty. Click Sync Now in Zotero Desk to pull your Zotero libraries."
       });
       return;
     }
@@ -2060,7 +2190,7 @@ var TaxonomyZoteroSyncView = class extends ItemView {
     return VIEW_TYPE;
   }
   getDisplayText() {
-    return "Taxonomy Zotero Sync";
+    return "Zotero Desk";
   }
   getIcon() {
     return "refresh-cw";
@@ -2080,8 +2210,10 @@ var TaxonomyZoteroSyncView = class extends ItemView {
     const doc = getSafeDoc(container);
     container.empty();
     const effTheme = this.plugin.getEffectiveTheme(doc);
+    const themeMode = this.plugin.settings.themeMode || "auto";
     const root = container.createDiv({ cls: "tzs-cc-root" });
-    root.dataset.tzsTheme = effTheme;
+    if (themeMode === "oled-dark") root.dataset.tzsTheme = "oled";
+    else if (themeMode === "light") root.dataset.tzsTheme = "light";
     this.renderHeader(root, effTheme, doc);
     this.renderTabTray(root);
     this.renderTabBanner(root, effTheme);
@@ -2099,7 +2231,7 @@ var TaxonomyZoteroSyncView = class extends ItemView {
     bento.mountSvg(logoHost, bento.renderSyncLogoBentoSVG(effTheme));
     const copy = brand.createDiv({ cls: "tzs-brand-copy" });
     const titleRow = copy.createDiv({ cls: "tzs-brand-title-row" });
-    titleRow.createEl("h2", { cls: "tzs-brand-title", text: "Taxonomy Zotero Sync" });
+    titleRow.createEl("h2", { cls: "tzs-brand-title", text: "Zotero Desk" });
     titleRow.createSpan({ cls: "tzs-layer-badge", text: "LAYER 0" });
     copy.createDiv({
       cls: "tzs-brand-sub",
@@ -2124,15 +2256,18 @@ var TaxonomyZoteroSyncView = class extends ItemView {
       }
     });
     const searchBtn = right.createEl("button", { cls: "tzs-btn", text: "\u{1F50D} Quick Search" });
-    setObsTip(searchBtn, "Open instant <50ms annotation search modal (Ctrl+Shift+O)");
+    setObsTip(searchBtn, "Open instant <50ms annotation search modal");
     searchBtn.addEventListener("click", () => this.plugin.openSearchModal());
+    const curMode = this.plugin.settings.themeMode || "auto";
+    const themeLabel = curMode === "oled-dark" ? "Theme: OLED" : curMode === "light" ? "Theme: Light" : "Theme: Native";
+    const nextMode = curMode === "auto" ? "oled-dark" : curMode === "oled-dark" ? "light" : "auto";
     const themeBtn = right.createEl("button", {
       cls: "tzs-btn",
-      text: effTheme === "dark" ? "\u2600\uFE0F Light" : "\u{1F319} Dark"
+      text: themeLabel
     });
-    setObsTip(themeBtn, "Toggle Command Center OLED Dark / Light parity theme");
+    setObsTip(themeBtn, "Cycle Command Center theme: Native Obsidian \u2192 OLED Dark \u2192 Light");
     themeBtn.addEventListener("click", async () => {
-      this.plugin.settings.themeMode = effTheme === "dark" ? "light" : "oled-dark";
+      this.plugin.settings.themeMode = nextMode;
       await this.plugin.saveSettings();
       this.render();
     });
@@ -2163,7 +2298,7 @@ var TaxonomyZoteroSyncView = class extends ItemView {
         kicker: "INCREMENTAL DELTA SYNC",
         heading: "Personal & Group Libraries with Anti-Overwrite Notes",
         desc: "Zotero 7/8/10 Official Local API (localhost:23119/api) with since=<lastVersion> cursors, native citationKey resolution, and ^block-id preservation.",
-        accent: "#fb7185"
+        accent: "#cc2936"
       },
       search: {
         kicker: "INSTANT INDEX & HOVER LOUPE",
@@ -2479,21 +2614,31 @@ var TaxonomyZoteroSyncView = class extends ItemView {
       const pane = topSplit.createDiv({ cls: "tzs-dual-pane" });
       const bar = pane.createDiv({ cls: "tzs-dual-bar" });
       bar.createSpan({ cls: "tzs-section-label", text: label });
-      const sel = bar.createEl("select", { cls: "tzs-select tzs-grow" });
-      const emptyOpt = sel.createEl("option", { text: "Choose Vault or Zotero PDF..." });
-      emptyOpt.value = "";
-      for (let i = 0; i < sources.length; i++) {
-        const o = sel.createEl("option", { text: sources[i].label });
-        o.value = sources[i].id;
-        if (this.dualState["source" + sideKey] && this.dualState["source" + sideKey].id === sources[i].id) o.selected = true;
-      }
+      const curSrc = this.dualState["source" + sideKey];
+      const pickBtn = bar.createEl("button", {
+        cls: "tzs-pdf-picker-btn",
+        text: curSrc ? curSrc.label : "Choose Vault or Zotero PDF\u2026"
+      });
+      pickBtn.setAttribute("title", curSrc ? curSrc.vaultPath || curSrc.label : "Choose Vault or Zotero PDF");
+      pickBtn.addEventListener("click", () => {
+        new PdfPickerModal(
+          this.app,
+          "Select " + label,
+          sources,
+          curSrc ? curSrc.id : "",
+          (picked) => {
+            this.dualState["source" + sideKey] = picked || null;
+            this.dualState["page" + sideKey] = 1;
+            this.render();
+          }
+        ).open();
+      });
       const pgInput = bar.createEl("input", { cls: "tzs-page-input", type: "number" });
       pgInput.min = "1";
       pgInput.value = String(this.dualState["page" + sideKey] || 1);
       setObsTip(pgInput, "PDF page number");
       const loadBtn = bar.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Render" });
       const viewHost = pane.createDiv({ cls: "tzs-dual-canvas-host tzs-cc-body-scroll" });
-      const curSrc = this.dualState["source" + sideKey];
       if (curSrc) {
         this.plugin.renderFullPdfPageInto(viewHost, curSrc, this.dualState["page" + sideKey] || 1);
       } else {
@@ -2504,11 +2649,6 @@ var TaxonomyZoteroSyncView = class extends ItemView {
       quoteBox.value = this.dualState["quote" + sideKey] || "";
       quoteBox.addEventListener("input", () => {
         this.dualState["quote" + sideKey] = quoteBox.value;
-      });
-      sel.addEventListener("change", () => {
-        this.dualState["source" + sideKey] = sources.find((s) => s.id === sel.value) || null;
-        this.dualState["page" + sideKey] = 1;
-        this.render();
       });
       pgInput.addEventListener("change", () => {
         this.dualState["page" + sideKey] = Math.max(1, Number(pgInput.value) || 1);
@@ -2854,7 +2994,7 @@ var TaxonomyZoteroSyncSettingTab = class extends PluginSettingTab {
     const logoHost = brand.createDiv({ cls: "tzs-logo-graphic" });
     bento.mountSvg(logoHost, bento.renderSyncLogoBentoSVG(this.plugin.getEffectiveTheme(containerEl.ownerDocument)));
     const copy = brand.createDiv({ cls: "tzs-brand-copy" });
-    copy.createEl("h2", { cls: "tzs-brand-title", text: "Taxonomy Zotero Sync" });
+    copy.createEl("h2", { cls: "tzs-brand-title", text: "Zotero Desk" });
     copy.createDiv({ cls: "tzs-muted", text: "Layer 0 \xB7 Direct Zotero 7/8/10 Local HTTP API \xB7 Zero ZotLit/ZotFlow dependencies" });
     new Setting(containerEl).setName("Primary transport (Local HTTP API)").setHeading();
     new Setting(containerEl).setName("Use Zotero Local HTTP API").setDesc("Connect to http://localhost:23119/api with Zotero-Allowed-Request: 1 and Zotero-API-Version: 3.").addToggle((t) => t.setValue(s.useLocalApi).onChange(async (v) => {
@@ -2929,7 +3069,7 @@ var TaxonomyZoteroSyncSettingTab = class extends PluginSettingTab {
       s.enableWriteBackRequests = v;
       await save();
     }));
-    new Setting(containerEl).setName("Command Center theme").setDesc("Default OLED near-black (#05070a) or follow Obsidian active theme.").addDropdown((d) => d.addOption("auto", "Follow Obsidian theme").addOption("oled-dark", "OLED Dark (#05070a)").addOption("light", "Light").setValue(s.themeMode).onChange(async (v) => {
+    new Setting(containerEl).setName("Command Center theme").setDesc("Follow Obsidian's native neutral theme by default, or select OLED Dark (#05070a) or Light.").addDropdown((d) => d.addOption("auto", "Follow Obsidian theme").addOption("oled-dark", "OLED Dark (#05070a)").addOption("light", "Light").setValue(s.themeMode).onChange(async (v) => {
       s.themeMode = v;
       await save();
     }));
@@ -2947,7 +3087,7 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     await this.loadIndexCache();
     this.registerView(VIEW_TYPE, (leaf) => new TaxonomyZoteroSyncView(leaf, this));
     this.addSettingTab(new TaxonomyZoteroSyncSettingTab(this.app, this));
-    this.addRibbonIcon("refresh-cw", "Taxonomy Zotero Sync \u2014 Command Center", () => this.openCommandCenter("sync"));
+    this.addRibbonIcon("refresh-cw", "Zotero Desk \u2014 Command Center", () => this.openCommandCenter("sync"));
     this.addCommand({
       id: "open-command-center",
       name: "Open Command Center",
@@ -2961,7 +3101,6 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     this.addCommand({
       id: "search-annotations",
       name: "Library & Annotation Search",
-      hotkeys: [{ modifiers: ["Mod", "Shift"], key: "o" }],
       callback: () => this.openSearchModal()
     });
     this.addCommand({
@@ -3459,15 +3598,27 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
   // ── PDF Binary Resolution & Live Hover-Crop Loupe (loadPdfJs) ──────────
   getDualPdfSourceOptions() {
     const opts = [];
-    const pdfs = this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === "pdf");
-    for (let i = 0; i < pdfs.length; i++) {
+    const vaultPdfs = this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === "pdf");
+    const nonVisualByFolder = /* @__PURE__ */ new Set();
+    for (let i = 0; i < vaultPdfs.length; i++) {
+      const f = vaultPdfs[i];
+      if (!core.isVisualBookAttachment({ filename: f.name, path: f.path, title: f.basename })) {
+        nonVisualByFolder.add(f.parent ? f.parent.path : "");
+      }
+    }
+    for (let i = 0; i < vaultPdfs.length; i++) {
+      const f = vaultPdfs[i];
+      const folderKey = f.parent ? f.parent.path : "";
+      if (core.isVisualBookAttachment({ filename: f.name, path: f.path, title: f.basename }) && nonVisualByFolder.has(folderKey)) {
+        continue;
+      }
       opts.push({
-        id: "vault:" + pdfs[i].path,
+        id: "vault:" + f.path,
         kind: "vault",
-        vaultPath: pdfs[i].path,
-        label: "[Vault] " + pdfs[i].basename,
-        authorYear: pdfs[i].basename,
-        author: pdfs[i].basename,
+        vaultPath: f.path,
+        label: "[Vault] " + f.basename,
+        authorYear: f.basename,
+        author: f.basename,
         year: ""
       });
     }
@@ -3475,14 +3626,22 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     for (let i = 0; i < libs.length; i++) {
       const lib = libs[i];
       const byKey = /* @__PURE__ */ new Map();
+      const parentHasRegularPdf = /* @__PURE__ */ new Set();
       for (let j = 0; j < (lib.items || []).length; j++) {
         const d = lib.items[j] && lib.items[j].data || lib.items[j] || {};
         if (d.key && d.itemType !== "attachment" && d.itemType !== "annotation") byKey.set(String(d.key).toUpperCase(), d);
+        if (d.itemType === "attachment" && String(d.contentType || "").includes("pdf") && d.parentItem && !core.isVisualBookAttachment(d)) {
+          parentHasRegularPdf.add(String(d.parentItem).toUpperCase());
+        }
       }
       for (let j = 0; j < (lib.items || []).length; j++) {
         const d = lib.items[j] && lib.items[j].data || lib.items[j] || {};
         if (d.itemType === "attachment" && String(d.contentType || "").includes("pdf") && d.key) {
-          const parent = d.parentItem ? byKey.get(String(d.parentItem).toUpperCase()) : null;
+          const parentKey = d.parentItem ? String(d.parentItem).toUpperCase() : "";
+          if (parentKey && parentHasRegularPdf.has(parentKey) && core.isVisualBookAttachment(d)) {
+            continue;
+          }
+          const parent = parentKey ? byKey.get(parentKey) : null;
           opts.push({
             id: "zot:" + lib.apiPath + ":" + d.key,
             kind: "zotero",
@@ -3752,7 +3911,7 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
   }
   async writeBackItemPatch(libraryScope, itemKey, buildPatchFn, successLabel) {
     if (!this.settings.enableWriteBackRequests) {
-      new Notice("Write-back is opt-in. Enable 'Enable Zotero write-back requests' in Taxonomy Zotero Sync settings.");
+      new Notice("Write-back is opt-in. Enable 'Enable Zotero write-back requests' in Zotero Desk settings.");
       return false;
     }
     const keyUp = String(itemKey || "").toUpperCase();
@@ -3931,7 +4090,7 @@ var TaxonomyZoteroSyncPlugin = class extends Plugin {
     if (imp.literatureFolder) this.settings.literatureFolder = imp.literatureFolder;
     if (imp.annotationImageFolder) this.settings.attachmentFolder = imp.annotationImageFolder;
     await this.saveSettings();
-    new Notice("Imported legacy settings into Taxonomy Zotero Sync.");
+    new Notice("Imported legacy settings into Zotero Desk.");
   }
   async wrapLegacyNotes(legacyNotes) {
     let wrapped = 0;
