@@ -1,13 +1,80 @@
-# Zotero Desk
+<div align="center">
 
-**Layer 0 of the Asstrole Researcher Suite** (internal plugin ID: `taxonomy-zotero-sync`) — a first-party, zero-dependency Obsidian plugin that syncs directly with **Zotero 7 / 8 / 10's official Local HTTP API** (`http://localhost:23119/api`) with zero reliance on ZotLit, ZotFlow, Better BibTeX, or Zotero Cloud Storage.
+<img src="docs/aporia-atelier-pill.svg" width="308" alt="Aporia Atelier">
+<br>
+<img src="docs/aporia-atelier-orb.svg" width="140" alt="Aporia Atelier Emblem (Beta)">
+<br>
+<img src="docs/release-date-badge.svg" height="26" alt="Public Beta Release · December 25, 2026">
+
+<h1>Zotero Desk</h1>
+
+<img src="docs/layer-badge.svg" height="26" alt="L0 · LIBRARY">
+
+<p><strong>Layer 0 · Library &amp; Sync Suite Plugin for Aporia Atelier</strong><br>
+<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.18.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-library-sentinel">Zotero Library Sentinel</a></sub></p>
+
+<p><sub><strong>L0 · Zotero Desk</strong> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-triage">L2 · Triage</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-constellation">L3 · Constellation</a> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/obsidian-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/obsidian-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
+
+<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v1180">What's New</a> · <a href="#60-second-setup--installation">Install</a> · <a href="#interactive-000-demos-zero-zotero-setup-needed">60s Demo &amp; Quick Start</a> · <a href="#key-capabilities">Features</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
+
+</div>
+
+<!-- AA_BETA_CALLOUTS_START -->
+<table>
+  <tr>
+    <td width="86" align="center" valign="middle"><img src="docs/bento-beta-alert.svg" width="72" alt="Beta Alert"></td>
+    <td valign="middle"><strong>ALERT:</strong> This software is in <strong>Public Beta</strong>. Core workflows are feature-complete and heavily tested, though rough edges may remain: back up your vault and Zotero library first, and press <code>F4</code> (<strong>Organon Suite Doctor</strong>) or use the built-in reporting tools to file PII-scrubbed feedback effortlessly.</td>
+  </tr>
+  <tr>
+    <td width="86" align="center" valign="middle"><img src="docs/bento-suite-install.svg" width="72" alt="Suite Quick Install"></td>
+    <td valign="middle"><strong>NOTE:</strong> Bootstrap <strong>Vault Fleet Sync</strong> or <strong>Taxonomy Triage</strong> via <strong>BRAT</strong> (or a GitHub Release <code>.xpi</code> / <code>.zip</code>), then copy companion BRAT slugs in 1 click (or download Zotero <code>.xpi</code> releases) from <strong>Vault Fleet Sync</strong> or <strong>Taxonomy Triage&#39;s Command Center (Cockpit Tab)</strong>. Suggestions and feedback are encouraged for future updates.</td>
+  </tr>
+</table>
+<!-- AA_BETA_CALLOUTS_END -->
+
+**Layer 0 of the Aporia Atelier Scholarly Research Suite** (internal plugin ID: `taxonomy-zotero-sync`) — a first-party, zero-dependency Obsidian plugin that syncs directly with **Zotero 7 / 8 / 10's official Local HTTP API** (`http://localhost:23119/api`) with zero reliance on ZotLit, ZotFlow, Better BibTeX, or Zotero Cloud Storage.
 
 ![Zotero Desk Command Center](docs/preview.svg)
 
+![Interactive PDF Highlighting, Recoloring, Deep-Link Jump Back & Visual Import Template Studio](docs/pdf-highlight-drag-jump.gif)
+
+![Native PDF Reader, WYSIWYG Notes, Visual Template Studio & Provenance Drawer](docs/template-studio-and-reader.svg)
+
+![Full 9-Tab Sentinel Hygiene Parity & Multi-Window Visual Guide](docs/hygiene-parity-preview.svg)
+
+### What's New in v1.18.0
+
+- **Always-On 2-Way Auto-Sync, Zero-API-Key Local Write Bridge, 0-Delta Fast Path & 5-State Status LEDs:** Startup delta sync, 45-second background heartbeat (with `Last-Modified-Version` 0-delta fast path running quiet polls in `~45 ms`), window-focus check, and bounded 1-shot self-healing 2-way write-back are **ON by default**. When **Taxonomy Triage for Zotero 7–10** (`v1.32.0+`) is running in Zotero Desktop, PDF highlights/underlines/sticky notes/crops/recolors/deletes, WYSIWYG Zotero note edits, item tags/collections/`dc:relation`, Literature Notes, and Suite Assets (Visual Books, AI Summaries, Constellation exports) write straight into Zotero's local SQLite database over localhost (`POST /aporia-atelier/sync-write`, zero Zotero Web API key needed, with seamless Web API v3 remote/mobile fallback). Both Obsidian's bottom **Status Bar (`● Zotero :23119`)** and Zotero Desk's **Header Sync Pill** display synchronized **5-state glowing LEDs** (`🟢 Green` 2-Way/Online, `🔵 Cyan` Syncing…, `🟡 Yellow` `N` queued, `⚪ Gray` Offline, `🔴 Red` `N` error(s)), backed by a live **Error & Pending Queue Inspector** (`Retry All`, `Clear Unmatched 404`, `Re-link`) and 1-click **`F4` Organon Suite Doctor** escalation.
+- **Literature Note Sync-Back with Explicit Opt-Out:** Every Literature Note created or edited in Zotero Desk (both citekey-named notes and individual item notes with `zotero-key`) syncs back to its parent Zotero item automatically (**`Link + Note`** mode by default — creating a deduplicated `obsidian://` attachment plus an XSS-sanitized `<div data-tnt-sync-zone="1">` Zotero child note). Researchers who prefer keeping Literature Notes strictly inside Obsidian can switch **Settings → Literature Note Sync-Back Mode** to **`Link Only`** or **`Off — Keep in Obsidian Only`** (or toggle **`Sync Literature Notes back to Zotero`** off).
+- **Exact-Coordinate PDF Deep-Link Round-Trips & Vault PDF Backlinks:** Dragged or inserted excerpts from both annotated highlights (`?page=X&annotation=KEY`) and raw text selections (`?page=X&rect=x1,y1,x2,y2`) jump straight back to the exact vertical location on the target PDF page (clicking any `zotero://open-pdf/...` link inside Markdown opens directly in Zotero Desk's in-tab PDF Reader — hold `Shift+Click` to bypass to Zotero Desktop). Standalone Vault PDFs now emit clickable `obsidian://taxonomy-zotero-sync?action=open-pdf&vaultPath=...` links too.
+- **High-Speed Workspace Caching (`1,800+` Items · `16,000+` Annotations):** Versioned matrix & tag memoization, `O(1)` in-place docked row selection (`<1 ms`), `O(1)` attachment annotation lookup maps, per-page parsed annotation overlay caches, and `_renderEpoch` race-free zoom rendering keep large libraries snappy.
+- **Full 9-Tab Hygiene Sentinel Parity & Right-Sidebar `6-Lamp` Annunciator:** Dockable **Library Sentinel** right-sidebar view (`taxonomy-zotero-sync-sentinel`, featuring the **`6-Lamp` `Library Sentinel` Avionics Annunciator** + live tag-collision fault strip) plus all 4 Wave B Sentinel tools in Zotero Desk's **Hygiene** tab — **Tag Collisions** (`#llm` vs `#LLM`), **PDF Filenames** (`{{authorYear}} - {{title}}.pdf`), **Living Frontier** (opt-in OpenAlex digest), and **Citation Chaser**.
+- **Interactive `$0.00` PDF Sandbox & Sample Hygiene Demo:** Launch a built-in CC-BY 4.0 2-page PDF Sandbox (`Launch Interactive PDF Sandbox`) or 6-item Sample Hygiene Audit right from Zotero Desk with 1-click **Clear Demo** cleanup.
+- **`📜 L0 Study Chronicle` Telemetry, `auto/on/off` Chronicle Staleness Watch & Wrong-File Guards:** Feeds live `L0 · LIBRARY` collection, sync, and hygiene scores into the suite Study Chronicle, supports configurable **`auto / on / off`** Chronicle staleness watch alerts inside Sentinel Hygiene, guards Template Studio JSON imports against mismatched binary/Markdown files, and integrates **`F4` Organon Suite Doctor**.
+- **Interactive `L0 · LIBRARY` Pipeline Pill, Purple `?` Guide & Multi-Window Modal Routing:** Click the `L0` stage pill in any header to open the Aporia Atelier Pipeline Navigator (`L0–L5`); `? Guide` and **Open Template Studio** route cleanly onto the invoking window (`openModalInWindow`).
+
+### What's New in v1.17.5
+
+- **Shared `sentinel-core.js` Hygiene Extensions:** Added pure `detectTagCaseCollisions` (`#llm` vs `#LLM`) and `lintAttachmentFilenames` (`{{authorYear}} - {{title}}.pdf`) byte-synced (`cmp -s`) with Zotero Library Sentinel `v1.2.0`.
+- **Standalone `? Guide` Command & Unified Aporia Atelier Header Chrome:** Added `open-quick-guide` standalone fallback, 6-tab `Zotero Desk` + 4-tab `Template Studio` + 5-tab `Library Sentinel` Visual Studio Guides, Privacy Capture Cart 2.0 (`[BETA]`), and unified top-right `[BETA] [🛒] [🩺] [?] [Orb]` chrome across Zotero Desk, Template Studio, Media Lightbox, Search, PDF Reader, and Settings.
+
+## 60-Second Setup & Installation
+
+1. **Enable Zotero Local API (Step 0):** In Zotero Desktop (`7`, `8`, or `10`), open **Edit → Settings → Advanced** (macOS: **Zotero → Settings → Advanced**) and check **`Allow other applications on this computer to communicate with Zotero`**.
+2. **Install in Obsidian:**
+   - **Via BRAT:** Add beta repository `Asstrole/obsidian-taxonomy-zotero-sync`, then enable **Zotero Desk** in **Settings → Community plugins**.
+   - **Manual:** Copy `main.js`, `manifest.json`, and `styles.css` into `<Vault>/.obsidian/plugins/taxonomy-zotero-sync/`.
+3. **Open & Sync:** Click the **Zotero Desk** ribbon icon (or **`? Guide`** inside the Zotero Desk header) to browse your Personal & Group libraries, read PDFs in-tab, or customize Literature Note exports in **Template Studio**.
+
+> **Network & Privacy Disclosure:** By default, Zotero Desk communicates **strictly over localhost** (`http://127.0.0.1:23119/api`) with your running Zotero Desktop instance (zero cloud telemetry). Remote `https://api.zotero.org` sync runs **only** if you explicitly enable Mobile/Web Fallback in Settings and provide a key stored in Obsidian `SecretStorage`.
+
 ## Key Capabilities
 
-- **Zotero-Native 3-Pane Library Browser (`Library & Sync`):** Collapsible Libraries & nested Collections tree (with recursive counts, Quick Views, and searchable tag chips), sticky sortable paginated item table with expandable Zotero-style sub-items (`▸`/`▾`, `→`/`←` — attachments, Visual Books, linked Vault files, and Zotero child notes), keyboard navigation, resizable & toggleable columns (`Columns` button or right-click header, persisted widths/visibility), suite-unified clickable `PDF` / `EXCAL` / `SVG` / `MD` / `HTML` / `NOTE` badges, batch actions (`Sync Selected`, `Open in Zotero`, `Copy Citekeys`), and collapsible Item Inspector with Zotero note previews, `Attachments & Notes`, write-back actions, and inline `loadPdfJs()` region previews.
-- **Dockable Companion Sidebars (`Zotero Collections` & `Zotero Inspector`):** Pop out the Collections tree (`◧`) to Obsidian's Left Sidebar and the Item Inspector (`◨`) to Obsidian's Right Sidebar to maximize table width; both stay live-synced with the Command Center and active Literature Notes, and return inline in one click.
+- **Zotero-Native 3-Pane Library Browser (`Library & Sync` + Saved Searches & Trash):** Collapsible Personal & Group Libraries, nested Collections, **Saved Searches**, and **Trash** tree (with recursive counts, Quick Views, and searchable tag chips), sticky sortable paginated item table with a stacked `24px` **Checkbox + Twisty column** (`.tzs-col-check-stack`) and expandable Zotero-style sub-items (`▸`/`▾`, `→`/`←` — attachments, Visual Books, linked Vault files, and Zotero child notes), **`Suite` status column** (`Triage · VB · Audit` badges + `⋯` action menu), keyboard navigation, resizable & toggleable columns, batch actions (`Sync Selected`, `Open in Zotero`, `Copy Citekeys`), and collapsible Item Inspector (`4-Lamp` Source Readiness `LIT NOTE`, `PDF FILE`, `HIGHLIGHT`, `DOI`, 2-deck Quick-Launch Keypad, and `5-LED` **Embedded Layer 4 Citation Provenance Drawer**).
+- **Native In-Tab PDF Reader & WYSIWYG Zotero Note Editor:** Click any `PDF` badge to read, highlight, area-crop, and code (`Alt+1..9` 9-slot palette + `Aa` OLED/Sepia/Light paper appearance popover) directly inside an Obsidian tab with queued 2-way Zotero sync — or open any Zotero child note in the native **WYSIWYG Zotero Note Editor** with highlight-preserving Markdown import.
+- **Visual Import Template Studio:** Interactive side-by-side `{{token}}` template builder (`TemplateStudioModal`) with preset gallery, conditional blocks, 9-slot callout customization, and live Literature Note preview.
+- **Library Hygiene Sentinel:** Built-in metadata health scoring and right-sidebar **`6-Lamp` `Library Sentinel` Annunciator** across missing DOIs, broken PDF links, duplicate titles/DOIs, APA 7 title case, tag collisions, PDF filenames, and retraction flags with 1-click remediation.
+- **Dockable Companion Sidebars (`Zotero Collections` & `Zotero Inspector`):** Pop out the unified **`COLLECTIONS` (`N items · M Lib.`)** tree (`◧`) to Obsidian's Left Sidebar and **`ZOTERO INSPECTOR`** (`◨` — `4-Lamp` Source Readiness, 2-deck Quick-Launch Keypad, `5-LED` Provenance drawer) to Obsidian's Right Sidebar — both carrying the accessible **`Apps ▾`** floating companion dock and returning inline in one click.
 - **Roll-Up Banner & Compact Mode:** Collapse the tab graphic banner into a single-line strip (`▴`/`▾`), toggle **`Compact` / `Full`** mode from the header (or Command Palette) for small screens, or collapse inline Left/Right panes to slim clickable rails.
 - **In-App Media & PDF Lightbox + Dark PDF Mode:** Preview PDFs (multi-page, zoom, Zotero-style dark-mode inversion), SVGs, raster images, audio, and video natively inside Obsidian with 1-click Zotero Reader fallback; smart cross-vault `obsidian://` resolution avoids `Vault not found.` errors.
 - **Right-Click Context Menus & Full-Pane Notes:** Native Obsidian menus on items, sub-items, collections, and search hits (`New Tab`, `Split Right`, `Split Down`, `New Window`, `Preview in Lightbox`, Zotero actions), full-height Zotero child note reading in the Inspector, compact Migration table footnotes, and HTML-sanitized instant annotation search.
@@ -23,6 +90,41 @@
 - **Passive 1-Click Legacy Migration Wizard:** Imports ZotLit / ZotFlow Bridge settings and wraps legacy `<!-- ZF_NOTE_BEG_... -->`, `[!zotflow-*]`, and `data-annotation` zones non-destructively inside `<!-- TNT_SYNC_START/END -->`.
 - **Organizational Write-Back Bar:** Opt-in `+ Tag`, `+ Collection`, and `+ dc:relation` controls directly on Literature Notes.
 - **Optional Collection Tree Mirroring & Protocol Handler:** Supports `obsidian://taxonomy-zotero-sync?action=open|sync|search|dual-pdf|eink|migrate`.
+
+## Always-On 2-Way Auto-Sync & Literature Note Sync-Back Controls
+
+Zotero Desk runs **continuous, dependable 2-way auto-sync out of the box** (all sync toggles are **ON by default**):
+
+- **Transport Priority:** Uses Zotero 7–10's Local HTTP API (`http://localhost:23119/api`) for reads + **Local Write Bridge** (`POST /aporia-atelier/sync-write`, provided by *Taxonomy Triage for Zotero 7–10*) for instant 100% local SQLite writes with zero cloud/API key setup. Falls back automatically to **Zotero Web API v3** (`https://api.zotero.org`) when configured for remote or mobile use.
+- **What Syncs Automatically Back to Zotero:**
+  - **PDF Reader Annotations:** New highlights, underlines, area crops, sticky notes, color changes, comment edits, tags, and deletes (queued safely offline and flushed automatically when Zotero Desktop reconnects).
+  - **Zotero Child & Standalone Notes:** WYSIWYG note edits inside Zotero Desk or standalone note tabs.
+  - **Item Metadata:** Tags, collection memberships, and bidirectional `dc:relation` links.
+  - **Literature Notes (Citekey & Individual Item Notes):** Deduplicated `obsidian://open?...` linked attachment + XSS-sanitized `<div data-tnt-sync-zone="1">` Zotero child note.
+  - **Suite Assets:** Newly generated Visual Books (`.excalidraw.md`, `.svg`, `.pdf`), AI Summaries, and Constellation Exports linked back to their parent Zotero item.
+- **5-State Live Status LEDs & Self-Healing Queue Inspector:** Obsidian's bottom **Status Bar (`● Zotero :23119`)** and Zotero Desk's **Header Sync Pill** update simultaneously across 5 states (`🟢 Green` 2-Way/Online, `🔵 Cyan` Syncing…, `🟡 Yellow` `N` queued, `⚪ Gray` Offline, `🔴 Red` `N` error(s)). Left-click forces an immediate delta + flush sync; right-click opens **`Reconnect / Test Zotero API`**, **`Force Full Resync`**, and **`Sync & Auto-Sync Settings…`** (housing the live **Error & Pending Queue Inspector** with `Retry All`, `Clear Unmatched 404`, per-item `Re-link`, and 1-click **`F4` Organon Suite Doctor** escalation).
+- **Opting Out of Literature Note Sync-Back:** Some researchers prefer keeping citekey-named or individual Literature Notes strictly inside Obsidian while still syncing PDF highlights and Zotero notes. Open **Settings → Zotero Desk → 2-Way Auto-Sync & Write-Back** and choose:
+  - **`Link + Note` (Default):** Syncs both a clickable `obsidian://` attachment and an updated HTML child note back to Zotero.
+  - **`Link Only`:** Adds only a lightweight clickable `obsidian://` shortcut on the Zotero item (no HTML copy of your Markdown note).
+  - **`Off — Keep in Obsidian Only`** (or toggle **`Sync Literature Notes back to Zotero`** off): Sends zero Literature Note writes to Zotero while keeping PDF annotation and metadata sync active.
+
+## Interactive `$0.00` Demos (Zero Zotero Setup Needed)
+
+Try Zotero Desk immediately before connecting a real library:
+- **Interactive PDF Sandbox:** Open **Zotero Desk → `?` Guide → Launch Interactive PDF Sandbox** (or run the command) to open a self-contained CC-BY 4.0 2-page PDF pre-loaded with 3 semantic highlights. Practice `Alt+1..9` highlighting, recoloring, Underline toggling, Area Crops, Sticky Notes, `Aa` Dark/OLED/Sepia paper themes, and drag-and-drop quote extraction into Markdown notes. Click **Clear Demo** in the top banner to remove all sandbox files cleanly.
+- **Sample Library Hygiene Audit:** Inside the **Hygiene** tab (or right-sidebar **Library Sentinel** view), click **Load Sample Hygiene Demo** to test APA 7 sentence-case fixing, preprint-to-published DOI upgrades, duplicate DOI detection, tag case collisions, and PDF filename linting on 6 synthetic records without touching your live Zotero database.
+
+## Visual Import Template Studio — Complete Authoring Guide
+
+![Visual Import Template Studio](docs/template-studio-walkthrough.png)
+
+Open **Zotero Desk → Template Studio** (or Command Palette: **`Zotero Desk: Open Visual Import Template Studio`**) to design reusable, item-type-aware Literature Note templates with zero hand-coded Handlebars guesswork:
+
+1. **Choose or Clone a Starter Preset:** Pick from 4 built-in presets — **`Aporia Atelier Suite`** (9-slot callout native), **`Clean Minimal Markdown`**, **`Structured Reading Notes`**, or **`ZotLit-Style Familiar`** — or click **`+ New`** / **`Duplicate`** to author custom templates.
+2. **Item-Type Auto-Matching & Highlight Output Mode:** Bind any template to specific Zotero item types (`Article`, `Book`, `Chapter`, `Preprint`, `Conf`, `Thesis`, `Webpage`, or `Any`) and select how highlights render (**Note-Taker Native** `<mark class="tnt-h">`, **Zotero HTML**, or **Plain `==MD==`**).
+3. **Filename, Folder & Frontmatter Builder:** Click pill tokens (`{{authorYear}}`, `{{citekey}}`, `{{year}}`, `{{firstAuthor}}`, `{{title}}`, `{{itemKey}}`) to build safe filenames and choose flat, mirror-collections, or custom output folders. Toggle YAML properties (`zotero-key` stays locked to guarantee non-destructive surgical sync) or add custom YAML keys.
+4. **Section Blocks & Live Real-Paper Preview:** Drag or reorder section blocks (Metadata callout, Abstract, Grouped Highlights by Page or 9-Slot Color as bullets/callouts/blockquotes/tables, Inline or Linked Zotero Child Notes, and protected user prose zones) while inspecting either **Markdown Source** or **Rendered Preview** against a real library paper.
+5. **Share Across Vaults & Colleagues:** Click **`Export JSON`** / **`Import JSON`** to back up templates, share them with lab mates, or synchronize them across vaults via **Vault Fleet Sync v2.0**.
 
 ## Architecture
 
@@ -40,6 +142,28 @@ npm test
 npm run pii
 ```
 
+## Citing in Academic Work (APA 7th & BibTeX)
+
+Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
+
+**APA 7th Edition (§10.10 Computer Software):**
+> Aporia Atelier. (2026). *Zotero Desk* (Version 1.18.0) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-zotero-sync
+
+**BibTeX:**
+```bibtex
+@software{aporia_atelier_zotero_desk_2026,
+  author  = {{Aporia Atelier}},
+  title   = {Zotero Desk},
+  version = {1.18.0},
+  year    = {2026},
+  url     = {https://github.com/Asstrole/obsidian-taxonomy-zotero-sync},
+  license = {MIT}
+}
+```
+
+**Sample Methods-Section Transparency Note (adapt as needed):**
+> Literature organization and quote-to-source verification were conducted locally using *Zotero Desk* (Aporia Atelier, 2026). Direct quotations and page locators were verified deterministically against local source documents prior to manuscript compilation. *(If optional LLM features were used, specify the model/provider and note that model outputs were checked against deterministic text-layer matching and researcher review; if offline mode was used, note that zero external LLM or cloud requests were executed.)*
+
 ## License
 
-MIT © Asstrole
+MIT © 2026 Aporia Atelier

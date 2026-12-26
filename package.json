@@ -1,11 +1,15 @@
 {
   "name": "obsidian-taxonomy-zotero-sync",
-  "version": "1.3.0",
-  "description": "Direct Zotero 7/8/10 Local HTTP API sync for Obsidian with anti-overwrite literature notes, 9-slot color taxonomy mapping, instant annotation search, PDF hover loupe, dual-PDF dialectical pairs, and E-Ink PDF import.",
+  "version": "1.18.0",
+  "description": "Direct Zotero 7–10 Local HTTP API sync with anti-overwrite literature notes, 9-slot color taxonomy mapping, instant annotation search, PDF hover loupe, dual-PDF dialectical pairs, and E-Ink PDF import.",
   "main": "main.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Asstrole/obsidian-taxonomy-zotero-sync.git"
+  },
   "scripts": {
     "build": "node esbuild.config.mjs",
-    "check": "node --check src/core/zotero-sync-core.js",
+    "check": "node --check src/core/zotero-sync-core.js && node --check src/core/template-core.js && node --check src/core/sentinel-core.js && node --check src/ui/bento-svg.js && node --check src/ui/note-editor-adapter.js && node --check src/ui/pdf-reader-view.js && node --check src/ui/template-studio-modal.js && node --check src/main.js",
     "test": "node --test test/*.test.js",
     "pii": "node scripts/pii-gate.mjs"
   },

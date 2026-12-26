@@ -15,7 +15,7 @@
 
   const PLUGIN_ID = "taxonomy-zotero-sync";
   const PLUGIN_NAME = "Zotero Desk";
-  const PLUGIN_VERSION = "1.3.0";
+  const PLUGIN_VERSION = "1.18.0";
   const ZOTERO_LOCAL_HOST = "localhost";
   const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
   const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -25,6 +25,8 @@
   const META_END = "<!-- TNT_META_END -->";
   const SYNC_START = "<!-- TNT_SYNC_START -->";
   const SYNC_END = "<!-- TNT_SYNC_END -->";
+  const NOTES_START = "<!-- TNT_NOTES_START -->";
+  const NOTES_END = "<!-- TNT_NOTES_END -->";
   const AI_SUMMARY_START = "<!-- TNT_AI_SUMMARY_START -->";
   const AI_SUMMARY_END = "<!-- TNT_AI_SUMMARY_END -->";
 
@@ -121,7 +123,7 @@
       : "#FFD400";
     if (rawColor == null) return fb;
 
-    if (Array.isArray(rawColor) && rawColor.length >= 3) {
+    if ((Array.isArray(rawColor) || (ArrayBuffer.isView(rawColor) && !(rawColor instanceof DataView))) && rawColor.length >= 3) {
       const r0 = Number(rawColor[0]);
       const g0 = Number(rawColor[1]);
       const b0 = Number(rawColor[2]);
@@ -464,25 +466,29 @@
   async function loadAllPaginated(requestFn, buildPageUrlFn, opts) {
     const options = opts || {};
     const limit = Math.max(1, Math.min(100, Number(options.limit) || 100));
-    const maxPages = Math.max(1, Number(options.maxPages) || 250);
+    const maxPages = Math.max(1, Number(options.maxPages) || 1000);
     const items = [];
     let start = Math.max(0, Number(options.start) || 0);
     let pages = 0;
+    let lastBatchLen = 0;
     let totalResults = null;
     let maxVersion = 0;
 
     while (pages < maxPages) {
       const url = buildPageUrlFn(start, limit);
       const res = await requestFn(url, { start, limit, page: pages });
-      if (!res || res.status === 304) {
-        const meta304 = parseApiResponseMeta(res && res.headers);
+      if (!res) {
+        return { ok: false, truncated: false, status: 0, items, totalResults, lastModifiedVersion: maxVersion, pages, error: "Empty HTTP response" };
+      }
+      if (res.status === 304) {
+        const meta304 = parseApiResponseMeta(res.headers);
         if (meta304.lastModifiedVersion != null && meta304.lastModifiedVersion > maxVersion) {
           maxVersion = meta304.lastModifiedVersion;
         }
-        return { ok: true, notModified: true, items, totalResults: totalResults != null ? totalResults : 0, lastModifiedVersion: maxVersion, pages };
+        return { ok: true, notModified: true, truncated: false, items, totalResults: totalResults != null ? totalResults : 0, lastModifiedVersion: maxVersion, pages };
       }
       if (res.status < 200 || res.status >= 300) {
-        return { ok: false, status: res.status, items, totalResults, lastModifiedVersion: maxVersion, pages, error: res.error || ("HTTP " + res.status) };
+        return { ok: false, truncated: false, status: res.status, items, totalResults, lastModifiedVersion: maxVersion, pages, error: res.error || ("HTTP " + res.status) };
       }
       const meta = parseApiResponseMeta(res.headers);
       if (meta.totalResults != null) totalResults = meta.totalResults;
@@ -490,6 +496,7 @@
         maxVersion = meta.lastModifiedVersion;
       }
       const batch = Array.isArray(res.json) ? res.json : [];
+      lastBatchLen = batch.length;
       for (let i = 0; i < batch.length; i++) {
         items.push(batch[i]);
         const v = Number((batch[i] && batch[i].version) != null ? batch[i].version : (batch[i] && batch[i].data && batch[i].data.version));
@@ -505,14 +512,30 @@
       start += batch.length;
     }
 
+    const truncated = pages >= maxPages && lastBatchLen === limit && (totalResults == null || start < totalResults);
     return {
       ok: true,
       notModified: false,
+      truncated,
       items,
       totalResults: totalResults != null ? totalResults : items.length,
       lastModifiedVersion: maxVersion,
       pages,
     };
+  }
+
+  function formatCompactPdfRect(rect) {
+    if (!Array.isArray(rect) || rect.length < 4) return "";
+    const nums = rect.slice(0, 4).map((n) => Number(n));
+    if (!nums.every((n) => Number.isFinite(n))) return "";
+    return nums.map((n) => String(Math.round(n * 10) / 10)).join(",");
+  }
+
+  function parseCompactPdfRect(raw) {
+    if (!raw || typeof raw !== "string") return null;
+    const parts = raw.split(",").map((s) => Number(s.trim()));
+    if (parts.length !== 4 || !parts.every((n) => Number.isFinite(n))) return null;
+    return parts;
   }
 
   function buildZoteroUri(kind, library, itemKey, opts) {
@@ -529,28 +552,62 @@
       if (opts.annotation) {
         q.push("annotation=" + encodeURIComponent(String(opts.annotation).trim().toUpperCase()));
       }
+      if (opts.rect) {
+        const rStr = Array.isArray(opts.rect) ? formatCompactPdfRect(opts.rect) : String(opts.rect).trim();
+        if (rStr) q.push("rect=" + (/^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?){3}$/.test(rStr) ? rStr : encodeURIComponent(rStr)));
+      }
       if (q.length) uri += "?" + q.join("&");
     }
     return uri;
   }
 
+  function buildObsidianPdfUri(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const q = ["action=open-pdf"];
+    if (o.vaultPath) q.push("vaultPath=" + encodeURIComponent(String(o.vaultPath).trim()));
+    if (o.attachmentKey) q.push("attachment=" + encodeURIComponent(String(o.attachmentKey).trim().toUpperCase()));
+    if (o.libraryScope) q.push("library=" + encodeURIComponent(String(o.libraryScope).trim()));
+    if (o.page != null && String(o.page).trim() !== "") q.push("page=" + encodeURIComponent(String(o.page).trim()));
+    if (o.annotation) q.push("annotation=" + encodeURIComponent(String(o.annotation).trim().toUpperCase()));
+    if (o.rect) {
+      const rStr = Array.isArray(o.rect) ? formatCompactPdfRect(o.rect) : String(o.rect).trim();
+      if (rStr) q.push("rect=" + (/^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?){3}$/.test(rStr) ? rStr : encodeURIComponent(rStr)));
+    }
+    if (q.length <= 1) return "";
+    return "obsidian://taxonomy-zotero-sync?" + q.join("&");
+  }
+
   function parseZoteroUri(uri) {
     const raw = String(uri || "").trim();
     if (!/^zotero:\/\//i.test(raw)) return null;
-    const m = /^zotero:\/\/(open-pdf|select)\/(library|groups\/(\d+))\/items\/([A-Za-z0-9]+)(?:\?([^#]*))?/i.exec(raw);
+    const m = /^zotero:\/\/(open-pdf|select)\/(library|groups\/(\d+))\/items\/([A-Za-z0-9]+)(?:\?([^#]*))?(?:#(.*))?/i.exec(raw);
     if (!m) return null;
     const queryStr = m[5] || "";
+    const hashStr = m[6] || "";
     let page = null;
     let annotation = null;
+    let rect = null;
     if (queryStr) {
       const pairs = queryStr.split("&");
       for (let i = 0; i < pairs.length; i++) {
         const idx = pairs[i].indexOf("=");
         if (idx === -1) continue;
-        const k = decodeURIComponent(pairs[i].slice(0, idx)).toLowerCase();
-        const v = decodeURIComponent(pairs[i].slice(idx + 1));
+        let k = pairs[i].slice(0, idx);
+        let v = pairs[i].slice(idx + 1);
+        try { k = decodeURIComponent(k); } catch (_err) {}
+        try { v = decodeURIComponent(v); } catch (_err) {}
+        k = k.toLowerCase();
         if (k === "page") page = v;
         if (k === "annotation") annotation = v.toUpperCase();
+        if (k === "rect") rect = parseCompactPdfRect(v);
+      }
+    }
+    if (page == null && hashStr) {
+      const hm = /(?:^|&)page=([^&]+)/i.exec(hashStr);
+      if (hm && hm[1]) {
+        let hv = hm[1];
+        try { hv = decodeURIComponent(hv); } catch (_err) {}
+        page = hv;
       }
     }
     const isGroup = Boolean(m[3]);
@@ -563,6 +620,7 @@
       itemKey: m[4].toUpperCase(),
       page,
       annotation,
+      rect,
       raw,
     };
   }
@@ -574,8 +632,11 @@
       action,
       library: p.library || p.groupId || p.group || "users/0",
       itemKey: p.itemKey || p.item || p.key || "",
+      attachmentKey: p.attachment || p.attachmentKey || "",
+      vaultPath: p.vaultPath || p.vaultpath || p.file || "",
       annotationKey: p.annotation || p.annotationKey || "",
       page: p.page || "",
+      rect: parseCompactPdfRect(p.rect || ""),
       query: p.q || p.query || "",
       tab: p.tab || "",
     };
@@ -723,6 +784,7 @@
     ) {
       return "e-ink";
     }
+    if (annData._localOnly) return "manual";
     return "manual";
   }
 
@@ -871,7 +933,9 @@
 
   function parseFrontmatterSplit(markdown) {
     const raw = String(markdown || "");
-    const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
+    const emptyM = /^\uFEFF?---[ \t]*\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw);
+    if (emptyM) return { hasFm: true, fmText: "", body: raw.slice(emptyM[0].length) };
+    const m = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw);
     if (!m) return { hasFm: false, fmText: "", body: raw };
     return { hasFm: true, fmText: m[1], body: raw.slice(m[0].length) };
   }
@@ -883,6 +947,7 @@
   }
 
   function parseYamlScalarMap(fmText) {
+    if (!String(fmText || "").trim()) return [];
     const lines = String(fmText || "").split(/\r?\n/);
     const entries = [];
     let i = 0;
@@ -895,9 +960,13 @@
         continue;
       }
       const key = km[1];
+      const hasEmptyInline = km[2].trim() === "";
       const rawLines = [line];
       i++;
-      while (i < lines.length && (/^\s+-\s/.test(lines[i]) || /^\s{2,}/.test(lines[i]))) {
+      while (
+        i < lines.length &&
+        (/^\s+-\s/.test(lines[i]) || /^\s{2,}/.test(lines[i]) || (hasEmptyInline && /^-\s/.test(lines[i])))
+      ) {
         rawLines.push(lines[i]);
         i++;
       }
@@ -926,12 +995,10 @@
     const authors = formatCreatorsList(d.creators);
     const year = extractYear(d.date);
     const doi = extractDoi(d);
+    const isStandaloneEink = Boolean(o.isStandaloneEink);
     const fm = {
       itemHeading: undefined, // never written
       citationKey: citekey,
-      "zotero-key": itemKey,
-      "zotero-library": scope.apiPath,
-      "zotero-uri": buildZoteroUri("select", scope, itemKey),
       itemType: String(d.itemType || "journalArticle"),
       year: year || "",
       authors,
@@ -945,13 +1012,22 @@
     // Preserve standard "title" key without ever writing an element property.
     const result = {};
     result["title"] = out.heading;
+    result["citationKey"] = fm.citationKey;
+    if (isStandaloneEink) {
+      result["eink_source_pdf"] = String(o.vaultPdfPath || "");
+      result["eink_device"] = String(o.device || "auto");
+    } else {
+      result["zotero-key"] = itemKey;
+      result["zotero-library"] = scope.apiPath;
+      result["zotero-uri"] = buildZoteroUri("select", scope, itemKey);
+    }
     const keys = Object.keys(fm);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
-      if (k === "itemHeading") continue;
+      if (k === "itemHeading" || k === "citationKey") continue;
       result[k] = fm[k];
     }
-    if (scope.type === "group") result["zotero-group-id"] = scope.id;
+    if (!isStandaloneEink && scope.type === "group") result["zotero-group-id"] = scope.id;
     return result;
   }
 
@@ -1038,26 +1114,32 @@
     const authorYear = formatAuthorYear(d);
     const authors = formatCreatorsList(d.creators).join("; ") || "Unknown";
     const doi = extractDoi(d);
-    const pub = String(d.publicationTitle || d.bookTitle || d.proceedingsTitle || "").trim();
+    const pub = cleanAnnotationText(d.publicationTitle || d.bookTitle || d.proceedingsTitle || "");
+    const cleanTitle = cleanAnnotationText(d.title || "Untitled Source") || "Untitled Source";
     const selectUri = buildZoteroUri("select", scope, itemKey);
     const lines = [
-      "> [!info] " + authorYear + " — " + String(d.title || "Untitled Source"),
+      "> [!info] " + authorYear + " — " + cleanTitle,
       "> - **Citekey:** `" + citekey + "` · **Library:** `" + scope.name + "` (`" + scope.apiPath + "`)",
       "> - **Authors:** " + authors,
     ];
     if (pub) lines.push("> - **Publication:** " + pub);
     if (doi) lines.push("> - **DOI:** `" + doi + "`");
-    const links = ["[Open in Zotero](" + selectUri + ")"];
+    const links = [];
+    if (!o.isStandaloneEink && itemKey) {
+      links.push("[Open in Zotero](" + selectUri + ")");
+    }
     if (o.primaryPdfKey) {
       links.push("[Open PDF](" + buildZoteroUri("open-pdf", scope, o.primaryPdfKey, { page: 1 }) + ")");
+    } else if (o.vaultPdfPath) {
+      links.push("[[" + o.vaultPdfPath + "|Open PDF]]");
     }
-    lines.push("> - **Links:** " + links.join(" · "));
+    if (links.length) lines.push("> - **Links:** " + links.join(" · "));
     return lines.join("\n");
   }
 
   function renderSyncBlock(annotations, ctx, slots, existingBlockIds, opts) {
     const palette = normalizePaletteSlots(slots);
-    const blockMap = existingBlockIds instanceof Map ? existingBlockIds : new Map();
+    const blockMap = existingBlockIds && typeof existingBlockIds.get === "function" ? existingBlockIds : new Map();
     const scope = getLibraryScope((ctx && ctx.library) || "users/0");
     const list = Array.isArray(annotations) ? annotations : [];
     const o = opts || {};
@@ -1076,13 +1158,15 @@
       const snap = snapColorToSlot(d.annotationColor || d.color || "#FFD400", palette);
       const dot = formatSlotDotHtml(snap.hex);
       const annType = String(d.annotationType || d.type || "highlight").toLowerCase();
-      const bodyText = String(d.annotationText || d.text || "").trim();
-      const comment = String(d.annotationComment || d.comment || "").trim();
+      const bodyText = cleanAnnotationText(d.annotationText || d.text || "").replace(/\r?\n+/g, " ").trim();
+      const comment = cleanAnnotationText(d.annotationComment || d.comment || "").replace(/\r?\n+/g, " ").trim();
       const blockId = blockMap.get(annKey) || ("ann-" + annKey.toLowerCase().replace(/[^a-z0-9]/g, ""));
       const linkUri = attKey ? buildZoteroUri("open-pdf", scope, attKey, { page: pageLabel || "1", annotation: annKey }) : "";
       const pageAnchor = linkUri
         ? "[p. " + (pageLabel || "?") + "](" + linkUri + ")"
-        : ("p. " + (pageLabel || "?"));
+        : (ctx && ctx.vaultPdfPath
+          ? "[[" + ctx.vaultPdfPath + "#page=" + (pageLabel || "1") + "|p. " + (pageLabel || "1") + "]]"
+          : ("p. " + (pageLabel || "?")));
       const slotTag = showSemanticLabels ? " **" + snap.slot.name + "**" : "";
 
       if (annType === "image" || annType === "ink") {
@@ -1093,8 +1177,8 @@
       } else if (annType === "note") {
         lines.push("- " + dot + slotTag + " 📝 " + (comment || bodyText || "[Sticky Note]") + " — " + pageAnchor + " ^" + blockId);
       } else {
-        const q = bodyText ? "“" + bodyText.replace(/\r?\n/g, " ") + "”" : "[Highlight]";
-        const tail = comment ? " — *" + comment.replace(/\r?\n/g, " ") + "*" : "";
+        const q = bodyText ? "“" + bodyText + "”" : "[Highlight]";
+        const tail = comment ? " — *" + comment + "*" : "";
         lines.push("- " + dot + slotTag + " " + q + " (" + pageAnchor + ")" + tail + " ^" + blockId);
       }
     }
@@ -1108,10 +1192,15 @@
       library: ctx && ctx.library,
       collectionNames: o.collectionNames,
       syncedAtIso: o.syncedAtIso,
+      isStandaloneEink: Boolean(o.isStandaloneEink),
+      vaultPdfPath: o.vaultPdfPath || (ctx && ctx.vaultPdfPath) || "",
+      device: o.device || "auto",
     });
     const metaBlock = renderMetaBlock(d, {
       library: ctx && ctx.library,
       primaryPdfKey: ctx && ctx.attachmentKey,
+      isStandaloneEink: Boolean(o.isStandaloneEink),
+      vaultPdfPath: o.vaultPdfPath || (ctx && ctx.vaultPdfPath) || "",
     });
 
     if (!existingContent || !String(existingContent).trim()) {
@@ -1153,7 +1242,7 @@
     const text = String(markdown || "");
     const hasTntSync = text.indexOf(SYNC_START) !== -1 && text.indexOf(SYNC_END) !== -1;
     const zfNoteBegCount = (text.match(/<!--\s*ZF_NOTE_BEG_[A-Z0-9]{6,12}\s*-->/gi) || []).length;
-    const zfCalloutCount = (text.match(/\[!zotflow-[a-z0-9-]+\]/gi) || []).length;
+    const zfCalloutCount = (text.match(/\[!zotflow-[a-z0-9#_-]+\]/gi) || []).length;
     const dataAnnoCount = (text.match(/data-annotation="/gi) || []).length;
     return {
       isLegacy: zfNoteBegCount > 0 || zfCalloutCount > 0 || dataAnnoCount > 0,
@@ -1175,29 +1264,74 @@
     const lines = split.body.split(/\r?\n/);
     const legacyLineMask = new Array(lines.length).fill(false);
 
-    // 1. Mark <!-- ZF_NOTE_BEG_... --> ... <!-- ZF_NOTE_END_... --> spans
-    let insideZfNote = false;
+    // 1. Mark <!-- ZF_NOTE_BEG_... --> ... <!-- ZF_NOTE_END... --> spans only when closed;
+    //    unclosed begin markers mark ONLY the single marker line so user prose to EOF is never swallowed.
     for (let i = 0; i < lines.length; i++) {
-      if (/<!--\s*ZF_NOTE_BEG_[A-Z0-9]{6,12}\s*-->/i.test(lines[i])) insideZfNote = true;
-      if (insideZfNote) legacyLineMask[i] = true;
-      if (/<!--\s*ZF_NOTE_END_[A-Z0-9]{6,12}\s*-->/i.test(lines[i])) insideZfNote = false;
+      if (/<!--\s*ZF_NOTE_BEG_[A-Z0-9]{6,12}\s*-->/i.test(lines[i])) {
+        let endPos = -1;
+        for (let j = i + 1; j < lines.length; j++) {
+          if (/<!--\s*ZF_NOTE_END/i.test(lines[j])) {
+            endPos = j;
+            break;
+          }
+        }
+        if (endPos !== -1) {
+          for (let j = i; j <= endPos; j++) legacyLineMask[j] = true;
+          i = endPos;
+        } else {
+          legacyLineMask[i] = true;
+        }
+      }
     }
 
-    // 2. Mark [!zotflow-*] callout blocks
+    // 2. Mark [!zotflow-*] callout blocks (including hex-color callouts like [!zotflow-highlight-#ffd400]
+    //    and any immediately following standalone ^BLOCKID anchor line)
     let insideCallout = false;
     for (let i = 0; i < lines.length; i++) {
-      if (/^\s*>\s*\[!zotflow-[a-z0-9-]+\]/i.test(lines[i])) {
+      if (/^\s*>\s*\[!zotflow-[a-z0-9#_-]+\]/i.test(lines[i])) {
         insideCallout = true;
         legacyLineMask[i] = true;
       } else if (insideCallout) {
-        if (/^\s*>/.test(lines[i])) legacyLineMask[i] = true;
-        else insideCallout = false;
+        if (/^\s*>/.test(lines[i])) {
+          legacyLineMask[i] = true;
+        } else if (/^\s*\^[A-Za-z0-9_-]{3,}\s*$/.test(lines[i])) {
+          legacyLineMask[i] = true;
+          insideCallout = false;
+        } else {
+          insideCallout = false;
+        }
       }
     }
 
     // 3. Mark standalone data-annotation lines (preserving surrounding user prose)
     for (let i = 0; i < lines.length; i++) {
       if (/data-annotation="/i.test(lines[i])) legacyLineMask[i] = true;
+    }
+
+    // 3b. Keep structural ZotFlow section headings (## Annotations / ### *.pdf) attached to
+    //     immediately following legacy callout blocks when they sit between two legacy spans,
+    //     so they are never hoisted above ## Notes during wrapping.
+    const firstMaskPre = legacyLineMask.indexOf(true);
+    if (firstMaskPre !== -1) {
+      for (let i = firstMaskPre + 1; i < lines.length; i++) {
+        if (!legacyLineMask[i] && /^\s*>\s*\[!zotflow-[a-z0-9#_-]+\]/i.test(lines[i])) continue;
+        if (legacyLineMask[i] && /^\s*>\s*\[!zotflow-[a-z0-9#_-]+\]/i.test(lines[i])) {
+          let k = i - 1;
+          while (k > firstMaskPre) {
+            const t = lines[k].trim();
+            if (
+              t === "" ||
+              /^##\s+Annotations\s*$/i.test(t) ||
+              /^###\s+.+\.(pdf|epub|html?)\s*$/i.test(t)
+            ) {
+              if (t !== "") legacyLineMask[k] = true;
+              k--;
+            } else {
+              break;
+            }
+          }
+        }
+      }
     }
 
     let firstIdx = -1;
@@ -1215,16 +1349,52 @@
       return { modified: false, alreadyMigrated: false, markdown: raw, wrappedBlocks: 0, info };
     }
 
-    const updated = lines.slice();
-    updated.splice(lastIdx + 1, 0, SYNC_END);
-    updated.splice(firstIdx, 0, SYNC_START);
+    const beforeLines = lines.slice(0, firstIdx);
+    const afterLines = lines.slice(lastIdx + 1);
+    const legacyLines = [];
+    const interleavedUserLines = [];
+    let prevWasLegacy = false;
+    for (let k = firstIdx; k <= lastIdx; k++) {
+      if (legacyLineMask[k]) {
+        if (!prevWasLegacy && legacyLines.length > 0 && legacyLines[legacyLines.length - 1] !== "") {
+          legacyLines.push("");
+        }
+        legacyLines.push(lines[k]);
+        prevWasLegacy = true;
+      } else {
+        interleavedUserLines.push(lines[k]);
+        prevWasLegacy = false;
+      }
+    }
+    while (interleavedUserLines.length && !interleavedUserLines[0].trim()) interleavedUserLines.shift();
+    while (interleavedUserLines.length && !interleavedUserLines[interleavedUserLines.length - 1].trim()) interleavedUserLines.pop();
+
+    const updated = beforeLines.slice();
+    if (interleavedUserLines.length) {
+      if (updated.length && updated[updated.length - 1].trim() !== "") updated.push("");
+      for (let i = 0; i < interleavedUserLines.length; i++) updated.push(interleavedUserLines[i]);
+      updated.push("");
+    }
+    updated.push(SYNC_START);
+    for (let i = 0; i < legacyLines.length; i++) updated.push(legacyLines[i]);
+    updated.push(SYNC_END);
+    for (let i = 0; i < afterLines.length; i++) updated.push(afterLines[i]);
+
     const rebuilt = (split.hasFm ? "---\n" + split.fmText + "\n---\n" : "") + updated.join("\n");
     return { modified: true, alreadyMigrated: false, markdown: rebuilt, wrappedBlocks, info };
   }
 
   function importLegacyPluginSettings(zotflowSettings, zotlitSettings, bridgeSettings) {
-    const zf = zotflowSettings && typeof zotflowSettings === "object" ? zotflowSettings : {};
+    const zfIn = zotflowSettings && typeof zotflowSettings === "object" ? zotflowSettings : {};
+    const zf = zfIn.settings && typeof zfIn.settings === "object" ? zfIn.settings : zfIn;
     const zl = zotlitSettings && typeof zotlitSettings === "object" ? zotlitSettings : {};
+    const zlBindings =
+      zl["note.default-profile"] &&
+      typeof zl["note.default-profile"] === "object" &&
+      zl["note.default-profile"].bindings &&
+      typeof zl["note.default-profile"].bindings === "object"
+        ? zl["note.default-profile"].bindings
+        : {};
     const br = bridgeSettings && typeof bridgeSettings === "object" ? bridgeSettings : {};
 
     const libraries = [];
@@ -1238,22 +1408,40 @@
         type: isGroup ? "group" : "user",
         id: isGroup ? String(id) : "0",
         name: String(entry.name || (isGroup ? "Group " + id : "My Library")),
-        enabled: entry.sync !== false,
+        enabled: entry.sync !== false && entry.mode !== "disabled",
       });
     }
     if (!libraries.length) {
       libraries.push({ type: "user", id: "0", name: "My Library", enabled: true });
     }
 
+    const hasZotflow = Object.keys(zf).length > 0;
+    const hasZotlit = Boolean(
+      zl.literatureNoteFolder ||
+        zlBindings["note.literature-folder"] ||
+        zl["template.folder"] ||
+        zl["library.document"] ||
+        Object.keys(zl).some((k) => !k.startsWith("__") && k !== "release.previous-version")
+    );
+    const hasBridge = Object.keys(br).length > 0;
     return {
       zoteroStoragePath: String(zf.zoteroStoragePath || br.zoteroStoragePath || "").trim(),
-      literatureFolder: String(zf.sourceNoteFolder || zl.literatureNoteFolder || "_Literature_Notes").replace(/^\/+|\/+$/g, "") || "_Literature_Notes",
-      annotationImageFolder: String(zf.annotationImageFolder || br.annotationImageFolder || "_Attachments").replace(/^\/+|\/+$/g, "") || "_Attachments",
+      literatureFolder:
+        String(
+          zf.sourceNoteFolder ||
+            zl.literatureNoteFolder ||
+            zlBindings["note.literature-folder"] ||
+            "_Literature_Notes"
+        ).replace(/^\/+|\/+$/g, "") || "_Literature_Notes",
+      annotationImageFolder:
+        String(zf.annotationImageFolder || br.annotationImageFolder || "_Attachments").replace(/^\/+|\/+$/g, "") ||
+        "_Attachments",
       libraries,
+      hasDetectedLegacy: Boolean(hasZotflow || hasZotlit || hasBridge),
       detectedSources: {
-        zotflow: Object.keys(zf).length > 0,
-        zotlit: Object.keys(zl).length > 0,
-        bridge: Object.keys(br).length > 0,
+        zotflow: hasZotflow,
+        zotlit: hasZotlit,
+        bridge: hasBridge,
       },
     };
   }
@@ -1296,23 +1484,55 @@
   function extractTextUnderRect(textItems, rect, quadPoints) {
     if (!Array.isArray(textItems) || !textItems.length) return "";
     const boxes = [];
-    if (Array.isArray(quadPoints) && quadPoints.length >= 8) {
-      for (let i = 0; i + 7 < quadPoints.length; i += 8) {
-        const xs = [quadPoints[i], quadPoints[i + 2], quadPoints[i + 4], quadPoints[i + 6]];
-        const ys = [quadPoints[i + 1], quadPoints[i + 3], quadPoints[i + 5], quadPoints[i + 7]];
-        boxes.push([
-          Math.min.apply(null, xs) - 2,
-          Math.min.apply(null, ys) - 2,
-          Math.max.apply(null, xs) + 2,
-          Math.max.apply(null, ys) + 2,
-        ]);
+    const isArrLike = (x) => Array.isArray(x) || (ArrayBuffer.isView(x) && !(x instanceof DataView));
+    if (isArrLike(quadPoints) && quadPoints.length > 0) {
+      const first = quadPoints[0];
+      if (typeof first === "number" && quadPoints.length >= 8) {
+        for (let i = 0; i + 7 < quadPoints.length; i += 8) {
+          const xs = [Number(quadPoints[i]), Number(quadPoints[i + 2]), Number(quadPoints[i + 4]), Number(quadPoints[i + 6])];
+          const ys = [Number(quadPoints[i + 1]), Number(quadPoints[i + 3]), Number(quadPoints[i + 5]), Number(quadPoints[i + 7])];
+          boxes.push([
+            Math.min.apply(null, xs) - 2,
+            Math.min.apply(null, ys) - 2,
+            Math.max.apply(null, xs) + 2,
+            Math.max.apply(null, ys) + 2,
+          ]);
+        }
+      } else if (first && typeof first === "object" && !isArrLike(first) && quadPoints.length >= 4) {
+        for (let i = 0; i + 3 < quadPoints.length; i += 4) {
+          const p0 = quadPoints[i], p1 = quadPoints[i + 1], p2 = quadPoints[i + 2], p3 = quadPoints[i + 3];
+          if (p0 && p1 && p2 && p3 && p0.x != null && p0.y != null) {
+            const xs = [Number(p0.x), Number(p1.x), Number(p2.x), Number(p3.x)];
+            const ys = [Number(p0.y), Number(p1.y), Number(p2.y), Number(p3.y)];
+            boxes.push([
+              Math.min.apply(null, xs) - 2,
+              Math.min.apply(null, ys) - 2,
+              Math.max.apply(null, xs) + 2,
+              Math.max.apply(null, ys) + 2,
+            ]);
+          }
+        }
+      } else if (isArrLike(first) && quadPoints.length >= 4) {
+        for (let i = 0; i + 3 < quadPoints.length; i += 4) {
+          const p0 = quadPoints[i], p1 = quadPoints[i + 1], p2 = quadPoints[i + 2], p3 = quadPoints[i + 3];
+          if (isArrLike(p0) && isArrLike(p1) && isArrLike(p2) && isArrLike(p3)) {
+            const xs = [Number(p0[0]), Number(p1[0]), Number(p2[0]), Number(p3[0])];
+            const ys = [Number(p0[1]), Number(p1[1]), Number(p2[1]), Number(p3[1])];
+            boxes.push([
+              Math.min.apply(null, xs) - 2,
+              Math.min.apply(null, ys) - 2,
+              Math.max.apply(null, xs) + 2,
+              Math.max.apply(null, ys) + 2,
+            ]);
+          }
+        }
       }
-    } else if (Array.isArray(rect) && rect.length >= 4) {
+    } else if (isArrLike(rect) && rect.length >= 4) {
       boxes.push([
-        Math.min(rect[0], rect[2]) - 2,
-        Math.min(rect[1], rect[3]) - 2,
-        Math.max(rect[0], rect[2]) + 2,
-        Math.max(rect[1], rect[3]) + 2,
+        Math.min(Number(rect[0]), Number(rect[2])) - 2,
+        Math.min(Number(rect[1]), Number(rect[3])) - 2,
+        Math.max(Number(rect[0]), Number(rect[2])) + 2,
+        Math.max(Number(rect[1]), Number(rect[3])) + 2,
       ]);
     }
     if (!boxes.length) return "";
@@ -1443,6 +1663,9 @@
     if (scope.type === "group") {
       return "http://zotero.org/groups/" + scope.id + "/items/" + key;
     }
+    if (scope.id && scope.id !== "0") {
+      return "http://zotero.org/users/" + scope.id + "/items/" + key;
+    }
     return "http://zotero.org/users/local/0/items/" + key;
   }
 
@@ -1486,6 +1709,112 @@
     if (target && curList.indexOf(target) === -1) curList.push(target);
     rel["dc:relation"] = curList.length === 1 ? curList[0] : curList;
     return { relations: rel };
+  }
+
+  function buildDcRelationRemovePayload(existingRelations, targetUri) {
+    const rel = existingRelations && typeof existingRelations === "object" ? Object.assign({}, existingRelations) : {};
+    const curRaw = rel["dc:relation"];
+    const curList = Array.isArray(curRaw) ? curRaw.slice() : curRaw ? [String(curRaw)] : [];
+    const target = String(targetUri || "").trim();
+    const targetKeyMatch = /\/items\/([A-Za-z0-9]{4,16})(?:[/?#]|$)/i.exec(target);
+    const targetKeyUp = targetKeyMatch ? targetKeyMatch[1].toUpperCase() : "";
+    const filtered = curList.filter((u) => {
+      const s = String(u || "").trim();
+      if (!s) return false;
+      if (target && s === target) return false;
+      if (targetKeyUp) {
+        const m = /\/items\/([A-Za-z0-9]{4,16})(?:[/?#]|$)/i.exec(s);
+        if (m && m[1].toUpperCase() === targetKeyUp && (!target || s.toLowerCase() === target.toLowerCase())) return false;
+      }
+      return true;
+    });
+    if (filtered.length === 0) delete rel["dc:relation"];
+    else rel["dc:relation"] = filtered.length === 1 ? filtered[0] : filtered;
+    return { relations: rel };
+  }
+
+  function buildItemCollectionHierarchy(allCollections, memberKeySet) {
+    const cols = Array.isArray(allCollections) ? allCollections : [];
+    const memberSet = new Set();
+    if (memberKeySet && typeof memberKeySet.forEach === "function" && !Array.isArray(memberKeySet)) {
+      memberKeySet.forEach((k) => { if (k) memberSet.add(String(k).trim().toUpperCase()); });
+    } else if (Array.isArray(memberKeySet)) {
+      for (let i = 0; i < memberKeySet.length; i++) {
+        if (memberKeySet[i]) memberSet.add(String(memberKeySet[i]).trim().toUpperCase());
+      }
+    }
+    if (!memberSet.size) return [];
+
+    const byKey = new Map();
+    for (let i = 0; i < cols.length; i++) {
+      const raw = (cols[i] && cols[i].data) || cols[i] || {};
+      const key = String(raw.key || "").trim().toUpperCase();
+      if (!key) continue;
+      const pRaw = raw.parentCollection ? String(raw.parentCollection).trim().toUpperCase() : null;
+      byKey.set(key, {
+        key,
+        name: String(raw.name || key),
+        parentKey: pRaw && pRaw !== key ? pRaw : null,
+        isDirectMember: memberSet.has(key),
+        fullPath: "",
+        children: [],
+      });
+    }
+
+    // Include fallback nodes for any member key missing from the collection list.
+    memberSet.forEach((mk) => {
+      if (!byKey.has(mk)) {
+        byKey.set(mk, {
+          key: mk,
+          name: mk,
+          parentKey: null,
+          isDirectMember: true,
+          fullPath: mk,
+          children: [],
+        });
+      }
+    });
+
+    // Keep direct members and all of their ancestors (cycle-safe).
+    const keepKeys = new Set();
+    memberSet.forEach((mk) => {
+      let cur = mk;
+      const seen = new Set();
+      while (cur && !seen.has(cur) && byKey.has(cur)) {
+        seen.add(cur);
+        keepKeys.add(cur);
+        const p = byKey.get(cur).parentKey;
+        cur = p && byKey.has(p) ? p : null;
+      }
+    });
+
+    const roots = [];
+    keepKeys.forEach((k) => {
+      const node = byKey.get(k);
+      if (node.parentKey && keepKeys.has(node.parentKey)) {
+        byKey.get(node.parentKey).children.push(node);
+      } else {
+        node.parentKey = null;
+        roots.push(node);
+      }
+    });
+
+    const finalize = (nodes, prefix, visited) => {
+      nodes.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (visited.has(n.key)) {
+          n.children = [];
+          continue;
+        }
+        visited.add(n.key);
+        n.fullPath = prefix ? (prefix + "/" + n.name) : n.name;
+        finalize(n.children, n.fullPath, visited);
+        visited.delete(n.key);
+      }
+    };
+    finalize(roots, "", new Set());
+    return roots;
   }
 
   function isVisualBookAttachment(att) {
@@ -1573,6 +1902,389 @@
   function getItemTypeMeta(itemType) {
     const key = String(itemType || "").trim();
     return ITEM_TYPE_META[key] || { icon: "📎", label: "Item" };
+  }
+
+  const PARENT_ITEM_ICON_SPECS = {
+    journalArticle: { glyph: "article", accent: "#3b82f6", label: "Journal Article" },
+    book: { glyph: "book", accent: "#2563eb", label: "Book" },
+    bookSection: { glyph: "book-section", accent: "#3b82f6", label: "Book Section" },
+    dictionaryEntry: { glyph: "book-section", accent: "#3b82f6", label: "Dictionary Entry" },
+    encyclopediaArticle: { glyph: "book-section", accent: "#3b82f6", label: "Encyclopedia Article" },
+    thesis: { glyph: "thesis", accent: "#8b5cf6", label: "Thesis / Dissertation" },
+    conferencePaper: { glyph: "conference", accent: "#0ea5e9", label: "Conference Paper" },
+    preprint: { glyph: "preprint", accent: "#a855f7", label: "Preprint" },
+    manuscript: { glyph: "preprint", accent: "#a855f7", label: "Manuscript" },
+    report: { glyph: "report", accent: "#10b981", label: "Report" },
+    standard: { glyph: "report", accent: "#10b981", label: "Standard" },
+    document: { glyph: "report", accent: "#64748b", label: "Document" },
+    webpage: { glyph: "webpage", accent: "#0284c7", label: "Web Page" },
+    blogPost: { glyph: "webpage", accent: "#0284c7", label: "Blog Post" },
+    forumPost: { glyph: "webpage", accent: "#0284c7", label: "Forum Post" },
+    newspaperArticle: { glyph: "press", accent: "#64748b", label: "Newspaper Article" },
+    magazineArticle: { glyph: "press", accent: "#64748b", label: "Magazine Article" },
+    videoRecording: { glyph: "video", accent: "#f43f5e", label: "Video Recording" },
+    film: { glyph: "video", accent: "#f43f5e", label: "Film" },
+    tvBroadcast: { glyph: "video", accent: "#f43f5e", label: "TV Broadcast" },
+    presentation: { glyph: "video", accent: "#0ea5e9", label: "Presentation" },
+    audioRecording: { glyph: "audio", accent: "#14b8a6", label: "Audio Recording" },
+    podcast: { glyph: "audio", accent: "#14b8a6", label: "Podcast" },
+    radioBroadcast: { glyph: "audio", accent: "#14b8a6", label: "Radio Broadcast" },
+    legalCase: { glyph: "legal", accent: "#d97706", label: "Legal Case" },
+    statute: { glyph: "legal", accent: "#d97706", label: "Statute" },
+    bill: { glyph: "legal", accent: "#d97706", label: "Bill" },
+    patent: { glyph: "legal", accent: "#d97706", label: "Patent" },
+    hearing: { glyph: "legal", accent: "#d97706", label: "Hearing" },
+    dataset: { glyph: "dataset", accent: "#06b6d4", label: "Dataset" },
+    computerProgram: { glyph: "dataset", accent: "#22c55e", label: "Software / Code" },
+    artwork: { glyph: "artwork", accent: "#ec4899", label: "Artwork" },
+    map: { glyph: "artwork", accent: "#10b981", label: "Map" },
+  };
+
+  function resolveZoteroRowIconSpec(target) {
+    const t = target && typeof target === "object" ? target : {};
+    if (t.rowKind === "annotation" || t.annotationKey || t.annotationType) {
+      const color = normalizeHex(t.color || "#FFD400", "#FFD400");
+      const nearWhite = isNearWhiteHex(color);
+      const annType = String(t.annotationType || "highlight").trim().toLowerCase();
+      const glyph = annType === "note"
+        ? "ann-note"
+        : (annType === "image" || annType === "ink" || annType === "area"
+          ? "ann-area"
+          : (annType === "underline" ? "ann-underline" : "ann-highlight"));
+      const slotDesc = t.slotName ? String(t.slotName) + (t.slotLabel ? " — " + String(t.slotLabel) : "") : "PDF Annotation";
+      return {
+        category: "annotation",
+        glyph,
+        annotationType: annType,
+        color,
+        accent: color,
+        isNearWhite: nearWhite,
+        label: slotDesc,
+      };
+    }
+
+    if (t.rowKind === "subitem" || t.subType) {
+      if (t.subType === "note") {
+        return {
+          category: "subitem",
+          glyph: "zotero-note",
+          accent: "#eab308",
+          isVisualBook: false,
+          label: "Zotero Child Note",
+        };
+      }
+      const b = t.badge && typeof t.badge === "object" ? t.badge : {};
+      const kind = String(b.kind || "").toLowerCase();
+      const isVb = Boolean(b.isVisualBook);
+      if (kind === "pdf") {
+        return {
+          category: "subitem",
+          glyph: "pdf",
+          accent: "#dc2626",
+          isVisualBook: isVb,
+          label: isVb ? "Visual Book PDF" : "PDF Attachment",
+        };
+      }
+      if (t.subType !== "vault" && (b.isExternalUrl || kind === "url" || kind === "html" || /^(https?|obsidian):\/\//i.test(String(t.openUrl || "")))) {
+        return {
+          category: "subitem",
+          glyph: "web-link",
+          accent: "#2563eb",
+          isVisualBook: isVb,
+          label: kind === "html" ? "Web Snapshot" : (isVb ? "Linked Visual Book" : "Web Link"),
+        };
+      }
+      if (kind === "excal" || kind === "svg") {
+        return {
+          category: "subitem",
+          glyph: "visual-board",
+          accent: "#10b981",
+          isVisualBook: true,
+          label: kind === "svg" ? "SVG Visual Board" : "Excalidraw Visual Book",
+        };
+      }
+      if (kind === "md" || t.isLiteratureNote || t.isExportedNote) {
+        return {
+          category: "subitem",
+          glyph: "vault-md",
+          accent: "#8b5cf6",
+          isVisualBook: false,
+          label: t.isLiteratureNote ? "Obsidian Literature Note" : (t.isExportedNote ? "Exported Zotero Note (.md)" : "Markdown Note"),
+        };
+      }
+      if (kind === "image") {
+        return {
+          category: "subitem",
+          glyph: "image",
+          accent: "#0ea5e9",
+          isVisualBook: false,
+          label: "Image Attachment",
+        };
+      }
+      if (kind === "audio" || kind === "video") {
+        return {
+          category: "subitem",
+          glyph: "media",
+          accent: "#ec4899",
+          isVisualBook: false,
+          label: kind === "audio" ? "Audio Attachment" : "Video Attachment",
+        };
+      }
+      if (kind === "csv") {
+        return {
+          category: "subitem",
+          glyph: "table-doc",
+          accent: "#16a34a",
+          isVisualBook: false,
+          label: "Document / Table Attachment",
+        };
+      }
+      return {
+        category: "subitem",
+        glyph: "file",
+        accent: "#64748b",
+        isVisualBook: isVb,
+        label: "Attachment",
+      };
+    }
+
+    const itemKey = String(t.itemType || "").trim();
+    const spec = PARENT_ITEM_ICON_SPECS[itemKey];
+    if (spec) {
+      return {
+        category: "parent",
+        glyph: spec.glyph,
+        accent: spec.accent,
+        isVisualBook: false,
+        label: spec.label,
+      };
+    }
+    const fb = getItemTypeMeta(itemKey);
+    return {
+      category: "parent",
+      glyph: "article",
+      accent: "#64748b",
+      isVisualBook: false,
+      label: fb.label || "Item",
+    };
+  }
+
+  function resolveTwirlDisplayColor(rawHex, isLightTheme) {
+    const hex = normalizeHex(rawHex || "#FFD400", "#FFD400");
+    if (isNearWhiteHex(hex)) {
+      return isLightTheme ? "#475569" : "#e2e8f0";
+    }
+    if (isLightTheme) {
+      const rgb = hexToRgb(hex);
+      const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+      if (lum > 0.76) return "#b45309";
+    }
+    return hex;
+  }
+
+  function extractAnnSortY(ann) {
+    if (!ann || !ann.position) return 0;
+    let pos = ann.position;
+    if (typeof pos === "string") {
+      try { pos = JSON.parse(pos); } catch (_err) { pos = null; }
+    }
+    if (!pos || typeof pos !== "object") return 0;
+    if (typeof pos.sortIndex === "string" && pos.sortIndex) return 0;
+    const rects = Array.isArray(pos.rects) ? pos.rects : [];
+    if (rects.length && Array.isArray(rects[0]) && rects[0].length >= 4) {
+      return Number(rects[0][3]) || Number(rects[0][1]) || 0;
+    }
+    return 0;
+  }
+
+  function organizeItemAnnotationsForDesk(children, annotations) {
+    const kids = Array.isArray(children) ? children : [];
+    const rawAnns = Array.isArray(annotations) ? annotations.filter(Boolean) : [];
+    if (!rawAnns.length) {
+      return {
+        totalCount: 0,
+        dominantColor: "#7E8386",
+        colorSummary: "",
+        sortedAnnotations: [],
+        byAttachmentKey: new Map(),
+        unassigned: [],
+      };
+    }
+
+    const sorted = rawAnns.slice().sort((a, b) => {
+      const pa = resolveAnnotationPdfPage(a);
+      const pb = resolveAnnotationPdfPage(b);
+      if (pa !== pb) return pa - pb;
+      const sa = a && a.position && typeof a.position === "object" && a.position.sortIndex ? String(a.position.sortIndex) : "";
+      const sb = b && b.position && typeof b.position === "object" && b.position.sortIndex ? String(b.position.sortIndex) : "";
+      if (sa && sb && sa !== sb) return sa.localeCompare(sb);
+      const ya = extractAnnSortY(a);
+      const yb = extractAnnSortY(b);
+      if (ya !== yb) return yb - ya;
+      return 0;
+    });
+
+    const colorCounts = new Map();
+    const slotNamesByHex = new Map();
+    for (let i = 0; i < sorted.length; i++) {
+      const ann = sorted[i];
+      const c = normalizeHex(ann.color || "#FFD400", "#FFD400");
+      colorCounts.set(c, (colorCounts.get(c) || 0) + 1);
+      if (!slotNamesByHex.has(c)) {
+        slotNamesByHex.set(c, String(ann.slotName || c));
+      }
+    }
+
+    let dominantColor = "#FFD400";
+    let bestCount = -1;
+    colorCounts.forEach((cnt, hex) => {
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        dominantColor = hex;
+      }
+    });
+
+    const summaryParts = Array.from(colorCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([hex, cnt]) => cnt + " " + (slotNamesByHex.get(hex) || hex));
+    if (colorCounts.size > 4) summaryParts.push("+" + (colorCounts.size - 4) + " more");
+
+    const pdfAttKeys = new Set();
+    for (let i = 0; i < kids.length; i++) {
+      const ch = kids[i];
+      if (ch && ch.attachmentKey && ch.badge && ch.badge.kind === "pdf") {
+        pdfAttKeys.add(String(ch.attachmentKey).toUpperCase());
+      }
+    }
+
+    const byAttachmentKey = new Map();
+    const unassigned = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const ann = sorted[i];
+      const ak = String(ann.attachmentKey || "").toUpperCase();
+      if (ak && pdfAttKeys.has(ak)) {
+        if (!byAttachmentKey.has(ak)) byAttachmentKey.set(ak, []);
+        byAttachmentKey.get(ak).push(ann);
+      } else {
+        unassigned.push(ann);
+      }
+    }
+
+    return {
+      totalCount: sorted.length,
+      dominantColor,
+      colorSummary: summaryParts.join(" · "),
+      sortedAnnotations: sorted,
+      byAttachmentKey,
+      unassigned,
+    };
+  }
+
+  function buildVisibleDeskSubrows(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const kids = Array.isArray(o.children) ? o.children : [];
+    const org = o.organized || organizeItemAnnotationsForDesk(kids, o.annotations || []);
+    const mainExp = Boolean(o.mainExpanded);
+    const annExp = Boolean(o.annExpanded);
+    const maxAnns = Number(o.maxAnnotations) > 0 ? Number(o.maxAnnotations) : 60;
+    const collapsedAtts = o.collapsedAttachmentIds && typeof o.collapsedAttachmentIds.has === "function"
+      ? o.collapsedAttachmentIds
+      : null;
+
+    if (!mainExp && !annExp) return [];
+
+    const primaryPdfChild = kids.find((c) => c && c.badge && c.badge.kind === "pdf") || null;
+    const out = [];
+    let emittedAnns = 0;
+    let hiddenAnns = 0;
+
+    const pushBoundedAnn = (ann, pdfChild) => {
+      if (emittedAnns < maxAnns) {
+        out.push({
+          level: 2,
+          kind: "annotation",
+          ann,
+          pdfChild,
+        });
+        emittedAnns++;
+      } else {
+        hiddenAnns++;
+      }
+    };
+
+    if (mainExp) {
+      for (let i = 0; i < kids.length; i++) {
+        const ch = kids[i];
+        if (!ch) continue;
+        const ak = ch.attachmentKey && ch.badge && ch.badge.kind === "pdf"
+          ? String(ch.attachmentKey).toUpperCase()
+          : "";
+        const pdfAnns = ak ? (org.byAttachmentKey.get(ak) || []) : [];
+        const attAnnOpen = annExp && pdfAnns.length > 0 && !(collapsedAtts && collapsedAtts.has(ch.id));
+        out.push({
+          level: 1,
+          kind: "child",
+          child: ch,
+          pdfAnns,
+          attAnnOpen,
+        });
+        if (attAnnOpen) {
+          for (let ai = 0; ai < pdfAnns.length; ai++) {
+            pushBoundedAnn(pdfAnns[ai], ch);
+          }
+          if (hiddenAnns > 0) {
+            out.push({
+              level: 2,
+              kind: "annotation-more",
+              shownCount: emittedAnns,
+              remainingCount: hiddenAnns,
+              totalCount: org.totalCount,
+            });
+            hiddenAnns = 0;
+          }
+        }
+      }
+      if (annExp && org.unassigned.length > 0) {
+        for (let ui = 0; ui < org.unassigned.length; ui++) {
+          pushBoundedAnn(org.unassigned[ui], primaryPdfChild);
+        }
+        if (hiddenAnns > 0) {
+          out.push({
+            level: 2,
+            kind: "annotation-more",
+            shownCount: emittedAnns,
+            remainingCount: hiddenAnns,
+            totalCount: org.totalCount,
+          });
+        }
+      }
+      return out;
+    }
+
+    // Independent annotation-only expansion (!mainExp && annExp)
+    for (let i = 0; i < kids.length; i++) {
+      const ch = kids[i];
+      if (!ch || !ch.attachmentKey || !ch.badge || ch.badge.kind !== "pdf") continue;
+      const ak = String(ch.attachmentKey).toUpperCase();
+      const pdfAnns = org.byAttachmentKey.get(ak) || [];
+      for (let ai = 0; ai < pdfAnns.length; ai++) {
+        pushBoundedAnn(pdfAnns[ai], ch);
+      }
+    }
+    for (let ui = 0; ui < org.unassigned.length; ui++) {
+      pushBoundedAnn(org.unassigned[ui], primaryPdfChild);
+    }
+    if (hiddenAnns > 0) {
+      out.push({
+        level: 2,
+        kind: "annotation-more",
+        shownCount: emittedAnns,
+        remainingCount: hiddenAnns,
+        totalCount: org.totalCount,
+      });
+    }
+    return out;
   }
 
   function buildCollectionTree(collections, rows, libraryScope) {
@@ -1687,12 +2399,75 @@
     return out;
   }
 
+  function resolveAnnotationPdfPage(annOrHit) {
+    if (!annOrHit || typeof annOrHit !== "object") return 1;
+    const rawPos = annOrHit.position !== undefined
+      ? annOrHit.position
+      : (annOrHit.annotationPosition !== undefined
+        ? annOrHit.annotationPosition
+        : (annOrHit.data && annOrHit.data.annotationPosition !== undefined ? annOrHit.data.annotationPosition : null));
+    let posObj = rawPos;
+    if (typeof posObj === "string" && posObj.trim()) {
+      try { posObj = JSON.parse(posObj); } catch (_err) { posObj = null; }
+    }
+    if (posObj && typeof posObj === "object" && Number.isInteger(posObj.pageIndex) && posObj.pageIndex >= 0) {
+      return posObj.pageIndex + 1;
+    }
+    const rawLabel = annOrHit.page !== undefined
+      ? annOrHit.page
+      : (annOrHit.pageLabel !== undefined
+        ? annOrHit.pageLabel
+        : (annOrHit.annotationPageLabel !== undefined
+          ? annOrHit.annotationPageLabel
+          : (annOrHit.data && annOrHit.data.annotationPageLabel)));
+    const parsed = parseInt(rawLabel, 10);
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+  }
+
+  function mapSavedSearchKeysToTopItems(rawKeys, libItems) {
+    const keys = Array.isArray(rawKeys)
+      ? rawKeys
+      : String(rawKeys || "").split(/\r?\n+/);
+    const items = Array.isArray(libItems) ? libItems : [];
+    const parentByKey = new Map();
+    const topKeys = new Set();
+    for (let i = 0; i < items.length; i++) {
+      const d = unwrapItemData(items[i]);
+      if (!d || !d.key) continue;
+      const k = String(d.key).trim().toUpperCase();
+      if (!k) continue;
+      const p = d.parentItem ? String(d.parentItem).trim().toUpperCase() : "";
+      if (p) parentByKey.set(k, p);
+      if (d.itemType !== "attachment" && d.itemType !== "annotation" && d.itemType !== "note") {
+        topKeys.add(k);
+      }
+    }
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < keys.length; i++) {
+      let cur = String(keys[i] || "").trim().toUpperCase();
+      if (!cur) continue;
+      for (let hop = 0; hop < 3; hop++) {
+        if (topKeys.has(cur)) break;
+        const next = parentByKey.get(cur);
+        if (!next || next === cur) break;
+        cur = next;
+      }
+      if (topKeys.has(cur) && !seen.has(cur)) {
+        seen.add(cur);
+        out.push(cur);
+      }
+    }
+    return out;
+  }
+
   function filterLibraryRows(rows, filters) {
     const list = Array.isArray(rows) ? rows : [];
     const f = filters && typeof filters === "object" ? filters : {};
     const libScope = f.libraryScope || "all";
     const colKey = f.collectionKey ? String(f.collectionKey).trim().toUpperCase() : null;
-    const colSet = f.collectionKeySet instanceof Set ? f.collectionKeySet : null;
+    const colSet = f.collectionKeySet && typeof f.collectionKeySet.has === "function" ? f.collectionKeySet : null;
+    const allowedIds = f.allowedIds && typeof f.allowedIds.has === "function" ? f.allowedIds : null;
     const vScope = f.virtualScope || null;
     const tagLower = f.tag ? String(f.tag).trim().toLowerCase() : null;
     const q = f.query ? String(f.query).trim().toLowerCase() : "";
@@ -1700,6 +2475,7 @@
     return list.filter((r) => {
       if (!r) return false;
       if (libScope !== "all" && r.libraryScope !== libScope) return false;
+      if (allowedIds && !allowedIds.has(r.id)) return false;
       if (colKey || colSet) {
         const rCols = Array.isArray(r.collectionKeys) ? r.collectionKeys.map((c) => String(c || "").trim().toUpperCase()) : [];
         let hit = false;
@@ -1721,10 +2497,31 @@
         if (r.status !== "pending") return false;
       } else if (vScope === "unimported") {
         if (r.status !== "missing") return false;
+      } else if (vScope === "recently-read") {
+        if (!r.lastReadAt) return false;
+      } else if (vScope === "local-edits") {
+        if (!r.hasLocalEdits) return false;
+      } else if (vScope === "saved-search" || vScope === "publications" || vScope === "duplicates") {
+        if (!allowedIds) return false;
       }
       if (tagLower) {
         const rTags = Array.isArray(r.tags) ? r.tags : [];
         if (!rTags.some((t) => String(t || "").trim().toLowerCase() === tagLower)) return false;
+      }
+      if (f.tags) {
+        const reqList =
+          Array.isArray(f.tags)
+            ? f.tags
+            : f.tags && typeof f.tags[Symbol.iterator] === "function" && typeof f.tags !== "string"
+            ? Array.from(f.tags)
+            : [];
+        if (reqList.length) {
+          const rTagLow = new Set((Array.isArray(r.tags) ? r.tags : []).map((t) => String(t || "").trim().toLowerCase()).filter(Boolean));
+          for (let ti = 0; ti < reqList.length; ti++) {
+            const need = String(reqList[ti] || "").trim().toLowerCase();
+            if (need && !rTagLow.has(need)) return false;
+          }
+        }
       }
       if (q) {
         const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
@@ -1775,6 +2572,12 @@
         const ta = a && a.dateAdded ? Date.parse(String(a.dateAdded)) || 0 : 0;
         const tb = b && b.dateAdded ? Date.parse(String(b.dateAdded)) || 0 : 0;
         cmp = ta - tb;
+      } else if (col === "lastRead") {
+        const ta = a && a.lastReadAt ? Date.parse(String(a.lastReadAt)) || 0 : 0;
+        const tb = b && b.lastReadAt ? Date.parse(String(b.lastReadAt)) || 0 : 0;
+        cmp = ta - tb;
+      } else if (col === "suite") {
+        cmp = (Number(a && a.suiteRank) || 0) - (Number(b && b.suiteRank) || 0);
       } else if (col === "creators") {
         cmp = String((a && a.creators) || "").localeCompare(String((b && b.creators) || ""), undefined, { sensitivity: "base" });
       } else if (col === "publisher") {
@@ -1801,21 +2604,35 @@
   function decodeBasicEntities(str) {
     return String(str || "")
       .replace(/&nbsp;/gi, " ")
-      .replace(/&amp;/gi, "&")
       .replace(/&lt;/gi, "<")
       .replace(/&gt;/gi, ">")
       .replace(/&quot;/gi, '"')
       .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&mdash;/gi, "—")
+      .replace(/&ndash;/gi, "–")
+      .replace(/&lsquo;/gi, "‘")
+      .replace(/&rsquo;/gi, "’")
+      .replace(/&ldquo;/gi, "“")
+      .replace(/&rdquo;/gi, "”")
+      .replace(/&hellip;/gi, "…")
+      .replace(/&#x([0-9a-fA-F]+);/g, (_m, h) => {
+        const code = parseInt(h, 16);
+        return Number.isFinite(code) && code >= 32 && code <= 1114111 ? String.fromCodePoint(code) : "";
+      })
       .replace(/&#(\d+);/g, (_m, n) => {
         const code = Number(n);
         return Number.isFinite(code) && code >= 32 && code <= 1114111 ? String.fromCodePoint(code) : "";
-      });
+      })
+      .replace(/&amp;/gi, "&");
   }
 
   function stripNoteHtmlToText(htmlNote) {
     const raw = String(htmlNote || "");
     if (!raw) return "";
-    const withBreaks = raw
+    const withoutBlocks = raw
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+    const withBreaks = withoutBlocks
       .replace(/<\s*br\s*\/?>/gi, "\n")
       .replace(/<\s*\/\s*(p|div|li|tr|h[1-6]|blockquote)\s*>/gi, "\n")
       .replace(/<\s*li\b[^>]*>/gi, "• ");
@@ -1828,20 +2645,35 @@
       .trim();
   }
 
-  function cleanAnnotationText(raw) {
-    const s = String(raw || "");
+  function normalizePdfTypography(raw) {
+    return String(raw || "")
+      .replace(/\u00AD/g, "")
+      .replace(/\uFB00/g, "ff")
+      .replace(/\uFB01/g, "fi")
+      .replace(/\uFB02/g, "fl")
+      .replace(/\uFB03/g, "ffi")
+      .replace(/\uFB04/g, "ffl")
+      .replace(/[\uFB05\uFB06]/g, "st")
+      .replace(/([A-Za-z]{2,})-\s*\r?\n\s*([a-z])/g, "$1$2");
+  }
+
+  function cleanAnnotationText(raw, opts) {
+    const collapse = Boolean(opts && opts.collapseNewlines);
+    const s = normalizePdfTypography(raw);
     if (!s) return "";
     if (s.indexOf("<") === -1 && s.indexOf("&") === -1) {
-      return s.replace(/[ \t]{2,}/g, " ").trim();
+      return collapse
+        ? s.replace(/\r?\n+/g, " ").replace(/[ \t]{2,}/g, " ").trim()
+        : s.replace(/\r\n?/g, "\n").replace(/[ \t]{2,}/g, " ").trim();
     }
     const stripped = s
-      .replace(/<\s*br\s*\/?>/gi, " ")
-      .replace(/<\s*\/\s*(p|div|li|h[1-6]|blockquote)\s*>/gi, " ")
+      .replace(/<\s*br\s*\/?>/gi, collapse ? " " : "\n")
+      .replace(/<\s*\/\s*(p|div|li|h[1-6]|blockquote)\s*>/gi, collapse ? " " : "\n")
       .replace(/<\/?(?:b|i|u|em|strong|span|mark|sub|sup|code|small|a|p|div|li|ul|ol|h[1-6]|blockquote|font|s|strike|del|ins)\b[^>]*>/gi, "");
-    return decodeBasicEntities(stripped)
-      .replace(/\r\n?/g, " ")
-      .replace(/[ \t\n]{2,}/g, " ")
-      .trim();
+    const decoded = normalizePdfTypography(decodeBasicEntities(stripped));
+    return collapse
+      ? decoded.replace(/\r?\n+/g, " ").replace(/[ \t]{2,}/g, " ").trim()
+      : decoded.replace(/\r\n?/g, "\n").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
   }
 
   function parseObsidianOpenUrl(url) {
@@ -1886,7 +2718,7 @@
     const url = String(a.url || "").toLowerCase();
     const linkMode = String(a.linkMode || "").toLowerCase();
     const combined = fname + " " + title + " " + url;
-    const extMatch = /\.([a-z0-9]{1,8})(?:[?#]|$)/i.exec(fname || url.split("?")[0]);
+    const extMatch = /\.([a-z0-9]{1,8})(?:[?#]|$)/i.exec(fname);
     const extLow = extMatch ? extMatch[1].toLowerCase() : "";
     const extUp = extLow ? extLow.toUpperCase().slice(0, 6) : "";
 
@@ -1894,7 +2726,10 @@
       if (combined.indexOf("excalidraw") !== -1) {
         return { kind: "excal", label: "EXCAL", cls: "is-type-excal", isVisualBook: true, isExternalUrl: true, canLightbox: null };
       }
-      return { kind: "url", label: "URL", cls: "is-type-html", isVisualBook: false, isExternalUrl: true, canLightbox: null };
+      return { kind: "url", label: "URL", cls: "is-type-html", isVisualBook: isVisualBookAttachment(a), isExternalUrl: true, canLightbox: null };
+    }
+    if (ct === "application/pdf" || extLow === "pdf") {
+      return { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: isVisualBookAttachment(a), isExternalUrl: false, canLightbox: "pdf" };
     }
     if (combined.indexOf("excalidraw") !== -1) {
       return { kind: "excal", label: "EXCAL", cls: "is-type-excal", isVisualBook: true, isExternalUrl: false, canLightbox: null };
@@ -1905,9 +2740,6 @@
     if (/^image\/(png|jpeg|jpg|webp|gif)/.test(ct) || ["png", "jpg", "jpeg", "webp", "gif"].indexOf(extLow) !== -1) {
       const imgLbl = extLow === "jpeg" ? "JPG" : (extUp || "IMG");
       return { kind: "image", label: imgLbl, cls: "is-type-svg", isVisualBook: false, isExternalUrl: false, canLightbox: "image" };
-    }
-    if (ct === "application/pdf" || extLow === "pdf") {
-      return { kind: "pdf", label: "PDF", cls: "is-type-pdf", isVisualBook: isVisualBookAttachment(a), isExternalUrl: false, canLightbox: "pdf" };
     }
     if (/^audio\//.test(ct) || ["wav", "m4a", "mp3", "ogg", "flac"].indexOf(extLow) !== -1) {
       return { kind: "audio", label: extUp || "AUDIO", cls: "is-type-archive", isVisualBook: false, isExternalUrl: false, canLightbox: "audio" };
@@ -1930,6 +2762,2799 @@
     return { kind: "other", label: extUp || "FILE", cls: "is-type-other", isVisualBook: false, isExternalUrl: false, canLightbox: null };
   }
 
+  // ── In-Tab PDF Reader & 9-Slot Highlighter Helpers (v1.5.0) ──────────────
+
+  function roundPdf2(n) {
+    return Math.round(Number(n) * 100) / 100;
+  }
+
+  function mergeClientRectsToPdfRects(domRects, pageBox, convertToPdfPointFn) {
+    const list = domRects ? Array.from(domRects) : [];
+    if (!list.length || !pageBox || typeof convertToPdfPointFn !== "function") return [];
+    const pbLeft = Number(pageBox.left);
+    const pbTop = Number(pageBox.top);
+    const pbRight = Number(pageBox.right != null ? pageBox.right : (pbLeft + Number(pageBox.width || 0)));
+    const pbBottom = Number(pageBox.bottom != null ? pageBox.bottom : (pbTop + Number(pageBox.height || 0)));
+    const hasBounds = Number.isFinite(pbRight) && Number.isFinite(pbBottom) && pbRight > pbLeft && pbBottom > pbTop;
+    const converted = [];
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!r || Number(r.width) < 1 || Number(r.height) < 1) continue;
+      let rLeft = Number(r.left);
+      let rTop = Number(r.top);
+      let rRight = Number(r.right);
+      let rBottom = Number(r.bottom);
+      if (hasBounds) {
+        if (rRight <= pbLeft + 0.5 || rLeft >= pbRight - 0.5 || rBottom <= pbTop + 0.5 || rTop >= pbBottom - 0.5) {
+          continue;
+        }
+        rLeft = Math.max(pbLeft, rLeft);
+        rTop = Math.max(pbTop, rTop);
+        rRight = Math.min(pbRight, rRight);
+        rBottom = Math.min(pbBottom, rBottom);
+        if (rRight - rLeft < 1 || rBottom - rTop < 1) continue;
+      }
+      const xA = rLeft - pbLeft;
+      const yA = rTop - pbTop;
+      const xB = rRight - pbLeft;
+      const yB = rBottom - pbTop;
+      const p1 = convertToPdfPointFn(xA, yA);
+      const p2 = convertToPdfPointFn(xB, yB);
+      if (!Array.isArray(p1) || !Array.isArray(p2) || p1.length < 2 || p2.length < 2) continue;
+      const x1 = Math.min(Number(p1[0]), Number(p2[0]));
+      const y1 = Math.min(Number(p1[1]), Number(p2[1]));
+      const x2 = Math.max(Number(p1[0]), Number(p2[0]));
+      const y2 = Math.max(Number(p1[1]), Number(p2[1]));
+      if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) continue;
+      if (x2 - x1 < 0.5 || y2 - y1 < 0.5) continue;
+      converted.push([x1, y1, x2, y2]);
+    }
+    if (!converted.length) return [];
+
+    // Sort top-to-bottom (descending PDF y2), then left-to-right (ascending x1).
+    converted.sort((a, b) => (Math.abs(b[3] - a[3]) > 2 ? b[3] - a[3] : a[0] - b[0]));
+
+    const merged = [];
+    for (let i = 0; i < converted.length; i++) {
+      const cur = converted[i];
+      let absorbed = false;
+      for (let j = merged.length - 1; j >= 0; j--) {
+        const prev = merged[j];
+        const overlapY = Math.min(prev[3], cur[3]) - Math.max(prev[1], cur[1]);
+        const minH = Math.max(0.1, Math.min(prev[3] - prev[1], cur[3] - cur[1]));
+        const gapX = Math.max(cur[0] - prev[2], prev[0] - cur[2]);
+        if (overlapY >= minH * 0.5 && gapX <= 6) {
+          prev[0] = Math.min(prev[0], cur[0]);
+          prev[1] = Math.min(prev[1], cur[1]);
+          prev[2] = Math.max(prev[2], cur[2]);
+          prev[3] = Math.max(prev[3], cur[3]);
+          absorbed = true;
+          break;
+        }
+      }
+      if (!absorbed) merged.push(cur.slice());
+    }
+
+    merged.sort((a, b) => (Math.abs(b[3] - a[3]) > 2 ? b[3] - a[3] : a[0] - b[0]));
+    return merged.map((r) => [roundPdf2(r[0]), roundPdf2(r[1]), roundPdf2(r[2]), roundPdf2(r[3])]);
+  }
+
+  function formatAnnotationQuoteMarkdown(hit) {
+    const h = hit && typeof hit === "object" ? hit : {};
+    const label = String(h.authorYear || h.citekey || "Source").trim() || "Source";
+    const pageStr = String(h.pageLabel || "").trim();
+    const cite = "(" + label + (pageStr ? ", p. " + pageStr : "") + ")";
+    const dot = formatSlotDotHtml(h.color || "#FFD400");
+    const link = h.zoteroUri ? " [" + (pageStr ? "p. " + pageStr : "Open PDF") + "](" + h.zoteroUri + ")" : "";
+    const cleanQuote = cleanAnnotationText(h.text || h.comment || "").replace(/\r?\n+/g, " ").replace(/[ \t]{2,}/g, " ").trim();
+    const cleanComment = h.text && h.comment ? cleanAnnotationText(h.comment).replace(/\r?\n+/g, " ").replace(/[ \t]{2,}/g, " ").trim() : "";
+    let md = "> " + dot + " “" + cleanQuote + "” — " + cite + link + "\n";
+    if (h.includeComment && cleanComment) {
+      md += "> *Note:* " + cleanComment + "\n";
+    }
+    return md;
+  }
+
+  // ── Pure-JS 2-Page Interactive Sandbox Demo PDF (PDF 1.4, Selectable Text) ─
+
+  function escapePdfLiteralText(s) {
+    return String(s || "")
+      .replace(/\\/g, "\\\\")
+      .replace(/\(/g, "\\(")
+      .replace(/\)/g, "\\)")
+      .replace(/[^\x20-\x7E]/g, " ");
+  }
+
+  function buildSandboxDemoPdfBytes() {
+    const page1Lines = [
+      { font: "F2", size: 16, y: 734, text: "Perceptual Verisimilitude & Archival Provenance in Digital Editions" },
+      { font: "F1", size: 10, y: 714, text: "Aporia Atelier Interactive PDF Sandbox (CC-BY 4.0)  |  2 Pages  |  Offline Demo" },
+      { font: "F2", size: 12, y: 682, text: "1. Core Theoretical Argument" },
+      { font: "F1", size: 11, y: 662, text: "Collectors evaluate unfamiliar digital editions through two interacting signals: unbroken" },
+      { font: "F1", size: 11, y: 646, text: "custodial provenance records and immediate perceptual verisimilitude in exhibition contexts." },
+      { font: "F1", size: 11, y: 630, text: "Cryptographic hashes verify ledger continuity, yet institutional framing still anchors trust." },
+      { font: "F2", size: 12, y: 594, text: "2. Empirical Findings from Multi-Site Interviews" },
+      { font: "F1", size: 11, y: 574, text: "Across 34 studio and curatorial interviews, participants described an authenticity aporia" },
+      { font: "F1", size: 11, y: 558, text: "whenever technical verification appeared detached from documented curatorial stewardship." },
+      { font: "F1", size: 11, y: 542, text: "Pairing peer-reviewed curatorial commentary with transparent lineage bridged that gap." },
+      { font: "F2", size: 12, y: 506, text: "3. Try Every Zotero Desk PDF Tool Right Here" },
+      { font: "F1", size: 11, y: 486, text: "- Drag-select any sentence and press Alt+1..9 to highlight directly in a Taxonomy color slot." },
+      { font: "F1", size: 11, y: 470, text: "- Click any existing highlight to recolor, toggle Underline, comment, or drag into a note." },
+      { font: "F1", size: 11, y: 454, text: "- Right-click selected text for color menus, press Alt+4 for Area Crop, or Ctrl+F to search." },
+      { font: "F1", size: 10, y: 72, text: "Sandbox Demo Page 1 of 2  --  Safe to highlight, annotate, crop, and delete." },
+    ];
+    const page2Lines = [
+      { font: "F2", size: 14, y: 734, text: "4. Methodology, Coding Protocol & Open Questions" },
+      { font: "F1", size: 11, y: 706, text: "Transcripts were coded in two iterative passes using a nine-slot semantic taxonomy palette." },
+      { font: "F1", size: 11, y: 690, text: "Inter-rater agreement exceeded Cohen kappa 0.84 after harmonizing boundary definitions." },
+      { font: "F2", size: 12, y: 654, text: "5. Boundary Conditions & Future Research" },
+      { font: "F1", size: 11, y: 634, text: "Longitudinal museum studies tracking visitor trust across multi-year displays remain scarce." },
+      { font: "F1", size: 11, y: 618, text: "Future inquiries should test whether participatory provenance cards sustain archival rigor." },
+      { font: "F1", size: 10, y: 72, text: "Sandbox Demo Page 2 of 2  --  Click Clear Demo in the top banner to remove." },
+    ];
+
+    const buildStream = (lines) => {
+      const ops = ["BT"];
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i];
+        ops.push("/" + ln.font + " " + ln.size + " Tf");
+        ops.push("1 0 0 1 56 " + ln.y + " Tm");
+        ops.push("(" + escapePdfLiteralText(ln.text) + ") Tj");
+      }
+      ops.push("ET");
+      return ops.join("\n") + "\n";
+    };
+
+    const s1 = buildStream(page1Lines);
+    const s2 = buildStream(page2Lines);
+    const objects = [
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n",
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 7 0 R >>\nendobj\n",
+      "4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 8 0 R >>\nendobj\n",
+      "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+      "6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n",
+      "7 0 obj\n<< /Length " + s1.length + " >>\nstream\n" + s1 + "endstream\nendobj\n",
+      "8 0 obj\n<< /Length " + s2.length + " >>\nstream\n" + s2 + "endstream\nendobj\n",
+    ];
+
+    let out = "%PDF-1.4\n";
+    const offsets = [0];
+    for (let i = 0; i < objects.length; i++) {
+      offsets.push(out.length);
+      out += objects[i];
+    }
+    const xrefPos = out.length;
+    out += "xref\n0 " + (objects.length + 1) + "\n";
+    out += "0000000000 65535 f \n";
+    for (let i = 1; i <= objects.length; i++) {
+      out += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+    }
+    out += "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xrefPos + "\n%%EOF\n";
+
+    const bytes = new Uint8Array(out.length);
+    for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 0xff;
+    return bytes;
+  }
+
+  function buildSandboxDemoAnnotations(slots) {
+    const palette = normalizePaletteSlots(slots);
+    const c1 = (palette[0] && palette[0].hex) || "#FFD400";
+    const c4 = (palette[3] && palette[3].hex) || "#5FB236";
+    const c6 = (palette[5] && palette[5].hex) || "#A28AE5";
+    return [
+      buildReaderAnnotationRecord({
+        key: "DEMOHL01",
+        annotationType: "highlight",
+        color: c1,
+        pageIndex: 0,
+        pageLabel: "1",
+        pageHeightPdf: 792,
+        rects: [[56, 658, 512, 673], [56, 642, 520, 657]],
+        text: "Collectors evaluate unfamiliar digital editions through two interacting signals: unbroken custodial provenance records and immediate perceptual verisimilitude in exhibition contexts.",
+        comment: "Core claim — click this highlight to try inline recoloring, commenting, or dragging into a note.",
+        tags: [{ tag: "demo" }, { tag: "provenance" }],
+      }, palette),
+      buildReaderAnnotationRecord({
+        key: "DEMOHL02",
+        annotationType: "highlight",
+        color: c4,
+        pageIndex: 0,
+        pageLabel: "1",
+        pageHeightPdf: 792,
+        rects: [[56, 570, 504, 585], [56, 554, 496, 569]],
+        text: "Across 34 studio and curatorial interviews, participants described an authenticity aporia whenever technical verification appeared detached from documented curatorial stewardship.",
+        comment: "Empirical finding — try Alt+1..9 on any new text selection!",
+        tags: [{ tag: "demo" }, { tag: "aporia" }],
+      }, palette),
+      buildReaderAnnotationRecord({
+        key: "DEMOHL03",
+        annotationType: "underline",
+        color: c6,
+        pageIndex: 1,
+        pageLabel: "2",
+        pageHeightPdf: 792,
+        rects: [[56, 702, 514, 717], [56, 686, 488, 701]],
+        text: "Transcripts were coded in two iterative passes using a nine-slot semantic taxonomy palette. Inter-rater agreement exceeded Cohen kappa 0.84 after harmonizing boundary definitions.",
+        comment: "Methods highlight (Underline style) on Page 2.",
+        tags: [{ tag: "demo" }, { tag: "methodology" }],
+      }, palette),
+    ];
+  }
+
+  function formatHighlightSortIndex(pageIndex, yTopPdf, pageHeightPdf) {
+    const pg = Math.max(0, Math.floor(Number(pageIndex) || 0));
+    const pgH = Number(pageHeightPdf) || 792;
+    const yTop = Number(yTopPdf);
+    const offset = Number.isFinite(yTop) ? Math.max(0, Math.round((pgH - yTop) * 10)) : 0;
+    return String(pg).padStart(5, "0") + "|" + String(offset).padStart(6, "0") + "|00000";
+  }
+
+  function generateLocalAnnKey() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let out = "LOC";
+    for (let i = 0; i < 5; i++) {
+      out += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return out;
+  }
+
+  function buildReaderAnnotationRecord(opts, slots) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const palette = normalizePaletteSlots(slots);
+    const key = String(o.key || generateLocalAnnKey()).trim().toUpperCase();
+    const attKey = String(o.attachmentKey || "").trim().toUpperCase();
+    const rawType = String(o.annotationType || "highlight").toLowerCase();
+    const annType = rawType === "underline" ? "underline" : rawType === "image" ? "image" : rawType === "note" ? "note" : "highlight";
+    const normHex = normalizeHex(o.color || o.annotationColor || "#FFD400", "#FFD400");
+    const snap = snapColorToSlot(normHex, palette);
+    const pageIndex = Math.max(0, Number.isInteger(o.pageIndex) ? o.pageIndex : (Math.max(1, parseInt(o.pageLabel, 10) || 1) - 1));
+    const rects = Array.isArray(o.rects) ? o.rects : [];
+    const yTop = rects.length && Array.isArray(rects[0]) ? Number(rects[0][3]) : 0;
+    const sortIndex = o.annotationSortIndex || formatHighlightSortIndex(pageIndex, yTop, o.pageHeightPdf || 792);
+    const tags = Array.isArray(o.tags) && o.tags.length ? o.tags.slice() : [{ tag: "zotero-desk" }];
+    return {
+      key,
+      itemType: "annotation",
+      parentItem: attKey,
+      annotationType: annType,
+      annotationText: cleanAnnotationText(o.text || o.annotationText || "").replace(/\r?\n+/g, " ").replace(/[ \t]{2,}/g, " ").trim(),
+      annotationComment: cleanAnnotationText(o.comment || o.annotationComment || "").replace(/\r?\n+/g, " ").replace(/[ \t]{2,}/g, " ").trim(),
+      annotationColor: snap.hex || normHex,
+      annotationPageLabel: String(o.pageLabel || (pageIndex + 1)),
+      annotationSortIndex: sortIndex,
+      annotationPosition: JSON.stringify({ pageIndex, rects }),
+      dateModified: o.dateModified || new Date().toISOString(),
+      tags,
+      _localOnly: o._localOnly !== false,
+      _pendingSync: o._pendingSync !== false,
+      zoteroKey: String(o.zoteroKey || "").trim().toUpperCase(),
+    };
+  }
+
+  function parseSortTuple(rec) {
+    const d = unwrapItemData(rec);
+    const si = String(d.annotationSortIndex || "");
+    if (si && /^\d+\|\d+\|\d+/.test(si)) return si;
+    let pg = Math.max(0, (parseInt(d.annotationPageLabel || d.pageLabel, 10) || 1) - 1);
+    try {
+      const pos = typeof d.annotationPosition === "string" ? JSON.parse(d.annotationPosition) : d.annotationPosition;
+      if (pos && Number.isInteger(pos.pageIndex)) pg = Math.max(0, pos.pageIndex);
+    } catch (_err) {}
+    return String(pg).padStart(5, "0") + "|999999|99999";
+  }
+
+  function sanitizeAnnotationPatch(patch) {
+    const out = {};
+    if (!patch || typeof patch !== "object") return out;
+    if (patch.annotationType !== undefined) {
+      const t = String(patch.annotationType || "").trim().toLowerCase();
+      if (t === "highlight" || t === "underline") {
+        out.annotationType = t;
+      }
+    }
+    if (patch.annotationColor !== undefined) {
+      out.annotationColor = normalizeHex(patch.annotationColor, "#FFD400");
+    }
+    if (patch.annotationComment !== undefined) {
+      out.annotationComment = cleanAnnotationText(patch.annotationComment);
+    }
+    if (Array.isArray(patch.tags)) {
+      const seenTags = new Set();
+      const normalizedTags = [];
+      for (let i = 0; i < patch.tags.length; i++) {
+        const entry = patch.tags[i];
+        const rawTag = typeof entry === "string" ? entry.trim() : (entry && typeof entry.tag === "string" ? entry.tag.trim() : "");
+        if (!rawTag || seenTags.has(rawTag)) continue;
+        seenTags.add(rawTag);
+        normalizedTags.push({ tag: rawTag });
+      }
+      out.tags = normalizedTags;
+    }
+    if (patch.deleted === true) {
+      out.deleted = true;
+    }
+    return out;
+  }
+
+  function applyAnnotationOverrideToItem(item, override) {
+    if (!item || !override || typeof override !== "object") return item;
+    if (override.deleted === true) return null;
+    const hasNestedData = Boolean(item.data && typeof item.data === "object");
+    const cloned = Object.assign({}, item);
+    const target = hasNestedData ? Object.assign({}, item.data) : cloned;
+    if (override.annotationType !== undefined) {
+      const t = String(override.annotationType || "").trim().toLowerCase();
+      if (t === "highlight" || t === "underline") target.annotationType = t;
+    }
+    if (override.annotationColor !== undefined) {
+      target.annotationColor = normalizeHex(override.annotationColor, target.annotationColor || "#FFD400");
+    }
+    if (override.annotationComment !== undefined) {
+      target.annotationComment = cleanAnnotationText(override.annotationComment);
+    }
+    if (Array.isArray(override.tags)) {
+      const seenTags = new Set();
+      const normalizedTags = [];
+      for (let i = 0; i < override.tags.length; i++) {
+        const entry = override.tags[i];
+        const rawTag = typeof entry === "string" ? entry.trim() : (entry && typeof entry.tag === "string" ? entry.tag.trim() : "");
+        if (!rawTag || seenTags.has(rawTag)) continue;
+        seenTags.add(rawTag);
+        normalizedTags.push({ tag: rawTag });
+      }
+      target.tags = normalizedTags;
+    }
+    target._localOverride = true;
+    target._pendingOverrideSync = override._pendingSync !== false;
+    if (hasNestedData) {
+      cloned.data = target;
+      cloned._localOverride = true;
+      cloned._pendingOverrideSync = target._pendingOverrideSync;
+    }
+    return cloned;
+  }
+
+  function mergeAttachmentAnnotations(zoteroAnns, localAnns, overridesMap) {
+    const zList = Array.isArray(zoteroAnns) ? zoteroAnns : [];
+    const lList = Array.isArray(localAnns) ? localAnns : [];
+    const ovMap = overridesMap && typeof overridesMap === "object" ? overridesMap : null;
+    const zKeys = new Set();
+    const out = [];
+    for (let i = 0; i < zList.length; i++) {
+      const z = zList[i];
+      if (!z) continue;
+      const zd = unwrapItemData(z);
+      const zk = String(zd.key || z.key || "").trim().toUpperCase();
+      if (zk) zKeys.add(zk);
+      const ov = ovMap && zk ? ovMap[zk] : null;
+      if (ov) {
+        const applied = applyAnnotationOverrideToItem(z, ov);
+        if (applied !== null) out.push(applied);
+      } else {
+        out.push(z);
+      }
+    }
+    for (let i = 0; i < lList.length; i++) {
+      const l = lList[i];
+      if (!l) continue;
+      const ld = unwrapItemData(l);
+      const lk = String(ld.key || l.key || "").trim().toUpperCase();
+      const syncedKey = String(ld.zoteroKey || l.zoteroKey || "").trim().toUpperCase();
+      if ((syncedKey && zKeys.has(syncedKey)) || (lk && zKeys.has(lk))) continue;
+      out.push(l);
+    }
+    out.sort((a, b) => parseSortTuple(a).localeCompare(parseSortTuple(b)));
+    return out;
+  }
+
+  function findPdfTextMatches(pagesText, query) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) return [];
+    const pages = Array.isArray(pagesText) ? pagesText : [];
+    const matches = [];
+    const cap = 500;
+    for (let p = 0; p < pages.length && matches.length < cap; p++) {
+      const entry = pages[p];
+      if (!entry || !entry.text) continue;
+      const raw = String(entry.text);
+      const low = raw.toLowerCase();
+      let from = 0;
+      let idxInPage = 0;
+      while (matches.length < cap) {
+        const hit = low.indexOf(q, from);
+        if (hit === -1) break;
+        const sStart = Math.max(0, hit - 32);
+        const sEnd = Math.min(raw.length, hit + q.length + 40);
+        const snippet = (sStart > 0 ? "…" : "") + raw.slice(sStart, sEnd).replace(/\s+/g, " ").trim() + (sEnd < raw.length ? "…" : "");
+        matches.push({
+          pageNum: Number(entry.pageNum) || (p + 1),
+          matchIndex: idxInPage,
+          offset: hit,
+          snippet,
+        });
+        idxInPage++;
+        from = hit + Math.max(1, q.length);
+      }
+    }
+    return matches;
+  }
+
+  function formatCompactDate(isoStr) {
+    if (!isoStr) return "";
+    const ts = Date.parse(String(isoStr));
+    if (!Number.isFinite(ts)) return "";
+    const dt = new Date(ts);
+    const m = dt.getMonth() + 1;
+    const d = dt.getDate();
+    const y = String(dt.getFullYear()).slice(-2);
+    return m + "/" + d + "/" + y;
+  }
+
+  function formatCompactDateTime(isoStr) {
+    if (!isoStr) return "";
+    const ts = Date.parse(String(isoStr));
+    if (!Number.isFinite(ts)) return "";
+    const dt = new Date(ts);
+    const m = dt.getMonth() + 1;
+    const d = dt.getDate();
+    const y = String(dt.getFullYear()).slice(-2);
+    let hr = dt.getHours();
+    const ap = hr >= 12 ? "PM" : "AM";
+    hr = hr % 12 || 12;
+    const min = String(dt.getMinutes()).padStart(2, "0");
+    return m + "/" + d + "/" + y + ", " + hr + ":" + min + " " + ap;
+  }
+
+  function extractNotePreviewParts(htmlNote, maxBodyLen) {
+    const cap = Number(maxBodyLen) > 20 ? Number(maxBodyLen) : 260;
+    const fullText = stripNoteHtmlToText(htmlNote || "");
+    const lines = fullText
+      .split(/\r?\n+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!lines.length) {
+      return { title: "(Untitled Note)", snippet: "", fullText: "" };
+    }
+    const rawTitle = lines[0];
+    const title = rawTitle.length > 96 ? rawTitle.slice(0, 95).trim() + "…" : rawTitle;
+    const bodyLines = lines.slice(1);
+    let snippet = bodyLines.join("\n");
+    if (snippet.length > cap) snippet = snippet.slice(0, cap - 1).trim() + "…";
+    return { title, snippet, fullText };
+  }
+
+  function buildAllNotesIndex(snapshot) {
+    const libs = snapshot && Array.isArray(snapshot.libraries) ? snapshot.libraries : [];
+    const out = [];
+    for (let li = 0; li < libs.length; li++) {
+      const lib = libs[li];
+      if (!lib || !Array.isArray(lib.items)) continue;
+      const libPath = String(lib.apiPath || "users/0");
+      const libName = String(lib.name || libPath);
+      const parentByKey = new Map();
+      for (let i = 0; i < lib.items.length; i++) {
+        const d = unwrapItemData(lib.items[i]);
+        if (!d || !d.key || d.itemType === "attachment" || d.itemType === "annotation" || d.itemType === "note") continue;
+        const pk = String(d.key).toUpperCase();
+        parentByKey.set(pk, {
+          key: pk,
+          title: String(d.title || d.shortTitle || pk),
+          citekey: resolveCitationKey(d),
+        });
+      }
+      for (let i = 0; i < lib.items.length; i++) {
+        const d = unwrapItemData(lib.items[i]);
+        if (!d || !d.key || d.itemType !== "note") continue;
+        const keyUp = String(d.key).toUpperCase();
+        const parentKeyUp = d.parentItem ? String(d.parentItem).toUpperCase() : "";
+        const parent = parentKeyUp ? parentByKey.get(parentKeyUp) || null : null;
+        const parts = extractNotePreviewParts(d.note || "", 260);
+        const cleanTags = (Array.isArray(d.tags) ? d.tags : [])
+          .map((t) => (typeof t === "string" ? t.trim() : (t && typeof t.tag === "string" ? t.tag.trim() : "")))
+          .filter(Boolean);
+        const dateMod = String(d.dateModified || d.dateAdded || "");
+        out.push({
+          id: libPath + ":note:" + keyUp,
+          key: keyUp,
+          libraryScope: libPath,
+          libraryName: libName,
+          parentKey: parentKeyUp,
+          parentItemId: parentKeyUp ? (libPath + ":" + parentKeyUp) : "",
+          parentTitle: parent ? parent.title : "",
+          isStandalone: !parentKeyUp,
+          title: parts.title,
+          snippet: parts.snippet,
+          fullText: parts.fullText,
+          rawHtml: String(d.note || ""),
+          tags: cleanTags,
+          relations: (d.relations && typeof d.relations === "object") ? d.relations : {},
+          dateModified: dateMod,
+          compactDate: formatCompactDate(dateMod),
+          selectUri: buildZoteroUri("select", lib, keyUp),
+        });
+      }
+    }
+    out.sort((a, b) => {
+      const ta = Date.parse(a.dateModified) || 0;
+      const tb = Date.parse(b.dateModified) || 0;
+      if (tb !== ta) return tb - ta;
+      return String(b.dateModified || "").localeCompare(String(a.dateModified || ""));
+    });
+    return out;
+  }
+
+  function filterNotesList(notes, query) {
+    const list = Array.isArray(notes) ? notes : [];
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((n) => {
+      if (!n) return false;
+      const hay = [
+        n.title || "",
+        n.snippet || "",
+        n.fullText || "",
+        n.parentTitle || "",
+        Array.isArray(n.tags) ? n.tags.join(" ") : "",
+      ].join("\n").toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function resolveRelatedItems(itemRow, allRows) {
+    if (!itemRow || !itemRow.relations || typeof itemRow.relations !== "object") return [];
+    const rawRel = itemRow.relations["dc:relation"];
+    const relUrls = Array.isArray(rawRel) ? rawRel : (typeof rawRel === "string" ? [rawRel] : []);
+    if (!relUrls.length) return [];
+    const rows = Array.isArray(allRows) ? allRows : [];
+    const byScopeAndKey = new Map();
+    const byKey = new Map();
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r || !r.key) continue;
+      const rk = String(r.key).toUpperCase();
+      byScopeAndKey.set(String(r.libraryScope || "users/0") + ":" + rk, r);
+      if (!byKey.has(rk)) byKey.set(rk, r);
+    }
+    const seen = new Set();
+    const out = [];
+    const prefScope = String(itemRow.libraryScope || "users/0");
+    for (let i = 0; i < relUrls.length; i++) {
+      const m = /\/items\/([A-Za-z0-9]{4,16})(?:[/?#]|$)/i.exec(String(relUrls[i] || ""));
+      if (!m) continue;
+      const k = m[1].toUpperCase();
+      if (k === String(itemRow.key || "").toUpperCase()) continue;
+      const hit = byScopeAndKey.get(prefScope + ":" + k) || byKey.get(k) || null;
+      if (hit && !seen.has(hit.id)) {
+        seen.add(hit.id);
+        out.push(hit);
+      }
+    }
+    return out;
+  }
+
+  function escapeHtmlText(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function escapeHtmlAttr(s) {
+    return escapeHtmlText(s).replace(/"/g, "&quot;");
+  }
+
+  function convertInlineMarkdownToSafeHtml(rawText, paletteSlots) {
+    const src = String(rawText || "").replace(/\r\n/g, "\n");
+    if (!src.trim()) return "<p><br></p>";
+    const slotHexByMark = Object.create(null);
+    const list = Array.isArray(paletteSlots) && paletteSlots.length ? paletteSlots : DEFAULT_SLOTS;
+    for (let i = 0; i < list.length; i++) {
+      const sl = list[i];
+      if (sl && sl.mark && sl.hex) slotHexByMark[String(sl.mark).toLowerCase()] = normalizeHex(sl.hex, "#FFD400");
+    }
+
+    const formatInline = (line) => {
+      const tokens = [];
+      const stash = (html) => {
+        const idx = tokens.length;
+        tokens.push(html);
+        return "\u0000TZS" + idx + "\u0000";
+      };
+      let s = String(line || "");
+      s = s.replace(/<mark\b([^>]*)>([\s\S]*?)<\/mark>/gi, (_full, attrs, inner) => {
+        const cm = /\bclass=["']([^"']*)["']/i.exec(attrs || "");
+        const markCls = cm ? cm[1].trim().split(/\s+/)[0].toLowerCase() : "hl-yellow";
+        const hex = slotHexByMark[markCls] || "#FFD400";
+        return stash('<span style="background-color: ' + hex.toLowerCase() + '80">' + formatInline(inner) + "</span>");
+      });
+      s = s.replace(/<span\b([^>]*)>([\s\S]*?)<\/span>/gi, (_full, attrs, inner) => {
+        const sm = /\bstyle=["']([^"']*)["']/i.exec(attrs || "");
+        const styleVal = sm ? sm[1] : "";
+        const safeParts = [];
+        const bgM = /(?:^|;)\s*background-color\s*:\s*([^;]+)/i.exec(styleVal);
+        const fgM = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(styleVal);
+        if (bgM) safeParts.push("background-color: " + escapeHtmlAttr(bgM[1].trim()));
+        if (fgM) safeParts.push("color: " + escapeHtmlAttr(fgM[1].trim()));
+        if (!safeParts.length) return formatInline(inner);
+        return stash('<span style="' + safeParts.join("; ") + '">' + formatInline(inner) + "</span>");
+      });
+      s = s.replace(/<u\b([^>]*)>([\s\S]*?)<\/u>/gi, (_full, attrs, inner) => {
+        const dm = /\bdata-tzs-ul-color=["']([^"']*)["']/i.exec(attrs || "");
+        const sm = /\bstyle=["']([^"']*)["']/i.exec(attrs || "");
+        const ulProp = ["text", "decoration", "color"].join("-");
+        const ulRe = new RegExp("(?:^|;)\\s*" + ulProp + "\\s*:\\s*([^;]+)", "i");
+        const bdRe = /(?:^|;)\s*border-bottom\s*:\s*[^;]*?(#[0-9a-f]{3,8})/i;
+        const hexRaw = (dm && dm[1]) || (sm && ((ulRe.exec(sm[1]) || [])[1] || (bdRe.exec(sm[1]) || [])[1])) || "";
+        const hex = hexRaw ? normalizeHex(hexRaw.trim(), "") : "";
+        if (hex) {
+          return stash('<u data-tzs-ul-color="' + hex + '" style="border-bottom: 2px solid ' + hex + '">' + formatInline(inner) + "</u>");
+        }
+        return stash("<u>" + formatInline(inner) + "</u>");
+      });
+      s = s.replace(/<(strong|b|em|i|code|s|del)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_full, tag, inner) => {
+        const t = String(tag).toLowerCase();
+        const mapped = t === "b" ? "strong" : t === "i" ? "em" : t === "del" ? "s" : t;
+        return stash("<" + mapped + ">" + formatInline(inner) + "</" + mapped + ">");
+      });
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|zotero:\/\/[^\s)]+|obsidian:\/\/[^\s)]+)\)/gi, (_full, lbl, href) => {
+        return stash('<a data-tzs-href="' + escapeHtmlAttr(href) + '" href="' + escapeHtmlAttr(href) + '">' + escapeHtmlText(lbl) + "</a>");
+      });
+      s = escapeHtmlText(s);
+      s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+      s = s.replace(/\u0000TZS(\d+)\u0000/g, (_m, idx) => tokens[Number(idx)] || "");
+      return s;
+    };
+
+    const lines = src.split("\n");
+    const blocks = [];
+    let listItems = [];
+    let listTag = "";
+    const flushList = () => {
+      if (!listItems.length) return;
+      blocks.push("<" + listTag + ">" + listItems.join("") + "</" + listTag + ">");
+      listItems = [];
+      listTag = "";
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed) {
+        flushList();
+        continue;
+      }
+      const hm = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+      if (hm) {
+        flushList();
+        const lvl = hm[1].length;
+        blocks.push("<h" + lvl + ">" + formatInline(hm[2]) + "</h" + lvl + ">");
+        continue;
+      }
+      const qm = /^>\s?(.*)$/.exec(trimmed);
+      if (qm) {
+        flushList();
+        blocks.push("<blockquote><p>" + formatInline(qm[1]) + "</p></blockquote>");
+        continue;
+      }
+      const ulm = /^[-*]\s+(.*)$/.exec(trimmed);
+      if (ulm) {
+        if (listTag !== "ul") { flushList(); listTag = "ul"; }
+        listItems.push("<li>" + formatInline(ulm[1]) + "</li>");
+        continue;
+      }
+      const olm = /^\d+\.\s+(.*)$/.exec(trimmed);
+      if (olm) {
+        if (listTag !== "ol") { flushList(); listTag = "ol"; }
+        listItems.push("<li>" + formatInline(olm[1]) + "</li>");
+        continue;
+      }
+      flushList();
+      blocks.push("<p>" + formatInline(trimmed) + "</p>");
+    }
+    flushList();
+    return blocks.length ? blocks.join("") : "<p><br></p>";
+  }
+
+  function collectPendingLocalChildNotes(noteOverridesMap, libraryScope, parentKey) {
+    const ovMap = noteOverridesMap && typeof noteOverridesMap === "object" ? noteOverridesMap : null;
+    if (!ovMap) return [];
+    const scopeStr = String(libraryScope || "users/0").trim() || "users/0";
+    const pkUp = String(parentKey || "").trim().toUpperCase();
+    if (!pkUp) return [];
+    const out = [];
+    const keys = Object.keys(ovMap);
+    for (let i = 0; i < keys.length; i++) {
+      const ov = ovMap[keys[i]];
+      if (!ov || typeof ov !== "object" || !ov._createNew) continue;
+      const ovScope = String(ov.libraryScope || "users/0").trim() || "users/0";
+      const ovParent = String(ov.parentKey || "").trim().toUpperCase();
+      const ovKey = String(ov.key || "").trim().toUpperCase();
+      if (!ovKey || ovScope !== scopeStr || ovParent !== pkUp) continue;
+      out.push({
+        key: ovKey,
+        version: 0,
+        itemType: "note",
+        parentItem: pkUp,
+        note: typeof ov.html === "string" ? ov.html : "<p></p>",
+        tags: Array.isArray(ov.tags) ? ov.tags.slice() : [],
+        relations: {},
+        dateAdded: String(ov.dateAdded || ov.dateModified || ""),
+        dateModified: String(ov.dateModified || ""),
+        _localCreated: true,
+      });
+    }
+    return out;
+  }
+
+  function mergeNoteOverridesIntoIndex(notes, noteOverridesMap) {
+    const list = Array.isArray(notes) ? notes : [];
+    const ovMap = noteOverridesMap && typeof noteOverridesMap === "object" ? noteOverridesMap : null;
+    if (!ovMap || !Object.keys(ovMap).length) return list;
+    const seenIds = new Set();
+    const out = list.map((n) => {
+      if (!n || !n.id) return n;
+      seenIds.add(n.id);
+      const ov = ovMap[n.id];
+      if (!ov || typeof ov !== "object") return n;
+      const hasHtml = typeof ov.html === "string";
+      const hasTags = Array.isArray(ov.tags);
+      const hasRel = Array.isArray(ov.relatedIds);
+      if (!hasHtml && !hasTags && !hasRel) return n;
+      const next = Object.assign({}, n, {
+        _localEdited: true,
+        _pendingSync: ov._pendingSync !== false,
+      });
+      if (hasHtml) {
+        const parts = extractNotePreviewParts(ov.html, 260);
+        next.title = parts.title || n.title;
+        next.snippet = parts.snippet;
+        next.fullText = parts.fullText;
+        next.rawHtml = ov.html;
+      }
+      if (hasTags) next.tags = ov.tags.slice();
+      if (hasRel) next.localRelatedIds = ov.relatedIds.slice();
+      if (ov.dateModified) {
+        const dateMod = String(ov.dateModified);
+        next.dateModified = dateMod;
+        next.compactDate = formatCompactDate(dateMod) || n.compactDate;
+      }
+      return next;
+    });
+    const ovIds = Object.keys(ovMap);
+    let appended = false;
+    for (let i = 0; i < ovIds.length; i++) {
+      const nid = ovIds[i];
+      if (seenIds.has(nid)) continue;
+      const ov = ovMap[nid];
+      if (!ov || typeof ov !== "object" || !ov._createNew || !ov.key) continue;
+      const keyUp = String(ov.key).trim().toUpperCase();
+      const libPath = String(ov.libraryScope || "users/0").trim() || "users/0";
+      const parentKeyUp = ov.parentKey ? String(ov.parentKey).trim().toUpperCase() : "";
+      const rawHtml = typeof ov.html === "string" ? ov.html : "<p></p>";
+      const parts = extractNotePreviewParts(rawHtml, 260);
+      const dateMod = String(ov.dateModified || "");
+      const scopeObj = getLibraryScope(libPath);
+      out.push({
+        id: nid,
+        key: keyUp,
+        libraryScope: libPath,
+        libraryName: String(ov.libraryName || libPath),
+        parentKey: parentKeyUp,
+        parentItemId: parentKeyUp ? (libPath + ":" + parentKeyUp) : "",
+        parentTitle: String(ov.parentTitle || ""),
+        isStandalone: !parentKeyUp,
+        title: parts.title || "Zotero Note",
+        snippet: parts.snippet,
+        fullText: parts.fullText,
+        rawHtml,
+        tags: Array.isArray(ov.tags) ? ov.tags.slice() : [],
+        localRelatedIds: Array.isArray(ov.relatedIds) ? ov.relatedIds.slice() : [],
+        relations: {},
+        dateModified: dateMod,
+        compactDate: formatCompactDate(dateMod),
+        selectUri: buildZoteroUri("select", scopeObj, keyUp),
+        _localEdited: true,
+        _pendingSync: ov._pendingSync !== false,
+        _createNew: true,
+      });
+      appended = true;
+    }
+    if (appended) {
+      out.sort((a, b) => {
+        const ta = Date.parse(a.dateModified) || 0;
+        const tb = Date.parse(b.dateModified) || 0;
+        if (tb !== ta) return tb - ta;
+        return String(b.dateModified || "").localeCompare(String(a.dateModified || ""));
+      });
+    }
+    return out;
+  }
+
+  function parseCssColorToHex(rawVal) {
+    const s = String(rawVal || "").trim();
+    if (!s || /^(?:transparent|none|inherit|initial|unset|currentcolor)$/i.test(s)) return null;
+    const rgbaM = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*[,/]\s*([0-9.]+%?))?\s*\)$/i.exec(s);
+    if (rgbaM) {
+      let alpha = 1;
+      if (rgbaM[4] !== undefined) {
+        alpha = rgbaM[4].endsWith("%") ? parseFloat(rgbaM[4]) / 100 : parseFloat(rgbaM[4]);
+      }
+      if (!Number.isFinite(alpha) || alpha <= 0.02) return null;
+      const r = clampByte(Number(rgbaM[1]));
+      const g = clampByte(Number(rgbaM[2]));
+      const b = clampByte(Number(rgbaM[3]));
+      return {
+        hex: "#" + toHex2(r) + toHex2(g) + toHex2(b),
+        alphaHex: alpha < 0.99 ? toHex2(clampByte(alpha * 255)) : "",
+      };
+    }
+    const hex8M = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(s);
+    if (hex8M) {
+      const aByte = parseInt(hex8M[2], 16);
+      if (aByte <= 5) return null;
+      return { hex: "#" + hex8M[1].toUpperCase(), alphaHex: aByte < 252 ? hex8M[2].toLowerCase() : "" };
+    }
+    const norm = normalizeHex(s, "");
+    if (!norm) return null;
+    return { hex: norm.toUpperCase(), alphaHex: "" };
+  }
+
+  function parseInlineStyleMap(styleStr) {
+    const map = Object.create(null);
+    const parts = String(styleStr || "").split(";");
+    for (let i = 0; i < parts.length; i++) {
+      const colon = parts[i].indexOf(":");
+      if (colon === -1) continue;
+      const k = parts[i].slice(0, colon).trim().toLowerCase();
+      const v = parts[i].slice(colon + 1).trim();
+      if (k && v) map[k] = v;
+    }
+    return map;
+  }
+
+  function parseHtmlAttributes(attrStr) {
+    const attrs = Object.create(null);
+    const s = String(attrStr || "");
+    let i = 0;
+    const len = s.length;
+    while (i < len) {
+      while (i < len && /\s/.test(s[i])) i++;
+      if (i >= len || s[i] === "/") break;
+      const nameStart = i;
+      while (i < len && !/[\s=/>]/.test(s[i])) i++;
+      const name = s.slice(nameStart, i).toLowerCase();
+      if (!name) {
+        i++;
+        continue;
+      }
+      while (i < len && /\s/.test(s[i])) i++;
+      let val = "";
+      if (i < len && s[i] === "=") {
+        i++;
+        while (i < len && /\s/.test(s[i])) i++;
+        if (i < len && (s[i] === '"' || s[i] === "'")) {
+          const quote = s[i++];
+          const vStart = i;
+          while (i < len && s[i] !== quote) i++;
+          val = s.slice(vStart, i);
+          if (i < len && s[i] === quote) i++;
+        } else {
+          const vStart = i;
+          while (i < len && !/[\s>]/.test(s[i])) i++;
+          val = s.slice(vStart, i);
+        }
+      } else {
+        val = "true";
+      }
+      attrs[name] = decodeBasicEntities(val);
+    }
+    return attrs;
+  }
+
+  function parseHtmlTree(rawHtml) {
+    const cleaned = String(rawHtml || "")
+      .replace(/\r\n/g, "\n")
+      .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+      .replace(/<style\b[\s\S]*?<\/style>/gi, "");
+    const voidTags = new Set(["br", "hr", "img", "wbr", "meta", "link", "input", "source", "area", "base", "col", "embed", "param", "track"]);
+    const root = { type: "root", tag: "#root", attrs: Object.create(null), children: [] };
+    const stack = [root];
+    let pos = 0;
+    const len = cleaned.length;
+
+    while (pos < len) {
+      const lt = cleaned.indexOf("<", pos);
+      if (lt === -1) {
+        const tail = cleaned.slice(pos);
+        if (tail) stack[stack.length - 1].children.push({ type: "text", text: decodeBasicEntities(tail) });
+        break;
+      }
+      if (lt > pos) {
+        stack[stack.length - 1].children.push({ type: "text", text: decodeBasicEntities(cleaned.slice(pos, lt)) });
+      }
+      if (cleaned.startsWith("<!--", lt)) {
+        const endC = cleaned.indexOf("-->", lt + 4);
+        pos = endC === -1 ? len : endC + 3;
+        continue;
+      }
+      // Find closing '>' respecting quoted attribute values
+      let gt = -1;
+      let quote = "";
+      for (let j = lt + 1; j < len; j++) {
+        const ch = cleaned[j];
+        if (quote) {
+          if (ch === quote) quote = "";
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === ">") {
+          gt = j;
+          break;
+        }
+      }
+      if (gt === -1) {
+        stack[stack.length - 1].children.push({ type: "text", text: decodeBasicEntities(cleaned.slice(lt)) });
+        break;
+      }
+      const inside = cleaned.slice(lt + 1, gt).trim();
+      pos = gt + 1;
+      if (!inside || inside[0] === "!" || inside[0] === "?") continue;
+
+      if (inside[0] === "/") {
+        const closeTag = inside.slice(1).trim().split(/\s+/)[0].toLowerCase();
+        for (let k = stack.length - 1; k >= 1; k--) {
+          if (stack[k].tag === closeTag) {
+            stack.length = k;
+            break;
+          }
+        }
+        continue;
+      }
+
+      const selfClosing = inside.endsWith("/");
+      const bodyStr = selfClosing ? inside.slice(0, -1).trim() : inside;
+      const spIdx = bodyStr.search(/[\s/]/);
+      const tag = (spIdx === -1 ? bodyStr : bodyStr.slice(0, spIdx)).toLowerCase();
+      if (!/^[a-z][a-z0-9-]*$/.test(tag)) {
+        stack[stack.length - 1].children.push({ type: "text", text: decodeBasicEntities("<" + inside + ">") });
+        continue;
+      }
+      const attrStr = spIdx === -1 ? "" : bodyStr.slice(spIdx);
+      const node = { type: "element", tag, attrs: parseHtmlAttributes(attrStr), children: [] };
+      stack[stack.length - 1].children.push(node);
+      if (!selfClosing && !voidTags.has(tag)) {
+        stack.push(node);
+      }
+    }
+    return root;
+  }
+
+  function extractDataAnnotationMeta(rawAttr) {
+    if (!rawAttr) return null;
+    let obj = null;
+    try {
+      const decoded = String(rawAttr).trim().startsWith("{") ? String(rawAttr) : decodeURIComponent(String(rawAttr));
+      obj = JSON.parse(decoded);
+    } catch (_err) {
+      try {
+        obj = JSON.parse(decodeBasicEntities(String(rawAttr)));
+      } catch (_err2) {
+        return null;
+      }
+    }
+    if (!obj || typeof obj !== "object") return null;
+    const attachmentURI = String(obj.attachmentURI || "").trim();
+    const annotationKey = String(obj.annotationKey || obj.key || obj.id || "").trim().toUpperCase();
+    const pageLabel = String(obj.pageLabel || "").trim();
+    const color = obj.color ? String(obj.color).trim() : "";
+    const position = obj.position && typeof obj.position === "object" ? obj.position : null;
+    let zoteroUri = "";
+    let libraryScope = "users/0";
+    let attachmentKey = "";
+    if (attachmentURI) {
+      const gm = /\/groups\/(\d+)\/items\/([A-Za-z0-9]{4,16})/i.exec(attachmentURI);
+      const um = /\/users\/(\d+)\/items\/([A-Za-z0-9]{4,16})/i.exec(attachmentURI);
+      if (gm) {
+        libraryScope = "groups/" + gm[1];
+        attachmentKey = gm[2].toUpperCase();
+        zoteroUri = buildZoteroUri("open-pdf", libraryScope, attachmentKey, {
+          page: pageLabel || undefined,
+          annotation: annotationKey || undefined,
+        });
+      } else if (um) {
+        libraryScope = "users/0";
+        attachmentKey = um[2].toUpperCase();
+        zoteroUri = buildZoteroUri("open-pdf", "users/0", attachmentKey, {
+          page: pageLabel || undefined,
+          annotation: annotationKey || undefined,
+        });
+      }
+    }
+    return {
+      color,
+      pageLabel,
+      attachmentURI,
+      attachmentKey,
+      annotationKey,
+      libraryScope,
+      position,
+      zoteroUri,
+    };
+  }
+
+  function resolveHighlightMode(opts) {
+    const raw = String((opts && opts.highlightMode) || "notetaker").toLowerCase();
+    if (raw === "zotero-html" || raw === "html" || raw === "zotero") return "zotero-html";
+    if (raw === "markdown" || raw === "plain" || raw === "obsidian") return "markdown";
+    return "notetaker";
+  }
+
+  function formatColorWrapper(content, spec, mode, palette) {
+    if (!content) return "";
+    if (!String(content).trim()) return content;
+    const bgRaw = spec && spec.bgColor ? spec.bgColor : "";
+    const fgRaw = spec && spec.fgColor ? spec.fgColor : "";
+    const ulRaw = spec && spec.ulColor ? spec.ulColor : "";
+    const isMarkOnly = Boolean(spec && spec.isMarkTag && !bgRaw);
+
+    if (mode === "markdown") {
+      if (bgRaw || isMarkOnly) {
+        return "==" + content + "==";
+      }
+      return content;
+    }
+
+    let out = content;
+    if (ulRaw) {
+      const parsedUl = parseCssColorToHex(ulRaw);
+      const ulHex = parsedUl
+        ? (mode === "notetaker" ? snapColorToSlot(parsedUl.hex, palette).hex.toUpperCase() : parsedUl.hex.toUpperCase())
+        : "";
+      if (ulHex) {
+        out = '<u data-tzs-ul-color="' + ulHex + '" style="border-bottom: 2px solid ' + ulHex + '">' + out + "</u>";
+      } else {
+        out = "<u>" + out + "</u>";
+      }
+    }
+    if (fgRaw) {
+      const parsedFg = parseCssColorToHex(fgRaw);
+      const fgHex = parsedFg
+        ? (mode === "notetaker" ? snapColorToSlot(parsedFg.hex, palette).hex.toUpperCase() : parsedFg.hex.toUpperCase())
+        : "";
+      if (fgHex) {
+        out = '<span style="color: ' + fgHex + '">' + out + "</span>";
+      }
+    }
+    if (bgRaw || isMarkOnly) {
+      const parsedBg = bgRaw ? parseCssColorToHex(bgRaw) : null;
+      if (mode === "notetaker") {
+        const markCls = (spec && spec.markClass)
+          ? spec.markClass
+          : parsedBg
+            ? snapColorToSlot(parsedBg.hex, palette).slot.mark
+            : "hl-yellow";
+        out = '<mark class="' + markCls + '">' + out + "</mark>";
+      } else {
+        const hex = parsedBg ? parsedBg.hex.toLowerCase() : "#ffd400";
+        const alphaHex = parsedBg && parsedBg.alphaHex ? parsedBg.alphaHex : "80";
+        out = '<span style="background-color: ' + hex + alphaHex + '">' + out + "</span>";
+      }
+    }
+    return out;
+  }
+
+  function coalesceAdjacentHighlights(md) {
+    let out = String(md || "");
+    if (!out) return "";
+    // Merge adjacent identical <mark class="hl-..."> spans (including across spaces or formatting)
+    out = out.replace(/<\/mark>([ \t]*)<mark class="(hl-[a-z0-9-]+)">/gi, (full, gap, cls, offset, src) => {
+      const before = src.slice(0, offset);
+      const openIdx = before.lastIndexOf("<mark class=\"");
+      if (openIdx === -1) return full;
+      const openTag = before.slice(openIdx, before.indexOf(">", openIdx) + 1);
+      if (openTag.toLowerCase() === ('<mark class="' + cls.toLowerCase() + '">')) {
+        return gap;
+      }
+      return full;
+    });
+    // Merge adjacent identical <span style="background-color: ..."> spans
+    out = out.replace(/<\/span>([ \t]*)<span style="(background-color:\s*#[0-9a-f]{6,8})">/gi, (full, gap, styleDecl, offset, src) => {
+      const before = src.slice(0, offset);
+      const target = '<span style="' + styleDecl + '">';
+      if (before.lastIndexOf(target) !== -1 && before.lastIndexOf(target) > before.lastIndexOf("</span>")) {
+        return gap;
+      }
+      return full;
+    });
+    // Merge adjacent ==...== ==...== highlight runs in plain Markdown mode
+    out = out.replace(/==([ \t]*)==/g, "$1");
+    return out;
+  }
+
+  function convertNoteHtmlToMarkdown(rawHtml, opts) {
+    const raw = String(rawHtml || "").replace(/\r\n/g, "\n").trim();
+    if (!raw) return "";
+    const o = opts && typeof opts === "object" ? opts : {};
+    const mode = resolveHighlightMode(o);
+    const palette = normalizePaletteSlots(o.paletteSlots);
+    const preserveAnnotationLinks = o.preserveAnnotationLinks !== false;
+    const ulProp = ["text", "decoration", "color"].join("-");
+    const slotByMark = Object.create(null);
+    for (let i = 0; i < palette.length; i++) {
+      if (palette[i] && palette[i].mark) slotByMark[String(palette[i].mark).toLowerCase()] = palette[i];
+    }
+
+    const getStyleSpec = (node) => {
+      const attrs = node.attrs || {};
+      const st = parseInlineStyleMap(attrs.style || "");
+      const cls = String(attrs.class || "").toLowerCase();
+      const annMeta = attrs["data-annotation"] ? extractDataAnnotationMeta(attrs["data-annotation"]) : null;
+      const isUnderlineAnn = Boolean(annMeta && /\bunderline\b/.test(cls));
+
+      let bgColor = st["background-color"] || attrs["data-tzs-hl-color"] || "";
+      let fgColor = st["color"] || attrs["data-tzs-fg-color"] || "";
+      let ulColor = attrs["data-tzs-ul-color"] || "";
+      let markClass = "";
+      let isMarkTag = false;
+
+      if (node.tag === "mark") {
+        isMarkTag = true;
+        const cm = /\b(hl-[a-z0-9-]+)\b/i.exec(cls);
+        if (cm) {
+          markClass = cm[1].toLowerCase();
+          if (!bgColor && slotByMark[markClass]) bgColor = slotByMark[markClass].hex;
+        }
+      }
+      if (node.tag === "u" && !ulColor) {
+        if (st[ulProp]) ulColor = st[ulProp];
+        else if (st["border-bottom"]) {
+          const bdM = /(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i.exec(st["border-bottom"]);
+          if (bdM) ulColor = bdM[1];
+        }
+      }
+      if (annMeta && annMeta.color) {
+        if (isUnderlineAnn) {
+          if (!ulColor) ulColor = annMeta.color;
+        } else {
+          if (!bgColor) bgColor = annMeta.color;
+        }
+      }
+      if (!bgColor && !fgColor && !ulColor && /\bhighlight\b/.test(cls) && annMeta) {
+        bgColor = annMeta.color || "#FFD400";
+      }
+      return { bgColor, fgColor, ulColor, markClass, isMarkTag, annMeta, isUnderlineAnn };
+    };
+
+    const isPureHighlightNode = (node) => {
+      if (!node || node.type !== "element") return false;
+      if (node.tag !== "span" && node.tag !== "mark" && node.tag !== "u") return false;
+      const sp = getStyleSpec(node);
+      return Boolean(sp.bgColor || sp.fgColor || sp.ulColor || sp.isMarkTag);
+    };
+
+    const renderInlineChildren = (children) => {
+      const list = Array.isArray(children) ? children : [];
+      const parts = [];
+      let i = 0;
+      while (i < list.length) {
+        const child = list[i];
+        // Coalesce consecutive ProseMirror spans sharing identical background-color across <strong>/<em>
+        if (child && child.type === "element" && !child.attrs["data-annotation"]) {
+          const sp = getStyleSpec(child);
+          const bgKey = sp.bgColor && !sp.fgColor && !sp.ulColor ? (parseCssColorToHex(sp.bgColor) || {}).hex : "";
+          if (bgKey && (child.tag === "span" || child.tag === "mark")) {
+            let groupInner = renderInlineChildren(child.children);
+            let j = i + 1;
+            while (j < list.length) {
+              const nxt = list[j];
+              if (nxt.type === "text" && /^[ \t]+$/.test(nxt.text)) {
+                if (j + 1 < list.length) {
+                  const peek = list[j + 1];
+                  const peekMatch = getUniformBgKey(peek);
+                  if (peekMatch === bgKey) {
+                    groupInner += nxt.text;
+                    j++;
+                    continue;
+                  }
+                }
+                break;
+              }
+              const nxtKey = getUniformBgKey(nxt);
+              if (nxtKey === bgKey) {
+                groupInner += renderInlineFromNode(nxt, true);
+                j++;
+                continue;
+              }
+              break;
+            }
+            if (j > i + 1) {
+              parts.push(formatColorWrapper(groupInner, { bgColor: bgKey, markClass: sp.markClass, isMarkTag: sp.isMarkTag }, mode, palette));
+              i = j;
+              continue;
+            }
+          }
+        }
+        let rendered = renderInlineFromNode(child, false);
+        // Append clickable zotero://open-pdf link for data-annotation spans unless next sibling is a citation
+        if (preserveAnnotationLinks && child && child.type === "element" && child.attrs && child.attrs["data-annotation"]) {
+          const annMeta = extractDataAnnotationMeta(child.attrs["data-annotation"]);
+          if (annMeta && annMeta.zoteroUri) {
+            let hasAdjacentCitation = false;
+            for (let k = i + 1; k < Math.min(list.length, i + 3); k++) {
+              const sib = list[k];
+              if (sib.type === "text" && !sib.text.trim()) continue;
+              if (sib.type === "element" && /\bcitation\b/i.test(sib.attrs.class || "")) hasAdjacentCitation = true;
+              break;
+            }
+            if (!hasAdjacentCitation) {
+              const pgLbl = annMeta.pageLabel ? ("p. " + annMeta.pageLabel) : "PDF";
+              rendered += " ([" + pgLbl + "](" + annMeta.zoteroUri + "))";
+            }
+          }
+        }
+        parts.push(rendered);
+        i++;
+      }
+      return coalesceAdjacentHighlights(parts.join(""));
+    };
+
+    const getUniformBgKey = (node) => {
+      if (!node || node.type !== "element") return "";
+      if (node.attrs && node.attrs["data-annotation"]) return "";
+      if (node.tag === "span" || node.tag === "mark") {
+        const sp = getStyleSpec(node);
+        if (sp.bgColor && !sp.fgColor && !sp.ulColor) {
+          const p = parseCssColorToHex(sp.bgColor);
+          return p ? p.hex : "";
+        }
+        return "";
+      }
+      if (node.tag === "strong" || node.tag === "b" || node.tag === "em" || node.tag === "i" || node.tag === "s" || node.tag === "del" || node.tag === "strike") {
+        const nonEmpty = (node.children || []).filter((c) => !(c.type === "text" && !c.text));
+        if (!nonEmpty.length) return "";
+        let key = "";
+        for (let k = 0; k < nonEmpty.length; k++) {
+          const ck = getUniformBgKey(nonEmpty[k]);
+          if (!ck) return "";
+          if (!key) key = ck;
+          else if (key !== ck) return "";
+        }
+        return key;
+      }
+      return "";
+    };
+
+    const renderInlineFromNode = (node, stripBg) => {
+      if (!node) return "";
+      if (node.type === "text") return node.text;
+      if (node.type !== "element") return "";
+      const tag = node.tag;
+      const attrs = node.attrs || {};
+
+      if (tag === "br") return "\n";
+      if (tag === "hr") return "\n\n---\n\n";
+      if (tag === "a") {
+        const href = String(attrs["data-tzs-href"] || attrs.href || "").trim();
+        const label = renderInlineChildren(node.children).trim() || href;
+        return href ? ("[" + label + "](" + href + ")") : label;
+      }
+      if (tag === "code") {
+        const codeTxt = node.children.map((c) => (c.type === "text" ? c.text : renderInlineFromNode(c, stripBg))).join("");
+        return "`" + codeTxt + "`";
+      }
+      if (tag === "strong" || tag === "b") {
+        const inner = stripBg
+          ? node.children.map((c) => renderInlineFromNode(c, true)).join("")
+          : renderInlineChildren(node.children);
+        if (!inner.trim()) return inner;
+        return "**" + inner + "**";
+      }
+      if (tag === "em" || tag === "i") {
+        const inner = stripBg
+          ? node.children.map((c) => renderInlineFromNode(c, true)).join("")
+          : renderInlineChildren(node.children);
+        if (!inner.trim()) return inner;
+        return "*" + inner + "*";
+      }
+      if (tag === "s" || tag === "del" || tag === "strike") {
+        const inner = stripBg
+          ? node.children.map((c) => renderInlineFromNode(c, true)).join("")
+          : renderInlineChildren(node.children);
+        if (!inner.trim()) return inner;
+        return "~~" + inner + "~~";
+      }
+      if (tag === "span" || tag === "mark" || tag === "u" || tag === "font") {
+        const sp = getStyleSpec(node);
+        if (tag === "font" && attrs.color && !sp.fgColor) sp.fgColor = attrs.color;
+        if (stripBg) {
+          sp.bgColor = "";
+          sp.isMarkTag = false;
+        }
+        const inner = stripBg
+          ? node.children.map((c) => renderInlineFromNode(c, true)).join("")
+          : renderInlineChildren(node.children);
+        if (!inner) return "";
+        if (isPureHighlightNode(node) || sp.bgColor || sp.fgColor || sp.ulColor || sp.isMarkTag) {
+          return formatColorWrapper(inner, sp, mode, palette);
+        }
+        return inner;
+      }
+      if (tag === "img") {
+        const alt = String(attrs.alt || "").trim();
+        const src = String(attrs.src || "").trim();
+        return src ? ("![" + alt + "](" + src + ")") : "";
+      }
+      return renderInlineChildren(node.children);
+    };
+
+    const renderList = (listNode, ordered, depth) => {
+      const indent = "  ".repeat(depth);
+      const lines = [];
+      let num = Number((listNode.attrs && listNode.attrs.start) || 1) || 1;
+      for (let i = 0; i < listNode.children.length; i++) {
+        const ch = listNode.children[i];
+        if (!ch || ch.type !== "element" || ch.tag !== "li") continue;
+        const prefix = ordered ? (num++ + ". ") : "- ";
+        const inlineBuf = [];
+        const nestedLists = [];
+        for (let k = 0; k < ch.children.length; k++) {
+          const itemChild = ch.children[k];
+          if (itemChild.type === "element" && (itemChild.tag === "ul" || itemChild.tag === "ol")) {
+            nestedLists.push(renderList(itemChild, itemChild.tag === "ol", depth + 1));
+          } else if (itemChild.type === "element" && (itemChild.tag === "p" || itemChild.tag === "div")) {
+            const pTxt = renderInlineChildren(itemChild.children).trim();
+            if (pTxt) inlineBuf.push((inlineBuf.length ? " " : "") + pTxt);
+          } else {
+            inlineBuf.push(renderInlineFromNode(itemChild, false));
+          }
+        }
+        const liText = coalesceAdjacentHighlights(inlineBuf.join("").replace(/[ \t]{2,}/g, " ").replace(/[ \t]+\n/g, "\n").trim());
+        lines.push(indent + prefix + liText);
+        for (let n = 0; n < nestedLists.length; n++) {
+          if (nestedLists[n]) lines.push(nestedLists[n]);
+        }
+      }
+      return lines.join("\n");
+    };
+
+    const renderTable = (tableNode) => {
+      const rows = [];
+      const collectRows = (node) => {
+        for (let i = 0; i < node.children.length; i++) {
+          const c = node.children[i];
+          if (c.type !== "element") continue;
+          if (c.tag === "tr") rows.push(c);
+          else if (c.tag === "thead" || c.tag === "tbody" || c.tag === "tfoot") collectRows(c);
+        }
+      };
+      collectRows(tableNode);
+      if (!rows.length) return "";
+      const mdRows = rows.map((tr) => {
+        const cells = tr.children
+          .filter((c) => c.type === "element" && (c.tag === "td" || c.tag === "th"))
+          .map((c) => renderInlineChildren(c.children).replace(/\|/g, "\\|").replace(/\n+/g, " ").trim());
+        return "| " + cells.join(" | ") + " |";
+      });
+      const colCount = rows[0].children.filter((c) => c.type === "element" && (c.tag === "td" || c.tag === "th")).length || 1;
+      const sep = "| " + Array(colCount).fill("---").join(" | ") + " |";
+      if (mdRows.length === 1) return mdRows[0] + "\n" + sep;
+      return mdRows[0] + "\n" + sep + "\n" + mdRows.slice(1).join("\n");
+    };
+
+    const renderBlocks = (children) => {
+      const blocks = [];
+      let inlineRun = [];
+      const flushInline = () => {
+        if (!inlineRun.length) return;
+        const txt = coalesceAdjacentHighlights(renderInlineChildren(inlineRun)).trim();
+        inlineRun = [];
+        if (txt) blocks.push(txt);
+      };
+
+      for (let i = 0; i < children.length; i++) {
+        const node = children[i];
+        if (!node) continue;
+        if (node.type === "element") {
+          const t = node.tag;
+          if (/^h[1-6]$/.test(t)) {
+            flushInline();
+            const lvl = Number(t[1]);
+            const headingTxt = renderInlineChildren(node.children).trim();
+            if (headingTxt) blocks.push("#".repeat(lvl) + " " + headingTxt);
+            continue;
+          }
+          if (t === "p") {
+            flushInline();
+            const pTxt = renderInlineChildren(node.children).trim();
+            if (pTxt) blocks.push(pTxt);
+            continue;
+          }
+          if (t === "div" || t === "section" || t === "article" || t === "main") {
+            flushInline();
+            const inner = renderBlocks(node.children);
+            if (inner) blocks.push(inner);
+            continue;
+          }
+          if (t === "blockquote") {
+            flushInline();
+            const inner = renderBlocks(node.children);
+            if (inner) {
+              blocks.push(inner.split("\n").map((l) => (l.trim() ? "> " + l : ">")).join("\n"));
+            }
+            continue;
+          }
+          if (t === "ul" || t === "ol") {
+            flushInline();
+            const listMd = renderList(node, t === "ol", 0);
+            if (listMd) blocks.push(listMd);
+            continue;
+          }
+          if (t === "pre") {
+            flushInline();
+            const rawPre = node.children.map((c) => {
+              if (c.type === "text") return c.text;
+              if (c.type === "element" && c.tag === "code") {
+                return c.children.map((cc) => (cc.type === "text" ? cc.text : "")).join("");
+              }
+              return "";
+            }).join("");
+            blocks.push("```\n" + rawPre.replace(/\n$/, "") + "\n```");
+            continue;
+          }
+          if (t === "table") {
+            flushInline();
+            const tbl = renderTable(node);
+            if (tbl) blocks.push(tbl);
+            continue;
+          }
+          if (t === "hr") {
+            flushInline();
+            blocks.push("---");
+            continue;
+          }
+        }
+        inlineRun.push(node);
+      }
+      flushInline();
+      return blocks.join("\n\n");
+    };
+
+    const tree = parseHtmlTree(raw);
+    const result = renderBlocks(tree.children)
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return result;
+  }
+
+  function formatAnnotationWithHighlight(ann, slots, opts) {
+    const a = unwrapItemData(ann);
+    const o = opts && typeof opts === "object" ? opts : {};
+    const mode = resolveHighlightMode(o);
+    const palette = normalizePaletteSlots(slots);
+    const rawColor = a.annotationColor || a.color || "#FFD400";
+    const snap = snapColorToSlot(rawColor, palette);
+    const text = cleanAnnotationText(a.annotationText || a.text || "").replace(/\r?\n+/g, " ").trim();
+    const comment = cleanAnnotationText(a.annotationComment || a.comment || "").replace(/\r?\n+/g, " ").trim();
+    const pageLabel = String(a.annotationPageLabel || a.pageLabel || "").trim();
+    const uri = String(a.zoteroUri || "").trim();
+    const label = String(a.displayLabel || "").trim();
+
+    let quoted = text ? ("“" + text + "”") : "[Highlight]";
+    if (text) {
+      if (mode === "notetaker") {
+        quoted = '<mark class="' + snap.slot.mark + '">' + quoted + "</mark>";
+      } else if (mode === "zotero-html") {
+        const parsed = parseCssColorToHex(rawColor);
+        const hex = parsed ? parsed.hex.toLowerCase() : snap.hex.toLowerCase();
+        quoted = '<span style="background-color: ' + hex + '80">' + quoted + "</span>";
+      } else {
+        quoted = "==" + quoted + "==";
+      }
+    }
+    const citeParts = [];
+    if (label) citeParts.push(label);
+    if (pageLabel) citeParts.push("p. " + pageLabel);
+    const citeStr = citeParts.join(", ");
+    const citeOut = uri && citeStr
+      ? (" ([" + citeStr + "](" + uri + "))")
+      : (citeStr ? (" (" + citeStr + ")") : "");
+    const tail = comment ? (" — *" + comment + "*") : "";
+    return quoted + citeOut + tail;
+  }
+
+  function extractReflowParagraphsFromTextItems(items) {
+    const raw = Array.isArray(items) ? items : [];
+    const lineObjs = [];
+    let curLine = null;
+
+    for (let i = 0; i < raw.length; i++) {
+      const it = raw[i];
+      if (!it || typeof it.str !== "string") continue;
+      const tr = Array.isArray(it.transform) ? it.transform : [1, 0, 0, 12, 0, 0];
+      const y = Number(tr[5]) || 0;
+      const h = Math.max(6, Math.abs(Number(tr[3]) || Number(it.height) || 12));
+      const str = it.str;
+      if (!str && !it.hasEOL) continue;
+
+      if (!curLine || Math.abs(curLine.y - y) > h * 0.45) {
+        if (curLine && curLine.text.trim()) lineObjs.push(curLine);
+        curLine = { y, h, text: str };
+      } else {
+        const needSpace = curLine.text && str && !/\s$/.test(curLine.text) && !/^\s/.test(str);
+        curLine.text += (needSpace ? " " : "") + str;
+        curLine.h = Math.max(curLine.h, h);
+      }
+      if (it.hasEOL && curLine) {
+        if (curLine.text.trim()) lineObjs.push(curLine);
+        curLine = null;
+      }
+    }
+    if (curLine && curLine.text.trim()) lineObjs.push(curLine);
+    if (!lineObjs.length) return [];
+
+    const heights = lineObjs.map((l) => l.h).sort((a, b) => a - b);
+    const medianH = heights[Math.floor(heights.length / 2)] || 12;
+    const paragraphs = [];
+    let buf = "";
+    let prev = null;
+
+    for (let i = 0; i < lineObjs.length; i++) {
+      const ln = lineObjs[i];
+      const clean = ln.text.replace(/\s+/g, " ").trim();
+      if (!clean) continue;
+      if (!prev) {
+        buf = clean;
+        prev = ln;
+        continue;
+      }
+      const gap = Math.abs(prev.y - ln.y);
+      const isNewPara = gap > Math.max(medianH, prev.h) * 1.55;
+      if (isNewPara) {
+        if (buf.trim()) paragraphs.push(buf.trim());
+        buf = clean;
+      } else if (/-\s*$/.test(buf) && /^[a-z]/.test(clean)) {
+        buf = buf.replace(/-\s*$/, "") + clean;
+      } else {
+        buf += " " + clean;
+      }
+      prev = ln;
+    }
+    if (buf.trim()) paragraphs.push(buf.trim());
+    return paragraphs;
+  }
+
+  function sanitizeObsidianTag(rawTag) {
+    let s = String(rawTag == null ? "" : rawTag).trim();
+    if (!s) return "";
+    s = s.replace(/^#+/, "");
+    s = s.replace(/&/g, "_and_");
+    s = s.replace(/\s+/g, "_");
+    s = s.replace(/[^A-Za-z0-9_/-]/g, "");
+    s = s.replace(/_+/g, "_").replace(/-+/g, "-").replace(/\/+/g, "/");
+    s = s.replace(/^[_\-/]+|[_\-/]+$/g, "");
+    return s;
+  }
+
+  function getSyncNoteButtonSpec(item) {
+    if (!item || item.status === "missing" || !item.notePath) {
+      return {
+        text: "+ Import Note",
+        icon: "file-plus-2",
+        tone: "import",
+        isPrimary: true,
+        openNoteIsPrimary: false,
+        tip: "Import Literature Note — Create this paper's Obsidian Markdown note (.md); future syncs keep your notes intact",
+      };
+    }
+    if (item.status === "pending") {
+      return {
+        text: "Update Note",
+        icon: "refresh-cw",
+        tone: "delta",
+        isPrimary: true,
+        openNoteIsPrimary: false,
+        tip: "Update Literature Note — Refresh metadata & highlights while keeping your notes and quote links intact",
+      };
+    }
+    return {
+      text: "Re-Sync Note",
+      icon: "refresh-cw",
+      tone: "neutral",
+      isPrimary: false,
+      openNoteIsPrimary: true,
+      tip: "Re-Sync Literature Note — Already up to date; click to refresh metadata & highlights without overwriting your notes",
+    };
+  }
+
+  function resolvePublicApiKeyArgs(first, second) {
+    const a = String(first == null ? "" : first).trim();
+    const b = String(second == null ? "" : second).trim();
+    if (!a) return { libraryScope: "", itemKey: "" };
+    const colonIdx = a.indexOf(":");
+    if (colonIdx !== -1 && a.indexOf("/") !== -1) {
+      return {
+        libraryScope: a.slice(0, colonIdx).trim(),
+        itemKey: a.slice(colonIdx + 1).trim().toUpperCase(),
+      };
+    }
+    if (a.indexOf("/") !== -1) {
+      return {
+        libraryScope: a,
+        itemKey: b.toUpperCase(),
+      };
+    }
+    return {
+      libraryScope: b,
+      itemKey: a.toUpperCase(),
+    };
+  }
+
+  function filterCollectionTreeNodes(nodes, query) {
+    const list = Array.isArray(nodes) ? nodes : [];
+    const qLow = String(query || "").trim().toLowerCase();
+    if (!qLow) return list;
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i];
+      if (!n) continue;
+      const selfMatch = String(n.name || "").toLowerCase().indexOf(qLow) !== -1
+        || String(n.fullPath || "").toLowerCase().indexOf(qLow) !== -1;
+      const kids = Array.isArray(n.children) && n.children.length
+        ? filterCollectionTreeNodes(n.children, qLow)
+        : [];
+      if (selfMatch || kids.length > 0) {
+        out.push(Object.assign({}, n, {
+          children: kids,
+          _autoExpand: kids.length > 0,
+        }));
+      }
+    }
+    return out;
+  }
+
+  const SUITE_COMPANION_DEFS = [
+    { target: "library-sentinel", stage: "L0", pluginId: "taxonomy-zotero-sync", icon: "shield-check", tone: "sentinel", railCls: "is-rail-sentinel", label: "Library Sentinel", tip: "L0 · Library Sentinel — Open Right Sidebar (APA 7, Preprints, Filenames & Hygiene)" },
+    { target: "taxonomy-notetaker", stage: "L1", pluginId: "taxonomy-notetaker", icon: "highlighter", tone: "notetaker", railCls: "is-rail-notetaker", label: "Taxonomy Note-Taker", tip: "L1 · Taxonomy Note-Taker — Open 9-Slot Coding Palette & Quick Tools" },
+    { target: "qualitative-studio", stage: "L1.5", pluginId: "qualitative-studio", icon: "tags", tone: "qual", railCls: "is-rail-qual", label: "Qualitative Studio", tip: "L1.5 · Qualitative Studio — Open CAQDAS Workspace" },
+    { target: "command-center", stage: "L2", pluginId: "taxonomy-pdf-triage", icon: "layout-dashboard", tone: "cc", railCls: "is-rail-cc", label: "Command Center", tip: "L2 · Taxonomy Triage — Open Command Center" },
+    { target: "research-radar", stage: "L2", pluginId: "taxonomy-pdf-triage", icon: "radar", tone: "radar", railCls: "is-rail-radar", label: "Research Radar", tip: "L2 · Research Radar — Open Citation & Saturation Sidebar" },
+    { target: "taxonomy-constellation", stage: "L3", pluginId: "taxonomy-constellation", icon: "sparkles", tone: "constellation", railCls: "is-rail-constellation", label: "Taxonomy Constellation", tip: "L3 · Taxonomy Constellation — Open Visual Literature Canvas" },
+    { target: "evidence-loom", stage: "L3.5", pluginId: "evidence-loom", icon: "layers", tone: "loom", railCls: "is-rail-loom", label: "Evidence Loom", tip: "L3.5 · Evidence Loom — Open Manuscript Outliner" },
+    { target: "citation-provenance", stage: "L4", pluginId: "citation-provenance", icon: "shield-check", tone: "shield", railCls: "is-rail-shield", label: "Citation Provenance Auditor", tip: "L4 · Citation Provenance Auditor — Open Audit Sidebar" },
+    { target: "atelier-organon", stage: "L5", pluginId: "atelier-organon", icon: "compass", tone: "organon", railCls: "is-rail-organon", label: "Atelier Organon", tip: "L5 · Atelier Organon — Open AI Workbench" },
+    { target: "vault-fleet-sync", stage: "L5", pluginId: "vault-fleet-sync", icon: "folder-sync", tone: "fleet", railCls: "is-rail-fleet", label: "Vault Fleet Sync", tip: "L5 · Vault Fleet Sync — Open Fleet Matrix" },
+  ];
+
+  function extractPdfAttachmentsForHygiene(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const row = list[i];
+      if (!row || typeof row !== "object") continue;
+      const ch = Array.isArray(row.children) ? row.children : null;
+      if (ch && ch.length > 0) {
+        for (let ci = 0; ci < ch.length; ci++) {
+          const kid = ch[ci];
+          if (kid && kid.badge && kid.badge.kind === "pdf") {
+            out.push({
+              id: row.id || kid.id || null,
+              key: String(kid.key || row.key || ""),
+              parentKey: String(row.key || kid.parentKey || ""),
+              filename: String(kid.filename || kid.title || kid.label || ""),
+              title: String(row.title || kid.title || ""),
+              creators: String(row.creators || ""),
+              year: String(row.year || ""),
+              citekey: String(row.citekey || ""),
+            });
+          }
+        }
+        continue;
+      }
+      const atts = Array.isArray(row.attachments) ? row.attachments : null;
+      if (atts && atts.length > 0) {
+        for (let ai = 0; ai < atts.length; ai++) {
+          const att = atts[ai];
+          if (!att) continue;
+          const isPdf = !att.contentType || /pdf/i.test(String(att.contentType)) || /\.pdf$/i.test(String(att.filename || ""));
+          if (!isPdf) continue;
+          out.push({
+            id: row.id || att.id || null,
+            key: String(att.key || row.key || ""),
+            parentKey: String(att.parentKey || row.key || ""),
+            filename: String(att.filename || att.title || ""),
+            title: String(att.title || row.title || ""),
+            creators: String(att.creators || row.creators || ""),
+            year: String(att.year || row.year || ""),
+            citekey: String(att.citekey || row.citekey || ""),
+          });
+        }
+        continue;
+      }
+      if (row.filename && /\.pdf$/i.test(String(row.filename))) {
+        out.push({
+          id: row.id || null,
+          key: String(row.key || ""),
+          parentKey: String(row.parentKey || row.key || ""),
+          filename: String(row.filename),
+          title: String(row.title || ""),
+          creators: String(row.creators || ""),
+          year: String(row.year || ""),
+          citekey: String(row.citekey || ""),
+        });
+      }
+    }
+    return out;
+  }
+
+  function computeUnifiedHygieneSummary(rows, sentinelApi, opts) {
+    const list = Array.isArray(rows) ? rows : [];
+    const sApi = sentinelApi || (typeof globalThis !== "undefined" && globalThis.LibrarySentinelCore) || null;
+    const pdfAttachments = extractPdfAttachmentsForHygiene(list);
+    if (!sApi || typeof sApi.auditLibraryHygiene !== "function") {
+      return {
+        report: {
+          apaIssues: [],
+          metadataGaps: [],
+          preprints: [],
+          missingPdfs: [],
+          brokenAttachments: [],
+          duplicateDois: [],
+          duplicateTitleYears: [],
+          summary: {
+            totalItems: list.length,
+            apaCount: 0,
+            metadataGapCount: 0,
+            preprintCount: 0,
+            missingPdfCount: 0,
+            brokenAttachmentCount: 0,
+            duplicateGroupCount: 0,
+            duplicateItemCount: 0,
+            healthScore: 100,
+          },
+        },
+        tagCollisions: [],
+        filenameIssues: [],
+        pdfAttachments,
+        hygieneScore: 100,
+        counts: {
+          totalItems: list.length,
+          apaCount: 0,
+          preprintCount: 0,
+          missingPdfCount: 0,
+          duplicateCount: 0,
+          metadataGapCount: 0,
+          tagCollisionCount: 0,
+          filenameIssueCount: 0,
+        },
+      };
+    }
+    const report = sApi.auditLibraryHygiene(list, opts);
+    const tagCollisions = typeof sApi.detectTagCaseCollisions === "function" ? sApi.detectTagCaseCollisions(list) : [];
+    const filenameIssues = typeof sApi.lintAttachmentFilenames === "function"
+      ? sApi.lintAttachmentFilenames(pdfAttachments, { onlyOpaque: false })
+      : [];
+    const summary = (report && report.summary) || {};
+    const rawScore = typeof summary.healthScore === "number" && Number.isFinite(summary.healthScore) ? summary.healthScore : 100;
+    const hygieneScore = Math.max(0, Math.min(100, Math.round(rawScore)));
+    return {
+      report,
+      tagCollisions,
+      filenameIssues,
+      pdfAttachments,
+      hygieneScore,
+      counts: {
+        totalItems: Number(summary.totalItems) || list.length,
+        apaCount: Number(summary.apaCount) || 0,
+        preprintCount: Number(summary.preprintCount) || 0,
+        missingPdfCount: Number(summary.missingPdfCount) || 0,
+        duplicateCount: Number(summary.duplicateGroupCount) || 0,
+        metadataGapCount: Number(summary.metadataGapCount) || 0,
+        tagCollisionCount: tagCollisions.length,
+        filenameIssueCount: filenameIssues.length,
+      },
+    };
+  }
+
+  function normalizeSentinelCohortItems(rows, sentinelApi) {
+    const list = Array.isArray(rows) ? rows : [];
+    const sApi = sentinelApi || (typeof globalThis !== "undefined" && globalThis.LibrarySentinelCore) || null;
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const row = list[i];
+      if (!row || typeof row !== "object") continue;
+      const tags = Array.isArray(row.tags)
+        ? row.tags.map((t) => String((t && t.tag) || t || "").trim()).filter(Boolean)
+        : [];
+      const lowTags = tags.map((t) => t.replace(/^#+/, "").toLowerCase());
+      const extraStr = String(row.extra || "");
+      const retracted = Boolean(
+        row.retracted ||
+        row.isRetracted ||
+        /\bretract(?:ed|ion)\b|expression\s+of\s+concern/i.test(extraStr) ||
+        lowTags.some((t) => t === "retracted" || t === "_retracted" || t === "retraction" || t.indexOf("retract") !== -1 || t === "expression-of-concern")
+      );
+      const preprintRes = sApi && typeof sApi.detectPreprintSource === "function" ? sApi.detectPreprintSource(row) : null;
+      const isPreprint = Boolean(
+        row.isPreprint ||
+        String(row.itemType || "") === "preprint" ||
+        (preprintRes && preprintRes.isPreprint)
+      );
+      const normDoi = sApi && typeof sApi.normalizeDoi === "function"
+        ? sApi.normalizeDoi(row.doi || "")
+        : String(row.doi || "").trim();
+      out.push({
+        key: String(row.key || row.itemKey || "").toUpperCase(),
+        citekey: String(row.citekey || row.citationKey || "").trim(),
+        doi: normDoi,
+        title: String(row.title || "").trim(),
+        itemType: String(row.itemType || "document").trim(),
+        creators: String(row.creators || row.author || "").trim(),
+        year: String(row.year || extractYear(row.date || "") || "").trim(),
+        publicationTitle: String(row.publicationTitle || "").trim(),
+        publisher: String(row.publisher || "").trim(),
+        url: String(row.url || "").trim(),
+        extra: extraStr,
+        hasPdf: Boolean(row.hasPdf),
+        notePath: row.notePath ? String(row.notePath) : null,
+        tags,
+        dateAdded: String(row.dateAdded || ""),
+        dateModified: String(row.dateModified || row.modifiedAt || ""),
+        retracted,
+        isPreprint,
+      });
+    }
+    return out;
+  }
+
+  function pickPdfReaderTabTitle(attTitle, filename, parentTitle, fallbackKey) {
+    const clean = (v) => String(v || "").replace(/\s+/g, " ").trim();
+    const isGeneric = (v) => !v || /^(?:pdf|full\s*text(?:\s*pdf)?|attachment|snapshot|document|file)$/i.test(v);
+    const pTitle = clean(parentTitle);
+    if (!isGeneric(pTitle)) return pTitle;
+    const aTitle = clean(attTitle);
+    if (!isGeneric(aTitle)) return aTitle;
+    const fTitle = clean(filename).replace(/\.pdf$/i, "").trim();
+    if (!isGeneric(fTitle)) return fTitle;
+    return aTitle || clean(fallbackKey) || "Zotero PDF Reader";
+  }
+
+  function getInstalledSuiteCompanions(installedPluginsMap) {
+    const map = installedPluginsMap && typeof installedPluginsMap === "object" ? installedPluginsMap : {};
+    return SUITE_COMPANION_DEFS.filter((def) => Boolean(map[def.pluginId]));
+  }
+
+  function computeShiftRangeIds(orderedIds, anchorId, targetId) {
+    const list = Array.isArray(orderedIds) ? orderedIds : [];
+    const t = String(targetId || "");
+    if (!t) return [];
+    const ti = list.indexOf(t);
+    if (ti === -1) return [];
+    const a = String(anchorId || "");
+    const ai = a ? list.indexOf(a) : -1;
+    if (ai === -1) return [t];
+    const start = Math.min(ai, ti);
+    const end = Math.max(ai, ti);
+    return list.slice(start, end + 1);
+  }
+
+  function collectCollectionDescendantKeys(node) {
+    return collectDescendantCollectionKeys(node ? [node] : [], node && node.key);
+  }
+
+  function extractRowSuiteSignals(input) {
+    const opts = input || {};
+    const fm = opts.frontmatter && typeof opts.frontmatter === "object" ? opts.frontmatter : {};
+    const tags = Array.isArray(opts.tags) ? opts.tags : [];
+    const attachments = Array.isArray(opts.attachments) ? opts.attachments : [];
+    const childNotes = Array.isArray(opts.childNotes) ? opts.childNotes : [];
+    const tagLows = tags.map((t) => String(t || "").replace(/^#/, "").trim().toLowerCase()).filter(Boolean);
+    const hasTag = (...cands) => cands.some((c) => tagLows.includes(c.toLowerCase()));
+
+    const rawTier = String(fm.tpt_reading_tier || "").trim();
+    const tierLow = rawTier.toLowerCase();
+    const verifiedCount = Number(fm.tpt_verified_count || 0) || 0;
+    const lensAlignment = fm.tpt_lens_alignment !== undefined && fm.tpt_lens_alignment !== null && fm.tpt_lens_alignment !== ""
+      ? String(fm.tpt_lens_alignment).trim()
+      : "";
+    const noteTextHasRun = childNotes.some((n) => {
+      const h = String((n && (n.note || n.rawHtml || n.label)) || "");
+      return /AI Taxonomy Summary|tpt-run-v1/i.test(h);
+    });
+
+    let triageTier = "";
+    let triageLabel = "";
+    let triageTone = "";
+    if (/full|pillar|tier\s*1|^1[_ ]/i.test(tierLow) || hasTag("triage-full-read", "phd full read", "full read")) {
+      triageTier = rawTier || "Full Read";
+      triageLabel = "Full";
+      triageTone = "is-full";
+    } else if (/skim|target|tier\s*2|^2[_ ]/i.test(tierLow) || hasTag("triage-skim", "phd skim")) {
+      triageTier = rawTier || "Targeted Skim";
+      triageLabel = "Skim";
+      triageTone = "is-skim";
+    } else if (/park|skip|off[- ]?target|tier\s*3|^3[_ ]/i.test(tierLow) || hasTag("triage-parked")) {
+      triageTier = rawTier || "Parked";
+      triageLabel = "Park";
+      triageTone = "is-park";
+    } else if (rawTier) {
+      triageTier = rawTier;
+      triageLabel = rawTier.length > 8 ? rawTier.slice(0, 7) + "…" : rawTier;
+      triageTone = "is-triaged";
+    } else if (verifiedCount > 0 || lensAlignment || noteTextHasRun) {
+      triageTier = "Triaged";
+      triageLabel = "Triaged";
+      triageTone = "is-triaged";
+    }
+
+    let hasVisualBook = false;
+    let visualBookKind = "";
+    if (opts.hasExcalidraw) {
+      hasVisualBook = true;
+      visualBookKind = "excal";
+    } else if (opts.hasSvg) {
+      hasVisualBook = true;
+      visualBookKind = "svg";
+    } else if (typeof fm.tpt_visual_book === "string" && fm.tpt_visual_book.trim()) {
+      hasVisualBook = true;
+      visualBookKind = /\.excalidraw/i.test(fm.tpt_visual_book) ? "excal" : (/\.svg/i.test(fm.tpt_visual_book) ? "svg" : "pdf");
+    } else if (attachments.some((a) => a && a.badge && a.badge.isVisualBook)) {
+      const vb = attachments.find((a) => a && a.badge && a.badge.isVisualBook);
+      hasVisualBook = true;
+      visualBookKind = (vb && vb.badge && vb.badge.kind) || "pdf";
+    } else if (hasTag("visual book", "visual-book")) {
+      hasVisualBook = true;
+      visualBookKind = "tag";
+    }
+
+    const rawAudit = String(fm.tct_audit || "").trim().toLowerCase();
+    const scoreNum = fm.tct_audit_score !== undefined && fm.tct_audit_score !== null && fm.tct_audit_score !== ""
+      ? Number(fm.tct_audit_score)
+      : null;
+    const provenanceScore = scoreNum !== null && Number.isFinite(scoreNum) ? Math.round(scoreNum) : null;
+    let provenanceStatus = "";
+    let provenanceTone = "";
+    if (/retract|fail|error|bad/.test(rawAudit) || hasTag("provenance-retracted", "provenance-fail")) {
+      provenanceStatus = rawAudit || "retracted";
+      provenanceTone = "is-bad";
+    } else if (/warn|partial|check|variance|concern/.test(rawAudit) || hasTag("provenance-warn", "provenance-partial")) {
+      provenanceStatus = rawAudit || "warn";
+      provenanceTone = "is-warn";
+    } else if (/clean|pass|verified|ok/.test(rawAudit) || hasTag("provenance-clean", "provenance-verified") || provenanceScore !== null) {
+      provenanceStatus = rawAudit || "clean";
+      provenanceTone = provenanceScore !== null && provenanceScore < 60 ? "is-bad" : (provenanceScore !== null && provenanceScore < 90 ? "is-warn" : "is-ok");
+    }
+
+    let suiteRank = 0;
+    if (provenanceTone === "is-bad") suiteRank = 500;
+    else if (triageTone === "is-full") suiteRank = 400;
+    else if (triageTone === "is-skim") suiteRank = 300;
+    else if (triageTone === "is-triaged") suiteRank = 250;
+    else if (triageTone === "is-park") suiteRank = 100;
+    if (hasVisualBook) suiteRank += 40;
+    if (provenanceStatus && provenanceTone !== "is-bad") suiteRank += 30;
+    if (verifiedCount > 0) suiteRank += Math.min(20, verifiedCount);
+
+    const tipLines = [];
+    if (triageTier) {
+      tipLines.push("Triage: " + triageTier + (verifiedCount > 0 ? " (" + verifiedCount + " verified)" : "") + (lensAlignment ? " · Lens " + lensAlignment : ""));
+    } else {
+      tipLines.push("Triage: Untriaged");
+    }
+    if (hasVisualBook) tipLines.push("Visual Book: " + visualBookKind.toUpperCase());
+    if (provenanceStatus) {
+      tipLines.push("Provenance: " + provenanceStatus + (provenanceScore !== null ? " (" + provenanceScore + "/100)" : ""));
+    }
+
+    return {
+      triageTier,
+      triageLabel,
+      triageTone,
+      verifiedCount,
+      lensAlignment,
+      hasVisualBook,
+      visualBookKind,
+      provenanceStatus,
+      provenanceScore,
+      provenanceTone,
+      suiteRank,
+      summaryTip: tipLines.join("\n"),
+    };
+  }
+
+  function buildLocalWriteBridgeUrl(opts) {
+    const port = sanitizeLocalPort(opts && opts.port);
+    return "http://localhost:" + port + "/aporia-atelier/sync-write";
+  }
+
+  function buildObsidianNoteOpenUrl(vaultName, filePath) {
+    const v = String(vaultName || "").trim();
+    const f = String(filePath || "").replace(/\\/g, "/").replace(/^\/+/, "").trim();
+    if (!f) return "";
+    const parts = [];
+    if (v) parts.push("vault=" + encodeURIComponent(v));
+    parts.push("file=" + encodeURIComponent(f));
+    return "obsidian://open?" + parts.join("&");
+  }
+
+  function escapeSyncHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function shouldSyncLiteratureNoteToZotero(settings) {
+    const s = settings && typeof settings === "object" ? settings : {};
+    if (s.enableWriteBackRequests === false) return false;
+    if (s.syncLiteratureNotesBackToZotero === false) return false;
+    const mode = String(s.syncLiteratureNoteMode || "link-and-note").toLowerCase();
+    return mode !== "off";
+  }
+
+  const SYNC_LEGACY_MARK_SLOT = {
+    "hl-yellow": "1",
+    "hl-orange": "2",
+    "hl-red": "3",
+    "hl-green": "4",
+    "hl-blue": "5",
+    "hl-violet": "6",
+    "hl-purple": "6",
+    "hl-magenta": "7",
+    "hl-pink": "7",
+    "hl-gray": "8",
+    "hl-grey": "8",
+    "hl-slate": "8",
+    "hl-white": "9",
+  };
+
+  function buildSyncSlotHexMap(opts) {
+    const map = {};
+    for (let i = 0; i < DEFAULT_SLOTS.length; i++) {
+      map[String(DEFAULT_SLOTS[i].num)] = DEFAULT_SLOTS[i].hex;
+    }
+    const o = opts && typeof opts === "object" ? opts : {};
+    const palSrc = o.palette || o.paletteSlots || o.slots || null;
+    if (palSrc) {
+      if (Array.isArray(palSrc) || (typeof palSrc === "object" && Array.isArray(palSrc.slots))) {
+        const normSlots = normalizePaletteSlots(palSrc);
+        for (let i = 0; i < normSlots.length; i++) {
+          map[String(normSlots[i].num)] = normSlots[i].hex;
+        }
+      } else if (typeof palSrc === "object") {
+        const keys = Object.keys(palSrc);
+        for (let i = 0; i < keys.length; i++) {
+          const m = /^(?:slot-?)?([1-9])$/i.exec(keys[i].trim());
+          if (!m) continue;
+          const v = palSrc[keys[i]];
+          const hexVal = typeof v === "string" ? v : (v && typeof v === "object" ? v.hex : "");
+          if (hexVal) map[m[1]] = normalizeHex(hexVal, map[m[1]]);
+        }
+      }
+    }
+    if (o.slotColors && typeof o.slotColors === "object") {
+      const keys = Object.keys(o.slotColors);
+      for (let i = 0; i < keys.length; i++) {
+        const m = /^(?:slot-?)?([1-9])$/i.exec(keys[i].trim());
+        if (m && o.slotColors[keys[i]]) {
+          map[m[1]] = normalizeHex(o.slotColors[keys[i]], map[m[1]]);
+        }
+      }
+    }
+    return map;
+  }
+
+  function resolveMarkColorFromAttrs(attrs, slotHexMap, hlAlpha) {
+    const s = String(attrs || "");
+    const alpha = /^[0-9a-f]{2}$/i.test(String(hlAlpha || "")) ? String(hlAlpha).toLowerCase() : "80";
+
+    // Identify slot number from data attributes or classes
+    let slotNum = "";
+    const dataSlotM = /\bdata-(?:taxonomy\s*=\s*["']?slot-|tnt-slot\s*=\s*["']?|slot\s*=\s*["']?)([1-9])["']?/i.exec(s);
+    if (dataSlotM) slotNum = dataSlotM[1];
+    if (!slotNum) {
+      const clsSlotM = /\b(?:hl|hltr|ul)-slot-([1-9])\b|\btnt-s([1-9])\b/i.exec(s);
+      if (clsSlotM) slotNum = clsSlotM[1] || clsSlotM[2];
+    }
+    if (!slotNum) {
+      const legM = /\b(hl-(?:yellow|orange|red|green|blue|violet|purple|magenta|pink|gray|grey|slate|white))\b/i.exec(s);
+      if (legM) slotNum = SYNC_LEGACY_MARK_SLOT[legM[1].toLowerCase()] || "";
+    }
+
+    // Check explicit inline background / background-color style
+    const styleM = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(s);
+    if (styleM) {
+      const styleVal = styleM[1] !== undefined ? styleM[1] : styleM[2];
+      const bgM = /(?:^|;)\s*background(?:-color)?\s*:\s*([^;!]+)/i.exec(styleVal);
+      if (bgM) {
+        const rawBg = bgM[1].trim();
+        const hex8M = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(rawBg);
+        if (hex8M) {
+          return { bgColor: "#" + hex8M[1].toLowerCase() + hex8M[2].toLowerCase(), slotNum };
+        }
+        const hex6M = /^#([0-9a-f]{6})$/i.exec(rawBg);
+        if (hex6M) {
+          return { bgColor: "#" + hex6M[1].toLowerCase() + alpha, slotNum };
+        }
+        const hex4M = /^#([0-9a-f])([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(rawBg);
+        if (hex4M) {
+          return {
+            bgColor: ("#" + hex4M[1] + hex4M[1] + hex4M[2] + hex4M[2] + hex4M[3] + hex4M[3] + hex4M[4] + hex4M[4]).toLowerCase(),
+            slotNum,
+          };
+        }
+        const hex3M = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(rawBg);
+        if (hex3M) {
+          return {
+            bgColor: ("#" + hex3M[1] + hex3M[1] + hex3M[2] + hex3M[2] + hex3M[3] + hex3M[3]).toLowerCase() + alpha,
+            slotNum,
+          };
+        }
+        const rgbM = /^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/i.exec(rawBg);
+        if (rgbM) {
+          const baseHex = normalizeHex([Number(rgbM[1]), Number(rgbM[2]), Number(rgbM[3])], "#FFD400").toLowerCase();
+          let aHex = alpha;
+          if (rgbM[4] !== undefined && Number.isFinite(Number(rgbM[4]))) {
+            const aByte = clampByte(Math.round(Math.max(0, Math.min(1, Number(rgbM[4]))) * 255));
+            aHex = toHex2(aByte).toLowerCase();
+          }
+          return { bgColor: baseHex + aHex, slotNum };
+        }
+      }
+    }
+
+    const slotHex = (slotNum && slotHexMap[slotNum]) || slotHexMap["1"] || "#FFD400";
+    return { bgColor: slotHex.toLowerCase() + alpha, slotNum };
+  }
+
+  function isMarkdownTableSeparatorLine(line) {
+    const s = String(line || "").trim();
+    if (!s || s.indexOf("-") === -1) return false;
+    return /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/.test(s) || /^\|\s*:?-{2,}:?\s*\|$/.test(s);
+  }
+
+  function splitMarkdownTableRow(rowLine) {
+    let s = String(rowLine || "").trim();
+    if (s.startsWith("|")) s = s.slice(1);
+    // Strip trailing unescaped pipe without lookbehinds
+    if (s.endsWith("|")) {
+      let bs = 0;
+      for (let k = s.length - 2; k >= 0 && s[k] === "\\"; k--) bs++;
+      if (bs % 2 === 0) s = s.slice(0, -1);
+    }
+    const cells = [];
+    let cur = "";
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === "\\" && i + 1 < s.length && s[i + 1] === "|") {
+        cur += "|";
+        i++;
+      } else if (s[i] === "|") {
+        cells.push(cur.trim());
+        cur = "";
+      } else {
+        cur += s[i];
+      }
+    }
+    cells.push(cur.trim());
+    return cells;
+  }
+
+  function parseBlockquoteDepth(line) {
+    const s = String(line || "");
+    let idx = 0;
+    let depth = 0;
+    const len = s.length;
+    while (idx < len) {
+      while (idx < len && (s[idx] === " " || s[idx] === "\t")) idx++;
+      if (idx < len && s[idx] === ">") {
+        depth++;
+        idx++;
+        if (idx < len && s[idx] === " ") idx++;
+      } else {
+        break;
+      }
+    }
+    return { depth, content: s.slice(idx) };
+  }
+
+  function renderNestedBlockquoteLines(bqLines, inlineFn) {
+    let html = "";
+    let curDepth = 0;
+    let hasParagraph = false;
+    for (let k = 0; k < bqLines.length; k++) {
+      const parsed = parseBlockquoteDepth(bqLines[k]);
+      const targetDepth = Math.min(8, Math.max(1, parsed.depth));
+      while (curDepth < targetDepth) {
+        html += "<blockquote>";
+        curDepth++;
+      }
+      while (curDepth > targetDepth) {
+        html += "</blockquote>";
+        curDepth--;
+      }
+      let txt = parsed.content.trim();
+      if (k === 0 && targetDepth === 1) {
+        txt = txt.replace(/^\[![^\]]+\][+-]?\s*/, "");
+      }
+      if (txt) {
+        html += "<p>" + inlineFn(txt) + "</p>";
+        hasParagraph = true;
+      }
+    }
+    while (curDepth > 0) {
+      html += "</blockquote>";
+      curDepth--;
+    }
+    return hasParagraph ? html : "";
+  }
+
+  function convertObsidianLitNoteToZoteroSyncHtml(markdown, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const obsidianPath = String(o.obsidianPath || "").trim();
+    const openUrl = String(o.openUrl || "").trim();
+    const title = String(o.title || "Obsidian Literature Note").trim();
+    const slotHexMap = buildSyncSlotHexMap(o);
+    const hlAlpha = /^[0-9a-f]{2}$/i.test(String(o.highlightAlpha || "")) ? String(o.highlightAlpha).toLowerCase() : "80";
+    const raw = String(markdown || "").replace(/\r\n?/g, "\n");
+    // Strip YAML frontmatter safely (including optional UTF-8 BOM)
+    const body = raw.replace(/^\uFEFF?---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/, "").trim();
+    const lines = body.split("\n");
+    const htmlParts = [];
+    htmlParts.push("<h2>" + escapeSyncHtml(title) + "</h2>");
+    if (openUrl && /^obsidian:\/\//i.test(openUrl)) {
+      htmlParts.push('<p><a href="' + escapeSyncHtml(openUrl) + '">Open in Obsidian</a>' + (obsidianPath ? " &middot; <code>" + escapeSyncHtml(obsidianPath) + "</code>" : "") + "</p>");
+    }
+    let inList = false;
+    const flushList = () => {
+      if (inList) { htmlParts.push("</ul>"); inList = false; }
+    };
+    const inlineToSafeHtml = (ln) => {
+      // Preserve Note-Taker <mark class="hl-..."> / <span style="color:..."> safely via placeholder tokens before escaping
+      const tokens = [];
+      const tokenize = (htmlFrag) => {
+        const idx = tokens.length;
+        tokens.push(htmlFrag);
+        return "\u0000TOK" + idx + "\u0000";
+      };
+      let work = String(ln || "");
+      // Convert <mark ...>inner</mark> safely while resolving slot/inline colors
+      work = work.replace(/<mark\b([^>]*)>([\s\S]*?)<\/mark>/gi, (_m, attrs, inner) => {
+        const resolved = resolveMarkColorFromAttrs(attrs, slotHexMap, hlAlpha);
+        const slotAttr = resolved.slotNum ? ' data-tnt-slot="' + escapeSyncHtml(resolved.slotNum) + '"' : "";
+        return tokenize('<span style="background-color: ' + resolved.bgColor + ';"' + slotAttr + ">" + escapeSyncHtml(inner.replace(/<[^>]+>/g, "")) + "</span>");
+      });
+      // Convert ==highlight== safely
+      const defaultBg = (slotHexMap["1"] || "#FFD400").toLowerCase() + hlAlpha;
+      work = work.replace(/==([^=\n]+)==/g, (_m, inner) => {
+        return tokenize('<span style="background-color: ' + defaultBg + ';">' + escapeSyncHtml(inner) + "</span>");
+      });
+      // Convert Markdown links [label](url) safely (only http/https/zotero/obsidian)
+      work = work.replace(/\[([^\]]+)\]\(((?:https?|zotero|obsidian):\/\/[^)\s]+)\)/gi, (_m, lbl, href) => {
+        return tokenize('<a href="' + escapeSyncHtml(href) + '">' + escapeSyncHtml(lbl) + "</a>");
+      });
+      // Strip remaining raw HTML comments/tags before escaping
+      work = work.replace(/<!--[\s\S]*?-->/g, "").replace(/<\/?[a-z][^>]*>/gi, "");
+      work = escapeSyncHtml(work);
+      // Basic bold/italic/code
+      work = work.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+      work = work.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+      work = work.replace(/\u0000TOK(\d+)\u0000/g, (_m, idx) => tokens[Number(idx)] || "");
+      return work;
+    };
+    for (let i = 0; i < lines.length && htmlParts.length < 400; i++) {
+      const ln = lines[i].trim();
+      if (!ln || /^<!--.*-->$/.test(ln)) { flushList(); continue; }
+      const hM = /^(#{1,4})\s+(.*)$/.exec(ln);
+      if (hM) {
+        flushList();
+        const lvl = Math.min(4, Math.max(2, hM[1].length + 1));
+        htmlParts.push("<h" + lvl + ">" + inlineToSafeHtml(hM[2]) + "</h" + lvl + ">");
+        continue;
+      }
+      // Markdown pipe table (header row + separator row + 0..N body rows)
+      if (ln.indexOf("|") !== -1 && i + 1 < lines.length && isMarkdownTableSeparatorLine(lines[i + 1])) {
+        flushList();
+        const headerCells = splitMarkdownTableRow(ln);
+        const colCount = Math.max(1, headerCells.length);
+        const thead = "<thead><tr>" + headerCells.map((c) => "<th>" + inlineToSafeHtml(c) + "</th>").join("") + "</tr></thead>";
+        i += 2;
+        const bodyRows = [];
+        while (i < lines.length) {
+          const rowTrim = lines[i].trim();
+          if (!rowTrim || rowTrim.indexOf("|") === -1 || /^(?:#{1,6}\s|>|<!--)/.test(rowTrim)) break;
+          const cells = splitMarkdownTableRow(rowTrim);
+          const padded = [];
+          for (let ci = 0; ci < Math.max(colCount, cells.length); ci++) {
+            padded.push("<td>" + inlineToSafeHtml(cells[ci] || "") + "</td>");
+          }
+          bodyRows.push("<tr>" + padded.join("") + "</tr>");
+          i++;
+        }
+        i--;
+        htmlParts.push("<table>" + thead + "<tbody>" + bodyRows.join("") + "</tbody></table>");
+        continue;
+      }
+      const liM = /^[-*]\s+(.*)$/.exec(ln);
+      if (liM) {
+        if (!inList) { htmlParts.push("<ul>"); inList = true; }
+        htmlParts.push("<li>" + inlineToSafeHtml(liM[1]) + "</li>");
+        continue;
+      }
+      if (/^>/.test(ln)) {
+        flushList();
+        const bqLines = [];
+        while (i < lines.length && /^\s*>/.test(lines[i])) {
+          bqLines.push(lines[i]);
+          i++;
+        }
+        i--;
+        const bqHtml = renderNestedBlockquoteLines(bqLines, inlineToSafeHtml);
+        if (bqHtml) htmlParts.push(bqHtml);
+        continue;
+      }
+      flushList();
+      htmlParts.push("<p>" + inlineToSafeHtml(ln) + "</p>");
+    }
+    flushList();
+    const pathAttr = obsidianPath ? ' data-obsidian-path="' + escapeSyncHtml(obsidianPath) + '"' : "";
+    return '<div data-tnt-sync-zone="1"' + pathAttr + ">" + htmlParts.join("") + "</div>";
+  }
+
+  function classifySyncableSuiteAsset(filePath) {
+    const p = String(filePath || "").replace(/\\/g, "/").trim();
+    if (!p) return null;
+    const low = p.toLowerCase();
+    const base = p.split("/").pop() || p;
+    if (low.includes("_visual_books/") || /(?:^|\/)vsa\s*[—–-]/i.test(p) || low.endsWith(".excalidraw.md")) {
+      return { kind: "visual-book", prefix: "Visual Book — ", title: "Visual Book — " + base.replace(/\.(?:excalidraw\.md|md|svg|pdf)$/i, ""), tag: "aporia-visual-book" };
+    }
+    if (/ai taxonomy summary/i.test(base) || low.includes("_summaries/")) {
+      return { kind: "ai-summary", prefix: "AI Taxonomy Summary — ", title: "AI Taxonomy Summary — " + base.replace(/\.md$/i, ""), tag: "aporia-ai-summary" };
+    }
+    if (low.includes("_constellation_exports/")) {
+      return { kind: "constellation", prefix: "Constellation — ", title: "Constellation — " + base.replace(/\.(?:excalidraw\.md|md|svg|pdf|html)$/i, ""), tag: "aporia-constellation" };
+    }
+    return null;
+  }
+
+  // ── Smart Self-Heal, Error Classification & 5-State Status Helpers ────────
+
+  function normalizeAnnotationPayloadForZotero(payload) {
+    const src = payload && typeof payload === "object" ? payload : {};
+    const out = Object.assign({}, src);
+    if (out.annotationType !== undefined) {
+      const rawType = String(out.annotationType || "highlight").trim().toLowerCase();
+      out.annotationType = (rawType === "underline" || rawType === "note" || rawType === "image" || rawType === "ink")
+        ? rawType
+        : "highlight";
+    }
+    if (out.annotationColor !== undefined && out.annotationColor !== null && String(out.annotationColor).trim() !== "") {
+      out.annotationColor = normalizeHex(out.annotationColor, "#FFD400").toLowerCase();
+    }
+    if (out.annotationSortIndex !== undefined) {
+      const s = String(out.annotationSortIndex || "").trim();
+      if (/^\d{5}\|\d{6}\|\d{5}$/.test(s)) {
+        out.annotationSortIndex = s;
+      } else {
+        const parts = s.split("|");
+        if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p))) {
+          out.annotationSortIndex = parts[0].slice(0, 5).padStart(5, "0") + "|" + parts[1].slice(0, 6).padStart(6, "0") + "|" + parts[2].slice(0, 5).padStart(5, "0");
+        } else {
+          out.annotationSortIndex = "00000|000000|00000";
+        }
+      }
+    }
+    if (out.annotationType && out.annotationType !== "highlight" && out.annotationType !== "underline") {
+      if ("annotationText" in out) out.annotationText = "";
+    }
+    if (out.patch && typeof out.patch === "object") {
+      out.patch = normalizeAnnotationPayloadForZotero(out.patch);
+    }
+    return out;
+  }
+
+  function classifySyncWriteOutcome(res) {
+    const r = res && typeof res === "object" ? res : {};
+    const status = Number(r.status || 0);
+    const parsedJson = r.json && typeof r.json === "object"
+      ? r.json
+      : (!("json" in r) && typeof r.ok === "boolean" ? r : null);
+    const hasStructuredJson = Boolean(
+      parsedJson && (typeof parsedJson.error === "string" || typeof parsedJson.code === "string" || typeof parsedJson.ok === "boolean")
+    );
+    const rawCode = String((parsedJson && parsedJson.code) || r.code || "").trim().toUpperCase();
+    const rawErr = String((parsedJson && parsedJson.error) || r.error || (status ? ("HTTP " + status) : "Network error")).trim();
+
+    if (status >= 200 && status < 300 && (!parsedJson || parsedJson.ok !== false)) {
+      return {
+        ok: true,
+        status,
+        bridgeAlive: true,
+        category: "ok",
+        code: "OK",
+        retryable: false,
+        likelyPluginBug: false,
+        selfHealable: null,
+        error: "",
+      };
+    }
+
+    if (status === 0 || /ECONNREFUSED|ERR_CONNECTION_REFUSED|network|timeout|aborted|fetch failed/i.test(rawErr)) {
+      return {
+        ok: false,
+        status: status || 0,
+        bridgeAlive: false,
+        category: "offline",
+        code: rawCode || "OFFLINE",
+        retryable: true,
+        likelyPluginBug: false,
+        selfHealable: null,
+        error: rawErr || "Zotero Local API unreachable",
+      };
+    }
+
+    // Bare (non-JSON) 404 or 501 means the /aporia-atelier/sync-write endpoint itself is not registered
+    if ((status === 404 || status === 501) && !hasStructuredJson) {
+      return {
+        ok: false,
+        status,
+        bridgeAlive: false,
+        category: "bridge_unavailable",
+        code: "BRIDGE_UNREGISTERED",
+        retryable: true,
+        likelyPluginBug: false,
+        selfHealable: null,
+        error: "Write Bridge endpoint not registered in Zotero (restart Zotero Desktop to activate)",
+      };
+    }
+
+    // Structured JSON response means the Write Bridge IS alive and handled the request!
+    if (status === 429 || status === 503) {
+      return {
+        ok: false,
+        status,
+        bridgeAlive: true,
+        category: "rate_limit",
+        code: rawCode || "TRANSIENT_BUSY",
+        retryable: true,
+        likelyPluginBug: false,
+        selfHealable: null,
+        error: rawErr,
+      };
+    }
+
+    if (status === 412 || rawCode === "VERSION_CONFLICT") {
+      return {
+        ok: false,
+        status: status || 412,
+        bridgeAlive: true,
+        category: "version_conflict",
+        code: rawCode || "VERSION_CONFLICT",
+        retryable: true,
+        likelyPluginBug: false,
+        selfHealable: "refetch_version",
+        error: rawErr,
+      };
+    }
+
+    if (status === 403 || rawCode === "READ_ONLY_LIBRARY" || /read-only/i.test(rawErr)) {
+      return {
+        ok: false,
+        status: status || 403,
+        bridgeAlive: true,
+        category: "read_only",
+        code: rawCode || "READ_ONLY_LIBRARY",
+        retryable: false,
+        likelyPluginBug: false,
+        selfHealable: null,
+        error: rawErr,
+      };
+    }
+
+    if (
+      status === 404 ||
+      /NOT_FOUND/.test(rawCode) ||
+      /not found/i.test(rawErr)
+    ) {
+      return {
+        ok: false,
+        status: status || 404,
+        bridgeAlive: true,
+        category: "not_found",
+        code: rawCode || "ITEM_NOT_FOUND",
+        retryable: false,
+        likelyPluginBug: false,
+        selfHealable: "relocate_scope",
+        error: rawErr,
+      };
+    }
+
+    const isAnnotationSchemaErr =
+      rawCode === "INVALID_DATA" ||
+      /Invalid annotation color|ZoteroInvalidDataError|annotationText|sortIndex/i.test(rawErr);
+
+    if (isAnnotationSchemaErr) {
+      return {
+        ok: false,
+        status: status || 400,
+        bridgeAlive: true,
+        category: "schema_bug",
+        code: rawCode || "INVALID_DATA",
+        retryable: false,
+        likelyPluginBug: true,
+        selfHealable: "normalize_annotation",
+        error: rawErr,
+      };
+    }
+
+    if (status >= 400 && status < 500) {
+      return {
+        ok: false,
+        status,
+        bridgeAlive: true,
+        category: "schema_bug",
+        code: rawCode || "BAD_REQUEST",
+        retryable: false,
+        likelyPluginBug: true,
+        selfHealable: null,
+        error: rawErr,
+      };
+    }
+
+    return {
+      ok: false,
+      status: status || 500,
+      bridgeAlive: true,
+      category: "server_bug",
+      code: rawCode || "INTERNAL_ERROR",
+      retryable: false,
+      likelyPluginBug: true,
+      selfHealable: null,
+      error: rawErr,
+    };
+  }
+
+  function isLibraryDeltaUnchanged(prevLib, prevCursor, itemsRes) {
+    const cursor = Number(prevCursor || 0);
+    if (!Number.isFinite(cursor) || cursor <= 0) return false;
+    if (!prevLib || !Array.isArray(prevLib.items) || !Array.isArray(prevLib.collections)) return false;
+    if (!itemsRes || !itemsRes.ok || itemsRes.truncated) return false;
+    if (Array.isArray(itemsRes.items) && itemsRes.items.length > 0) return false;
+    const lmv = Number(itemsRes.lastModifiedVersion || 0);
+    if (!Number.isFinite(lmv) || lmv <= 0) return Boolean(itemsRes.notModified);
+    // Strict equality: a lower server version (e.g. Zotero backup restore/profile switch) must trigger a full resync
+    return lmv === cursor;
+  }
+
+  const SYNC_SAFE_UPPER_WORDS = new Set([
+    "CONFLICT", "READONLY", "NOTFOUND", "INTERNAL", "REJECTED", "DISABLED",
+    "PROTOCOL", "ENDPOINT", "RESPONSE", "METADATA", "DATABASE", "SETTINGS",
+    "LOCATION", "OVERFLOW", "MISMATCH", "BADVALUE", "NOACCESS", "TIMEDOUT",
+    "UNLINKED", "REDIRECT", "FINISHED", "ACCEPTED", "MODIFIED", "REQUIRED",
+  ]);
+  const SYNC_SAFE_QUOTED_RE = /^(?:#[0-9A-Fa-f]{6}|<(?:path|redacted|KEY|SECRET|email|url)>|[a-z0-9._:/-]{1,28})$/;
+
+  function sanitizeSyncErrorMessageForReport(rawMsg) {
+    let s = String(rawMsg || "Unknown sync error").trim();
+    // Prevent code-fence breakouts and collapse newlines first
+    s = s.replace(/`{3,}/g, "'''").replace(/~{3,}/g, "~ ~ ~").replace(/<!--/g, "‹!--").replace(/-->/g, "-- >").replace(/[\r\n]+/g, " ");
+    // Strip obsidian://, zotero://, and file:/// URIs
+    s = s.replace(/obsidian:\/\/[^\s"'`]+/gi, "obsidian://<redacted>");
+    s = s.replace(/zotero:\/\/[^\s"'`]+/gi, "zotero://<redacted>");
+    s = s.replace(/file:\/\/\/[^\s"'`]+/gi, "file:///<redacted>");
+    // Strip Zotero numeric user/group IDs in URLs or routes
+    s = s.replace(/\/(users|groups)\/\d+/gi, "/$1/<id>");
+    // Strip URL basic auth credentials and private Tailscale/LAN/RFC1918 URLs
+    s = s.replace(/(https?:\/\/)[^/\s@"'`]+@/gi, "$1<SECRET>@");
+    s = s.replace(
+      /https?:\/\/(?:[^\s/"'`]*\.ts\.net|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})(?::\d+)?[^\s"'`]*/gi,
+      "<url>"
+    );
+    // Strip emails
+    s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<email>");
+    // Strip API keys, Bearer/Basic/Zotero-API-Key headers, AWS/GitHub/Google/Groq/xAI/Perplexity/HF tokens, JWTs, query/field secrets
+    s = s.replace(/\b(Bearer|Basic|Zotero-API-Key)\s*[:=]?\s*[0-9A-Za-z._~+/=-]{8,}/gi, "$1 <SECRET>");
+    s = s.replace(
+      /(^|[^A-Za-z0-9])(?:sk-(?:ant-|proj-|or-v1-|live-|test-)?[A-Za-z0-9_-]{8,}|gsk_[0-9A-Za-z_]{16,}|(?:xai|pplx)-[0-9A-Za-z_-]{16,}|hf_[0-9A-Za-z]{16,}|gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{16,}|AIza[0-9A-Za-z_-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})(?![A-Za-z0-9])/g,
+      "$1<SECRET>"
+    );
+    s = s.replace(/([?&](?:key|api_key|apikey|token|secret)=)[^&\s"'`]+/gi, "$1<SECRET>");
+    s = s.replace(/((?:frontierApiKey|fastApiKey|apiKey|api_key|zoteroApiKey|githubToken)\s*[:=]\s*["']?)[^\s"',;})]+/gi, "$1<SECRET>");
+    // Preserve known safe local bridge API routes before generic POSIX path redaction
+    const preservedRoutes = [];
+    s = s.replace(/\/(?:aporia-atelier|connector|api)\/[A-Za-z0-9/_-]+/g, (route) => {
+      const tok = `\u0000ROUTE${preservedRoutes.length}\u0000`;
+      preservedRoutes.push(route);
+      return tok;
+    });
+    // Strip UNC network shares, Windows drive paths, home-relative, and POSIX paths
+    s = s.replace(
+      /\\\\[A-Za-z0-9._-]+\\(?:[^\s"'`:;,)]| (?![A-Za-z]:[\\/]|(?:and|or|vs|while|during|failed|error)\b)(?=[A-Za-z0-9._(-]))+/g,
+      "<path>"
+    );
+    s = s.replace(
+      /\b[A-Za-z]:[\\/](?![\\/])(?:[^\s"'`\\/:;,)]+(?: (?![A-Za-z]:[\\/]|(?:and|or|vs|while|during|failed|error)\b)[A-Za-z0-9._()-]+)*[\\/])*[^\s"'`\\/:;,)]+(?: (?![A-Za-z]:[\\/]|(?:and|or|vs|while|during|failed|error)\b)[A-Za-z0-9._()-]+)*/g,
+      "<path>"
+    );
+    s = s.replace(
+      /~\/(?:[^\s"'`:;,)]| (?![A-Za-z]:[\\/]|(?:and|or|vs|while|during|failed|error)\b)(?=[A-Za-z0-9._(-]))+/g,
+      "<path>"
+    );
+    s = s.replace(
+      /\/(?:home|Users|mnt|var|etc|opt|tmp|media|run|srv|private|Volumes)\/(?:[^\s"'`:;,)]| (?![A-Za-z]:[\\/]|(?:and|or|vs|while|during|failed|error)\b)(?=[A-Za-z0-9._(-]))+/g,
+      "<path>"
+    );
+    s = s.replace(/(?:\/[A-Za-z0-9._-]+){2,}/g, "<path>");
+    if (preservedRoutes.length) {
+      s = s.replace(/\u0000ROUTE(\d+)\u0000/g, (_, idx) => preservedRoutes[Number(idx)] || "");
+    }
+    // Redact quoted strings unless matching explicit safe technical literals (hex colors, placeholders, route/action tokens)
+    const scrubQuoted = (openQ, inner, closeQ) => {
+      if (SYNC_SAFE_QUOTED_RE.test(inner)) return `${openQ}${inner}${closeQ}`;
+      return `${openQ}<redacted>${closeQ}`;
+    };
+    s = s.replace(/"([^"\n]*)"/g, (_, inner) => scrubQuoted('"', inner, '"'));
+    s = s.replace(/'([^'\n]*)'/g, (_, inner) => scrubQuoted("'", inner, "'"));
+    s = s.replace(/“([^”\n]*)”/g, (_, inner) => scrubQuoted("“", inner, "”"));
+    // Strip 8-char uppercase Zotero item keys (preserving known English/HTTP status words)
+    s = s.replace(/\b[A-Z0-9]{8}\b/g, (m) => (SYNC_SAFE_UPPER_WORDS.has(m) ? m : "<KEY>"));
+    const extScrubber =
+      typeof globalThis !== "undefined"
+        ? (globalThis.AtelierOrganonCore && typeof globalThis.AtelierOrganonCore.scrubDiagnosticText === "function"
+            ? globalThis.AtelierOrganonCore.scrubDiagnosticText
+            : globalThis.AporiaPipelineGuideCore && typeof globalThis.AporiaPipelineGuideCore.scrubDiagnosticText === "function"
+            ? globalThis.AporiaPipelineGuideCore.scrubDiagnosticText
+            : null)
+        : null;
+    if (extScrubber) {
+      const res = extScrubber(s);
+      s = typeof res === "string" ? res : res && typeof res.text === "string" ? res.text : s;
+    }
+    return s.replace(/`{3,}/g, "'''").slice(0, 180);
+  }
+
+  function buildScrubbedSyncBugReport(errors, meta) {
+    const list = Array.isArray(errors) ? errors : [];
+    const m = meta && typeof meta === "object" ? meta : {};
+    const safeToken = (val, fallback) => {
+      const clean = String(val || "").replace(/[^a-zA-Z0-9._:-]/g, "").slice(0, 48);
+      return clean || fallback;
+    };
+    const bySig = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i] || {};
+      const errObj = e.error && typeof e.error === "object" ? e.error : e;
+      const status = Number(errObj.status || 0);
+      const code = safeToken(String(errObj.code || "ERROR").toUpperCase(), "ERROR");
+      const action = safeToken(String(errObj.action || e.bucket || "sync-write"), "sync-write");
+      const cleanMsg = sanitizeSyncErrorMessageForReport(errObj.message || errObj.error || "Sync write rejected");
+      const sig = `${action}|${status}|${code}|${cleanMsg}`;
+      if (!bySig.has(sig)) {
+        bySig.set(sig, { action, status, code, message: cleanMsg, count: 1, likelyPluginBug: Boolean(errObj.likelyPluginBug) });
+      } else {
+        bySig.get(sig).count += 1;
+      }
+    }
+    const groups = Array.from(bySig.values());
+    const primary = groups[0] || { action: "sync-write", status: 500, code: "ERROR", message: "Zotero sync write failed", count: 1 };
+    const activeIssue = `Zotero Desk sync error (${primary.code}${primary.status ? " HTTP " + primary.status : ""}): ${primary.message}`;
+    const lines = [
+      "Automated scrubbed diagnostics from Zotero Desk 2-Way Sync:",
+      `- Plugin Version: v${String(m.pluginVersion || PLUGIN_VERSION)}`,
+      `- Zotero Local API (:${Number(m.localPort) || 23119}): ${m.localOnline ? "Online" : "Offline"}`,
+      `- Zotero Write Bridge (/aporia-atelier/sync-write): ${m.writeBridgeOnline ? ("Online" + (m.writeBridgeVersion ? " v" + m.writeBridgeVersion : "")) : "Offline"}`,
+      `- Failed Queue Entries: ${list.length} (${groups.length} distinct signature(s))`,
+      "",
+      "Error Signatures (zero vault paths, note titles, or quotes included):",
+    ];
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      lines.push(`- [${g.count}x] action=${g.action} status=${g.status} code=${g.code} msg="${g.message}"`);
+    }
+    return {
+      activeIssue: activeIssue.slice(0, 140),
+      promptText: lines.join("\n"),
+      fingerprint: groups.map((g) => `${g.action}:${g.status}:${g.code}`).sort().join(";"),
+      groups,
+    };
+  }
+
+  function resolveStatusBarState(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const port = Number(o.port) || ZOTERO_LOCAL_DEFAULT_PORT;
+    const isSyncing = Boolean(o.isSyncing);
+    const isQuietSync = Boolean(o.isQuietSync);
+    const online = Boolean(o.online);
+    const wbOnline = Boolean(o.writeBridgeOnline);
+    const queuedCount = Math.max(0, Number(o.queuedCount) || 0);
+    const errorCount = Math.max(0, Number(o.errorCount) || 0);
+    const bugErrorCount = Math.max(0, Number(o.bugErrorCount) || 0);
+    const unmatchedCount = Math.max(0, Number(o.unmatchedCount) || 0);
+    const hasWebApiFallback = Boolean(o.hasWebApiFallback);
+    const topError = String(o.topError || "").trim();
+    const wbVer = String(o.writeBridgeVersion || "").trim();
+    const wbTag = wbOnline
+      ? ` · Local 2-Way Write Bridge Ready${wbVer ? " (v" + wbVer + ")" : ""}`
+      : (hasWebApiFallback ? " · Web API Write-Back Ready" : " · Read-Only");
+
+    if (isSyncing && !isQuietSync) {
+      return {
+        state: "syncing",
+        statusBarClass: "is-syncing",
+        dotClass: "is-cyan",
+        headerPillClass: "is-syncing",
+        headerLabel: "Syncing",
+        label: `Zotero :${port} · Syncing…`,
+        tooltip: `Zotero Local HTTP API (localhost:${port}) — Syncing…${wbTag} · Left-click: Sync Settings · Right-click: Menu`,
+      };
+    }
+
+    if (errorCount > 0) {
+      const reasonPart = topError ? ` (${topError.slice(0, 96)})` : "";
+      const unmatchedPart = unmatchedCount > 0 ? ` · ${unmatchedCount} unmatched` : "";
+      const bugHint = bugErrorCount > 0
+        ? " · Left-click: Inspect & Report via Suite Doctor"
+        : " · Left-click: Inspect & Resolve Queue";
+      return {
+        state: "error",
+        statusBarClass: "is-error",
+        dotClass: "is-red",
+        headerPillClass: "is-error",
+        headerLabel: `Error (${errorCount})`,
+        label: `Zotero :${port} · ${errorCount} error${errorCount === 1 ? "" : "s"}`,
+        tooltip: `Zotero Sync Error (localhost:${port}) — ${errorCount} edit(s) could not sync${unmatchedPart}${reasonPart}${wbTag}${bugHint} · Right-click: Menu`,
+      };
+    }
+
+    if (!online) {
+      if (queuedCount > 0) {
+        return {
+          state: "queued",
+          statusBarClass: "is-pending",
+          dotClass: "is-yellow",
+          headerPillClass: "is-outdated",
+          headerLabel: `Queued (${queuedCount})`,
+          label: `Zotero :${port} · Offline (${queuedCount} queued)`,
+          tooltip: `Zotero Local HTTP API Offline (localhost:${port}) — ${queuedCount} local edit(s) safely queued until Zotero opens · Left-click: Sync Settings · Right-click: Sync & Menu`,
+        };
+      }
+      return {
+        state: "offline",
+        statusBarClass: "is-offline",
+        dotClass: "is-offline",
+        headerPillClass: "is-offline",
+        headerLabel: "Offline",
+        label: `Zotero :${port} · Offline`,
+        tooltip: `Zotero Local HTTP API Offline (localhost:${port}) — Left-click: Sync Settings · Right-click: Sync & Menu`,
+      };
+    }
+
+    if (queuedCount > 0) {
+      return {
+        state: "queued",
+        statusBarClass: "is-pending",
+        dotClass: "is-yellow",
+        headerPillClass: "is-outdated",
+        headerLabel: `Sync (${queuedCount})`,
+        label: `Zotero :${port} · ${queuedCount} queued`,
+        tooltip: `Zotero Local HTTP API (localhost:${port}) — ${queuedCount} local edit(s) queued to push${wbTag} · Left-click: Sync Settings · Right-click: Sync & Menu`,
+      };
+    }
+
+    return {
+      state: "ok",
+      statusBarClass: "is-ok",
+      dotClass: "is-green",
+      headerPillClass: "is-ok",
+      headerLabel: "Synced",
+      label: `Zotero :${port}${wbOnline ? " · 2-Way" : " · Online"}`,
+      tooltip: `Zotero Local HTTP API Online (localhost:${port})${wbTag} · Left-click: Sync Settings · Right-click: Sync & Menu`,
+    };
+  }
+
   return {
     PLUGIN_ID,
     PLUGIN_NAME,
@@ -1944,6 +5569,7 @@
     SYNC_END,
     AI_SUMMARY_START,
     AI_SUMMARY_END,
+    extractRowSuiteSignals,
     DEFAULT_SLOTS,
     DEFAULT_SOFT_SLOT,
     DIALECTICAL_RELATIONS,
@@ -1969,6 +5595,9 @@
     computeNextDeltaCursor,
     loadAllPaginated,
     buildZoteroUri,
+    buildObsidianPdfUri,
+    formatCompactPdfRect,
+    parseCompactPdfRect,
     parseZoteroUri,
     parseObsidianProtocolParams,
     extractYear,
@@ -2002,10 +5631,16 @@
     buildTagPatchPayload,
     buildCollectionPatchPayload,
     buildDcRelationPatchPayload,
+    buildDcRelationRemovePayload,
+    buildItemCollectionHierarchy,
     isVisualBookAttachment,
     pickPrimaryPdfAttachment,
     formatDualPdfLabel,
     getItemTypeMeta,
+    resolveZoteroRowIconSpec,
+    resolveTwirlDisplayColor,
+    organizeItemAnnotationsForDesk,
+    buildVisibleDeskSubrows,
     buildCollectionTree,
     collectDescendantCollectionKeys,
     filterLibraryRows,
@@ -2015,5 +5650,56 @@
     parseObsidianOpenUrl,
     extractNoteTitleSnippet,
     classifyAttachmentBadge,
+    mergeClientRectsToPdfRects,
+    formatAnnotationQuoteMarkdown,
+    buildSandboxDemoPdfBytes,
+    buildSandboxDemoAnnotations,
+    formatHighlightSortIndex,
+    buildReaderAnnotationRecord,
+    sanitizeAnnotationPatch,
+    applyAnnotationOverrideToItem,
+    mergeAttachmentAnnotations,
+    findPdfTextMatches,
+    formatCompactDate,
+    formatCompactDateTime,
+    extractNotePreviewParts,
+    buildAllNotesIndex,
+    filterNotesList,
+    resolveRelatedItems,
+    NOTES_START,
+    NOTES_END,
+    parseHtmlTree,
+    extractDataAnnotationMeta,
+    formatAnnotationWithHighlight,
+    convertInlineMarkdownToSafeHtml,
+    convertNoteHtmlToMarkdown,
+    collectPendingLocalChildNotes,
+    mergeNoteOverridesIntoIndex,
+    extractReflowParagraphsFromTextItems,
+    sanitizeObsidianTag,
+    getSyncNoteButtonSpec,
+    resolvePublicApiKeyArgs,
+    filterCollectionTreeNodes,
+    SUITE_COMPANION_DEFS,
+    getInstalledSuiteCompanions,
+    extractPdfAttachmentsForHygiene,
+    computeUnifiedHygieneSummary,
+    normalizeSentinelCohortItems,
+    pickPdfReaderTabTitle,
+    computeShiftRangeIds,
+    collectCollectionDescendantKeys,
+    resolveAnnotationPdfPage,
+    mapSavedSearchKeysToTopItems,
+    buildLocalWriteBridgeUrl,
+    buildObsidianNoteOpenUrl,
+    shouldSyncLiteratureNoteToZotero,
+    convertObsidianLitNoteToZoteroSyncHtml,
+    classifySyncableSuiteAsset,
+    normalizeAnnotationPayloadForZotero,
+    classifySyncWriteOutcome,
+    isLibraryDeltaUnchanged,
+    sanitizeSyncErrorMessageForReport,
+    buildScrubbedSyncBugReport,
+    resolveStatusBarState,
   };
 });

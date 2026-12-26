@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 300" width="920" height="300" role="img" aria-label="Zotero Desk Native In-Tab PDF Reader, WYSIWYG Zotero Notes, Visual Import Template Studio, and Layer 4 Provenance Drawer">
+  <defs>
+    <linearGradient id="tzs-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#080b12"/>
+      <stop offset="1" stop-color="#111827"/>
+    </linearGradient>
+  </defs>
+  <rect width="920" height="300" rx="14" fill="url(#tzs-bg)" stroke="#24324a" stroke-width="1.5"/>
+
+  <rect x="20" y="16" width="880" height="44" rx="9" fill="#0f172a" stroke="#1e293b"/>
+  <circle cx="42" cy="38" r="8" fill="#ef4444"/>
+  <text x="58" y="34" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700">Zotero Desk (Layer 0 · v1.18.0) — Native PDF Reader, WYSIWYG Notes &amp; Visual Template Studio</text>
+  <text x="58" y="50" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="11">Direct Zotero 7–10 Local HTTP API (localhost:23119) · Personal, Group, Saved Searches &amp; Trash · Zero ZotLit/ZotFlow dependency</text>
+  <rect x="766" y="26" width="120" height="24" rx="12" fill="#1e1b4b" stroke="#7c3aed"/>
+  <text x="826" y="42" text-anchor="middle" fill="#c4b5fd" font-family="system-ui, -apple-system, sans-serif" font-size="10" font-weight="700">APORIA ATELIER</text>
+
+  <!-- Card 1: Native In-Tab PDF Reader & WYSIWYG Notes -->
+  <rect x="20" y="74" width="276" height="206" rx="11" fill="#0f172a" stroke="#ef4444" stroke-opacity="0.55"/>
+  <text x="36" y="98" fill="#fca5a5" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.8">1 · IN-TAB PDF &amp; WYSIWYG NOTES</text>
+  <text x="36" y="118" fill="#f1f5f9" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Read &amp; Code Inside Obsidian</text>
+  <rect x="36" y="132" width="244" height="58" rx="7" fill="#111827" stroke="#334155"/>
+  <text x="48" y="150" fill="#fde047" font-family="monospace" font-size="10.5">Alt+1..9 Highlight / Area / Ink</text>
+  <text x="48" y="166" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10.5">Aa Paper Themes (OLED / Sepia / Light)</text>
+  <text x="48" y="181" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="10">2-Way Live Zotero Annotation Queue</text>
+  <rect x="36" y="200" width="244" height="46" rx="7" fill="#172554" stroke="#38bdf8"/>
+  <text x="48" y="218" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700">WYSIWYG Zotero Child Notes</text>
+  <text x="48" y="235" fill="#bae6fd" font-family="system-ui, -apple-system, sans-serif" font-size="10">Edit Zotero HTML notes + push edits live</text>
+  <text x="36" y="268" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="10">Zero external PDF app switching required</text>
+
+  <path d="M 302 177 L 318 177" stroke="#ef4444" stroke-width="2" stroke-linecap="round"/>
+  <polygon points="318,172 326,177 318,182" fill="#ef4444"/>
+
+  <!-- Card 2: Visual Import Template Studio -->
+  <rect x="332" y="74" width="256" height="206" rx="11" fill="#0f172a" stroke="#a78bfa" stroke-opacity="0.55"/>
+  <text x="348" y="98" fill="#c4b5fd" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.8">2 · VISUAL TEMPLATE STUDIO</text>
+  <text x="348" y="118" fill="#f1f5f9" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Surgical Anti-Overwrite Sync</text>
+  <rect x="348" y="132" width="224" height="84" rx="8" fill="#111827" stroke="#334155"/>
+  <text x="358" y="150" fill="#a78bfa" font-family="monospace" font-size="10.5">{{citekey}} · {{title}} · {{doi}}</text>
+  <text x="358" y="168" fill="#6ee7b7" font-family="monospace" font-size="10">&lt;!-- TNT_SYNC_START --&gt;</text>
+  <text x="358" y="184" fill="#e2e8f0" font-family="monospace" font-size="10">&gt; [!tnt-4] Findings ^ann-9F2A</text>
+  <text x="358" y="200" fill="#6ee7b7" font-family="monospace" font-size="10">&lt;!-- TNT_SYNC_END --&gt;</text>
+  <text x="348" y="238" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10.5">Highlight-preserving HTML -&gt; Markdown</text>
+  <text x="348" y="254" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="10">User prose &amp; ^block-ids never overwritten</text>
+
+  <path d="M 594 177 L 610 177" stroke="#ef4444" stroke-width="2" stroke-linecap="round"/>
+  <polygon points="610,172 618,177 610,182" fill="#ef4444"/>
+
+  <!-- Card 3: Suite Column, Provenance Drawer & Hygiene Sentinel -->
+  <rect x="624" y="74" width="276" height="206" rx="11" fill="#0f172a" stroke="#34d399" stroke-opacity="0.55"/>
+  <text x="640" y="98" fill="#6ee7b7" font-family="system-ui, -apple-system, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.8">3 · SUITE &amp; HYGIENE SENTINEL</text>
+  <text x="640" y="118" fill="#f1f5f9" font-family="system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700">Live Provenance &amp; Diagnostics</text>
+  <rect x="640" y="132" width="244" height="44" rx="7" fill="#064e3b" stroke="#34d399"/>
+  <text x="652" y="150" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700">Suite Column &amp; Action Menu</text>
+  <text x="652" y="166" fill="#a7f3d0" font-family="system-ui, -apple-system, sans-serif" font-size="10">1-click Triage · Visual Book · Radar · Audit</text>
+  <rect x="640" y="186" width="244" height="44" rx="7" fill="#111827" stroke="#fbbf24"/>
+  <text x="652" y="204" fill="#fcd34d" font-family="system-ui, -apple-system, sans-serif" font-size="11" font-weight="700">Embedded Layer 4 Provenance</text>
+  <text x="652" y="220" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10">DOI Retraction Watch &amp; quote health rings</text>
+  <text x="640" y="252" fill="#cbd5e1" font-family="system-ui, -apple-system, sans-serif" font-size="10.5">+ Library Hygiene Sentinel &amp; E-Ink Snapping</text>
+  <text x="640" y="268" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="10">+ Dual-PDF Dialectical Pair Split View</text>
+</svg>

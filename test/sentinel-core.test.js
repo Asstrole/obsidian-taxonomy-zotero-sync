@@ -1,0 +1,335 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const sentinel = require("../src/core/sentinel-core.js");
+
+test("toApa7SentenceCase converts Title Case while preserving acronyms, colons, em-dashes, and proper nouns", () => {
+  const r = sentinel.toApa7SentenceCase(
+    "NFT Authenticity in the Metaverse: An fMRI Study of Kantian Aesthetics and AI Art."
+  );
+  assert.equal(r.changed, true);
+  assert.equal(
+    r.proposed,
+    "NFT authenticity in the Metaverse: An fMRI study of Kantian aesthetics and AI art"
+  );
+  assert.ok(r.issues.includes("trailing-period"));
+  assert.ok(r.issues.includes("title-case"));
+
+  const allCaps = sentinel.toApa7SentenceCase("BLOCKCHAIN PROVENANCE IN CONTEMPORARY ART: PART II");
+  assert.equal(allCaps.changed, true);
+  assert.equal(allCaps.issues.includes("all-caps"), true);
+  assert.match(allCaps.proposed, /^Blockchain provenance/);
+
+  const alreadyOk = sentinel.toApa7SentenceCase("Art and authenticity: Behavioral and eye-movement analyses");
+  assert.equal(alreadyOk.changed, false);
+  assert.deepEqual(alreadyOk.issues, []);
+
+  const custom = sentinel.toApa7SentenceCase("Exploring Sketchnoting with MyBrandTool in Education", {
+    extraProperNouns: ["MyBrandTool"],
+  });
+  assert.equal(custom.proposed, "Exploring sketchnoting with MyBrandTool in education");
+
+  const emDash = sentinel.toApa7SentenceCase("Digital Objects — Reassessing Authenticity in Web3");
+  assert.equal(emDash.proposed, "Digital objects — Reassessing authenticity in Web3");
+
+  const pronounAndSpacedQ = sentinel.toApa7SentenceCase("Can I Trust You ? Photo Elicitation Methods");
+  assert.equal(pronounAndSpacedQ.proposed, "Can I trust you ? Photo elicitation methods");
+});
+
+test("lintApa7Title detects metadata gaps on scholarly item types", () => {
+  const res = sentinel.lintApa7Title({
+    id: "users/0:A1",
+    key: "A1",
+    itemType: "journalArticle",
+    title: "Visual Perception of Digital Art",
+    creators: "",
+    year: "",
+    doi: "",
+    publicationTitle: "",
+  });
+  assert.equal(res.titleChanged, true);
+  assert.ok(res.metadataGaps.includes("missing-year"));
+  assert.ok(res.metadataGaps.includes("missing-creators"));
+  assert.ok(res.metadataGaps.includes("missing-venue"));
+  assert.equal(res.severity, "warn");
+});
+
+test("detectPreprintSource identifies arXiv, PsyArXiv, bioRxiv, SSRN and ignores regular CSHL papers", () => {
+  const arx = sentinel.detectPreprintSource({
+    id: "users/0:P1",
+    key: "P1",
+    itemType: "journalArticle",
+    title: "Eye tracking in virtual galleries",
+    doi: "10.48550/arXiv.2401.12345",
+    url: "https://arxiv.org/abs/2401.12345",
+  });
+  assert.equal(arx.isPreprint, true);
+  assert.equal(arx.server, "arXiv");
+  assert.equal(arx.preprintId, "2401.12345");
+  assert.match(arx.lookupUrl, /^https:\/\/api\.crossref\.org\/works\?query\.title=/);
+
+  const psy = sentinel.detectPreprintSource({
+    itemType: "preprint",
+    title: "Authenticity judgments in online markets",
+    doi: "10.31234/osf.io/abc12",
+  });
+  assert.equal(psy.isPreprint, true);
+  assert.equal(psy.server, "PsyArXiv");
+
+  const regularCshl = sentinel.detectPreprintSource({
+    itemType: "journalArticle",
+    title: "Standard genome study",
+    doi: "10.1101/gr.123456.120",
+    publicationTitle: "Genome Research",
+  });
+  assert.equal(regularCshl.isPreprint, false);
+});
+
+test("parsePublishedUpgradeCandidate matches Crossref and OpenAlex candidates and skips preprints", () => {
+  const orig = {
+    title: "Art and authenticity: Behavioral and eye-movement analyses",
+    doi: "10.31234/osf.io/xyz99",
+  };
+  const crJson = {
+    message: {
+      items: [
+        {
+          type: "posted-content",
+          DOI: "10.31234/osf.io/xyz99",
+          title: ["Art and authenticity: Behavioral and eye-movement analyses"],
+          "container-title": ["PsyArXiv"],
+        },
+        {
+          type: "journal-article",
+          DOI: "10.1037/aca0000026",
+          title: ["Art and authenticity: Behavioral and eye-movement analyses"],
+          "container-title": ["Psychology of Aesthetics, Creativity, and the Arts"],
+          volume: "9",
+          issue: "4",
+          page: "391-405",
+          publisher: "APA",
+          issued: { "date-parts": [[2015]] },
+        },
+      ],
+    },
+  };
+  const crMatch = sentinel.parsePublishedUpgradeCandidate(crJson, "crossref", orig);
+  assert.ok(crMatch);
+  assert.equal(crMatch.doi, "10.1037/aca0000026");
+  assert.equal(crMatch.year, "2015");
+  assert.ok(crMatch.similarity >= 0.99);
+
+  const plan = sentinel.planPreprintUpgradeMerge(
+    { itemType: "preprint", doi: "10.31234/osf.io/xyz99", publicationTitle: "PsyArXiv" },
+    crMatch
+  );
+  assert.equal(plan.updates.itemType, "journalArticle");
+  assert.equal(plan.updates.doi, "10.1037/aca0000026");
+  assert.equal(plan.extraLine, "Preprint-DOI: 10.31234/osf.io/xyz99");
+  assert.ok(plan.preserved.includes("annotations"));
+  assert.ok(plan.preserved.includes("notes"));
+
+  const oaJson = {
+    results: [
+      {
+        type: "article",
+        doi: "https://doi.org/10.1037/aca0000026",
+        display_name: "Art and authenticity: Behavioral and eye-movement analyses",
+        publication_year: 2015,
+        biblio: { volume: "9", issue: "4", first_page: "391", last_page: "405" },
+        primary_location: {
+          source: {
+            display_name: "Psychology of Aesthetics, Creativity, and the Arts",
+            host_organization_name: "American Psychological Association",
+          },
+        },
+      },
+    ],
+  };
+  const oaMatch = sentinel.parsePublishedUpgradeCandidate(oaJson, "openalex", orig);
+  assert.ok(oaMatch);
+  assert.equal(oaMatch.pages, "391-405");
+});
+
+test("auditLibraryHygiene computes duplicates, missing PDFs, APA issues, preprints, and bounded score", () => {
+  const items = [
+    {
+      id: "users/0:1", key: "1", libraryScope: "users/0", itemType: "journalArticle",
+      title: "Authenticity In Digital Art Markets", creators: "Smith, J.", year: "2024",
+      doi: "10.1000/dup1", publicationTitle: "Art Journal", hasPdf: true,
+    },
+    {
+      id: "groups/1:2", key: "2", libraryScope: "groups/1", itemType: "journalArticle",
+      title: "Authenticity in digital art markets", creators: "Smith, J.", year: "2024",
+      doi: "https://doi.org/10.1000/DUP1", publicationTitle: "Art Journal", hasPdf: false,
+    },
+    {
+      id: "users/0:3", key: "3", libraryScope: "users/0", itemType: "book",
+      title: "Ways of seeing digital images", creators: "Berger, A.", year: "2022",
+      doi: "", hasPdf: false,
+    },
+    {
+      id: "users/0:4", key: "4", libraryScope: "users/0", itemType: "book",
+      title: "Ways of Seeing Digital Images!", creators: "Berger, A.", year: "2022",
+      doi: "", hasPdf: true,
+    },
+    {
+      id: "users/0:5", key: "5", libraryScope: "users/0", itemType: "preprint",
+      title: "Early preprint on gaze tracking", creators: "Lee, K.", year: "2026",
+      doi: "10.48550/arXiv.2601.00001", hasPdf: true,
+    },
+  ];
+  const rep = sentinel.auditLibraryHygiene(items);
+  assert.equal(rep.summary.totalItems, 5);
+  assert.equal(rep.duplicateDois.length, 1);
+  assert.equal(rep.duplicateTitleYears.length, 1); // Berger pair (DOI dup pair skipped)
+  assert.equal(rep.summary.preprintCount, 1);
+  assert.equal(rep.summary.missingPdfCount, 2);
+  assert.ok(rep.summary.apaCount >= 1);
+  assert.ok(rep.summary.healthScore >= 0 && rep.summary.healthScore <= 100);
+
+  const md = sentinel.formatHygieneReportMD(rep, { date: "2026-12-20" });
+  assert.match(md, /# Library Sentinel Hygiene Report/);
+  assert.match(md, /APA 7 Title Fixes/);
+});
+
+test("buildOpenAlexFrontierUrl and formatFrontierDigestMD produce valid Markdown checklist", () => {
+  const url = sentinel.buildOpenAlexFrontierUrl("NFT authenticity", { fromDate: "2026-11-20", perPage: 10 });
+  assert.match(url, /^https:\/\/api\.openalex\.org\/works\?filter=from_publication_date:2026-11-20/);
+  assert.match(url, /search=NFT%20authenticity/);
+
+  const md = sentinel.formatFrontierDigestMD(
+    [
+      {
+        display_name: "Provenance cues in virtual exhibitions",
+        publication_year: 2026,
+        doi: "https://doi.org/10.1234/test2026",
+        cited_by_count: 3,
+        authorships: [{ author: { display_name: "A. Researcher" } }],
+        primary_location: { source: { display_name: "Journal of Visual Culture" } },
+        open_access: { oa_url: "https://example.org/paper.pdf" },
+      },
+    ],
+    { query: "NFT authenticity", date: "2026-12-20" }
+  );
+  assert.match(md, /- \[ \] \*\*Provenance cues in virtual exhibitions\*\*/);
+  assert.match(md, /\[OA PDF\]\(https:\/\/example\.org\/paper\.pdf\)/);
+  assert.match(md, /\[DOI\]\(https:\/\/doi\.org\/10\.1234\/test2026\)/);
+});
+
+test("Citation Chaser helpers parse refs, build bare lookup URLs, normalize candidates, and plan imports", () => {
+  assert.equal(sentinel.CORE_VERSION, "1.1.0");
+
+  const parsedDoi = sentinel.parseSelectedReferenceText(
+    "[14] Newman, G. E., & Bloom, P. (2012). Art and authen-\nticity: The importance of originals in judgments of value. doi:10.1037/a0026035."
+  );
+  assert.equal(parsedDoi.doi, "10.1037/a0026035");
+  assert.equal(parsedDoi.year, "2012");
+  assert.equal(parsedDoi.firstAuthor, "Newman");
+  assert.match(parsedDoi.cleaned, /authenticity/);
+  assert.equal(parsedDoi.hasIdentifier, true);
+
+  const parsedArxiv = sentinel.parseSelectedReferenceText("12. Sato, K. (2025). Visual gaze in XR galleries. arXiv:2501.12345v2 PMID: 38123456 ISBN-13: 978-0-14-312774-1");
+  assert.equal(parsedArxiv.arxivId, "2501.12345v2");
+  assert.equal(parsedArxiv.pmid, "38123456");
+  assert.equal(parsedArxiv.isbn, "9780143127741");
+
+  const urls = sentinel.buildCitationChaserLookupUrls(parsedDoi, { mailto: "reader@example.org" });
+  assert.equal(urls.crossrefUrl, "https://api.crossref.org/works/10.1037/a0026035?mailto=reader%40example.org");
+  assert.equal(urls.openAlexUrl, "https://api.openalex.org/works/https://doi.org/10.1037/a0026035?mailto=reader%40example.org");
+  assert.equal(urls.arxivUrl, "");
+
+  const arxUrls = sentinel.buildCitationChaserLookupUrls(parsedArxiv);
+  assert.equal(arxUrls.arxivUrl, "https://export.arxiv.org/api/query?id_list=2501.12345v2");
+
+  const crCand = sentinel.parseCitationChaserCandidate({
+    message: {
+      type: "journal-article",
+      title: ["Art and authenticity"],
+      "container-title": ["Journal of Experimental Psychology: General"],
+      volume: "141",
+      issue: "3",
+      page: "558-569",
+      DOI: "10.1037/a0026035",
+      issued: { "date-parts": [[2012]] },
+      author: [{ given: "George E.", family: "Newman" }, { given: "Paul", family: "Bloom" }],
+      link: [{ URL: "https://example.org/newman2012.pdf", "content-type": "application/pdf" }],
+    },
+  }, "crossref");
+  assert.equal(crCand.itemType, "journalArticle");
+  assert.equal(crCand.creators.length, 2);
+  assert.equal(crCand.oaPdfUrl, "https://example.org/newman2012.pdf");
+
+  const oaCand = sentinel.parseCitationChaserCandidate({
+    display_name: "Art and authenticity",
+    type: "article",
+    doi: "https://doi.org/10.1037/a0026035",
+    publication_year: 2012,
+    biblio: { volume: "141", issue: "3", first_page: "558", last_page: "569" },
+    authorships: [{ author: { display_name: "George E. Newman" } }],
+    primary_location: { source: { display_name: "JEP: General" } },
+    best_oa_location: { pdf_url: "https://oa.example.org/paper.pdf" },
+  }, "openalex");
+  assert.equal(oaCand.oaPdfUrl, "https://oa.example.org/paper.pdf");
+  assert.equal(oaCand.pages, "558-569");
+
+  assert.equal(
+    sentinel.buildUnpaywallLookupUrl("10.1037/a0026035", "reader@example.org"),
+    "https://api.unpaywall.org/v2/10.1037/a0026035?email=reader%40example.org"
+  );
+  assert.equal(sentinel.buildUnpaywallLookupUrl("10.1037/a0026035", ""), "");
+  assert.equal(
+    sentinel.extractUnpaywallPdfUrl({ best_oa_location: { url_for_pdf: "https://up.example.org/oa.pdf" } }),
+    "https://up.example.org/oa.pdf"
+  );
+
+  const plan = sentinel.planZoteroImportItem(crCand, { citingItemUri: "http://zotero.org/users/1/items/AAA111", linkDcRelation: true });
+  assert.equal(plan.itemType, "journalArticle");
+  assert.equal(plan.fields.DOI, "10.1037/a0026035");
+  assert.deepEqual(plan.dcRelationTargets, ["http://zotero.org/users/1/items/AAA111"]);
+  assert.equal(plan.oaPdfUrl, "https://example.org/newman2012.pdf");
+});
+
+test("W2-FA-51: APA 7 sentence-case preserves Unicode accented initials, LaTeX math, dotted initialisms/degrees, and lowercase meta- compounds", () => {
+  assert.equal(
+    sentinel.toApa7SentenceCase("Über die Ästhetik: Ein Beitrag zur Phänomenologie").proposed,
+    "Über die ästhetik: Ein beitrag zur phänomenologie"
+  );
+  assert.equal(
+    sentinel.toApa7SentenceCase("L'Étranger: Études sur l'Authenticité").proposed,
+    "L'étranger: Études sur l'authenticité"
+  );
+  assert.equal(
+    sentinel.toApa7SentenceCase("An U.S.A. and U.K. Study of Ph.D. Programs").proposed,
+    "An U.S.A. and U.K. study of Ph.D. programs"
+  );
+  assert.equal(
+    sentinel.toApa7SentenceCase("Comparing Ed.D. and M.D. Outcomes in the U.S.A.").proposed,
+    "Comparing Ed.D. and M.D. outcomes in the U.S.A."
+  );
+  assert.equal(
+    sentinel.toApa7SentenceCase("Quantum $E = mc^2$ and $\\text{LaTeX}$ Models").proposed,
+    "Quantum $E = mc^2$ and $\\text{LaTeX}$ models"
+  );
+  assert.equal(
+    sentinel.toApa7SentenceCase("Display Math $$\\sum_{i=1}^N X_i$$ in Qualitative Coding").proposed,
+    "Display math $$\\sum_{i=1}^N X_i$$ in qualitative coding"
+  );
+  assert.equal(
+    sentinel.toApa7SentenceCase("A Meta-Analysis of Social Media").proposed,
+    "A meta-analysis of social media"
+  );
+  assert.equal(
+    sentinel.toApa7SentenceCase("A Meta-Ethnography and Meta-Synthesis of Meta-Cognitive Meta-Theory").proposed,
+    "A meta-ethnography and meta-synthesis of meta-cognitive meta-theory"
+  );
+  // Standalone Meta brand remains capitalized
+  assert.equal(
+    sentinel.toApa7SentenceCase("Privacy Governance at Meta Platforms").proposed,
+    "Privacy governance at Meta platforms"
+  );
+  // Accented ALL-CAPS detection
+  const accentedCaps = sentinel.toApa7SentenceCase("ÜBER DIE ÄSTHETIK: EIN BEITRAG");
+  assert.ok(accentedCaps.issues.includes("all-caps"));
+  assert.equal(accentedCaps.proposed, "Über die ästhetik: Ein beitrag");
+});

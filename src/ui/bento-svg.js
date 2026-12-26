@@ -12,6 +12,34 @@ function mountSvg(host, svgMarkup) {
     const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
     const svgRoot = parsed && parsed.documentElement;
     if (svgRoot && svgRoot.nodeName && svgRoot.nodeName.toLowerCase() === "svg") {
+      const docUrlBase = String((doc && doc.URL) || "").split("#")[0];
+      const baseUriBase = String((doc && doc.baseURI) || "").split("#")[0];
+      if (
+        docUrlBase &&
+        baseUriBase &&
+        docUrlBase !== baseUriBase &&
+        doc &&
+        typeof doc.createElementNS === "function" &&
+        typeof XMLSerializer === "function" &&
+        String(svgMarkup).indexOf("url(#") !== -1
+      ) {
+        const ns = "http://www.w3.org/2000/svg";
+        const wrap = doc.createElementNS(ns, "svg");
+        for (const a of ["viewBox", "width", "height", "role", "aria-label", "aria-hidden", "class"]) {
+          if (svgRoot.hasAttribute(a)) wrap.setAttribute(a, svgRoot.getAttribute(a));
+        }
+        const vbRaw = String(svgRoot.getAttribute("viewBox") || "").trim();
+        const vb = vbRaw ? vbRaw.split(/[\s,]+/) : ["0", "0", svgRoot.getAttribute("width") || "76", svgRoot.getAttribute("height") || "46"];
+        const img = doc.createElementNS(ns, "image");
+        img.setAttribute("x", vb[0] || "0");
+        img.setAttribute("y", vb[1] || "0");
+        img.setAttribute("width", vb[2] || "100%");
+        img.setAttribute("height", vb[3] || "100%");
+        img.setAttribute("href", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svgRoot)));
+        wrap.appendChild(img);
+        host.appendChild(wrap);
+        return;
+      }
       host.appendChild(doc.importNode(svgRoot, true));
     }
   } catch (_err) {
@@ -23,6 +51,8 @@ function mountSvg(host, svgMarkup) {
  * Canonical 76x46 Zotero Brand Crimson Red Bento SVG logo (#cc2936 -> #991b1b)
  * matching 00_ASSTROLE_SUITE_BENTO_UI_DESIGN_SYSTEM.md.
  */
+let _svgUid = 0;
+
 function renderSyncLogoBentoSVG(theme) {
   const isLight = theme === "light";
   const bg = isLight ? "#f8fafc" : "#0b101b";
@@ -32,7 +62,8 @@ function renderSyncLogoBentoSVG(theme) {
   const acc = isLight ? "#b91c1c" : "#cc2936";
   const ok = isLight ? "#059669" : "#34d399";
   const sky = isLight ? "#0284c7" : "#38bdf8";
-  const gradId = "tzs-logo-hub-" + (isLight ? "light" : "dark");
+  const uid = ++_svgUid;
+  const gradId = "tzs-logo-hub-" + (isLight ? "light" : "dark") + "-" + uid;
 
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Zotero Desk logo">',
@@ -41,11 +72,10 @@ function renderSyncLogoBentoSVG(theme) {
     "</linearGradient></defs>",
     '<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="' + bg + '" stroke="' + stroke + '" stroke-width="1"/>',
     '<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#' + gradId + ')"/>',
-    // Crisp translucent Z-sync glyph inside hub tile
-    '<path d="M12.5 14.5 H25.5 L12.5 29.5 H25.5" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
-    '<circle cx="12.5" cy="14.5" r="1.8" fill="#ffffff" opacity="0.9"/>',
-    '<circle cx="25.5" cy="29.5" r="1.8" fill="#ffffff" opacity="0.9"/>',
-    '<path d="M19 33.8 H25.2 M23 31.8 L25.4 33.8 L23 35.8" fill="none" stroke="#ffffff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.72"/>',
+    // Crisp translucent Z glyph centered inside hub tile
+    '<path d="M12.5 15.5 H25.5 L12.5 30.5 H25.5" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    '<circle cx="12.5" cy="15.5" r="1.8" fill="#ffffff" opacity="0.9"/>',
+    '<circle cx="25.5" cy="30.5" r="1.8" fill="#ffffff" opacity="0.9"/>',
     // Bezier signal conduits + midpoint node
     '<path d="M33 15.5 C36.5 15.5 36.5 11.5 40 11.5 M33 23 L40 23 M33 30.5 C36.5 30.5 36.5 34.5 40 34.5" fill="none" stroke="' + acc + '" stroke-width="1.25" stroke-linecap="round" opacity="0.86"/>',
     '<circle cx="36.2" cy="23" r="1.4" fill="' + acc + '"/>',
@@ -80,7 +110,8 @@ function renderTabBannerSVG(tabId, theme) {
   const sky = "#38bdf8";
   const violet = "#a78bfa";
   const amber = "#fbbf24";
-  const gId = "tzs-bn-" + String(tabId || "sync") + "-" + (isLight ? "l" : "d");
+  const uid = ++_svgUid;
+  const gId = "tzs-bn-" + String(tabId || "sync") + "-" + (isLight ? "l" : "d") + "-" + uid;
 
   const defs = '<defs><linearGradient id="' + gId + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cc2936"/><stop offset="1" stop-color="#991b1b"/></linearGradient></defs>';
   const frame = '<rect x="0.5" y="0.5" width="143" height="55" rx="9" fill="' + bg + '" stroke="' + stroke + '"/>';
@@ -147,6 +178,26 @@ function renderTabBannerSVG(tabId, theme) {
     ].join("");
   }
 
+  if (tabId === "hygiene") {
+    const teal = isLight ? "#0d9488" : "#14b8a6";
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="Library Sentinel hygiene audit banner">',
+      defs, frame,
+      '<path d="M28 10 L44 16 V28 C44 37.5 36.8 43.2 28 46.5 C19.2 43.2 12 37.5 12 28 V16 Z" fill="' + card + '" stroke="' + teal + '" stroke-width="1.6"/>',
+      '<path d="M21 28.5 L26 33.5 L35.5 22.5" fill="none" stroke="' + ok + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<rect x="54" y="10" width="80" height="10" rx="3.5" fill="' + card + '" stroke="' + teal + '" stroke-opacity="0.58"/>',
+      '<rect x="60" y="13.7" width="44" height="2.6" rx="1.3" fill="' + muted + '" opacity="0.78"/>',
+      '<circle cx="125" cy="15" r="2.4" fill="' + ok + '"/>',
+      '<rect x="54" y="23" width="80" height="10" rx="3.5" fill="' + card + '" stroke="' + amber + '" stroke-opacity="0.58"/>',
+      '<rect x="60" y="26.7" width="38" height="2.6" rx="1.3" fill="' + amber + '" opacity="0.78"/>',
+      '<circle cx="125" cy="28" r="2.4" fill="' + amber + '"/>',
+      '<rect x="54" y="36" width="80" height="10" rx="3.5" fill="' + card + '" stroke="' + sky + '" stroke-opacity="0.58"/>',
+      '<rect x="60" y="39.7" width="50" height="2.6" rx="1.3" fill="' + sky + '" opacity="0.75"/>',
+      '<circle cx="125" cy="41" r="2.4" fill="' + teal + '"/>',
+      "</svg>",
+    ].join("");
+  }
+
   if (tabId === "migration") {
     return [
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="Non-destructive legacy migration banner">',
@@ -187,9 +238,144 @@ function renderTabBannerSVG(tabId, theme) {
   ].join("");
 }
 
+function renderAporiaAtelierEmblemSVG(theme, size) {
+  const isLight = theme === "light";
+  const sz = Number(size) || 16;
+  const ring = isLight ? "#4F46E5" : "#6366F1";
+  const spark = isLight ? "#7C3AED" : "#A78BFA";
+  const apex = isLight ? "#6D28D9" : "#8B5CF6";
+  const bar = isLight ? "#5B21B6" : "#7C3AED";
+  const nodeStroke = isLight ? "#DDD6FE" : "#C4B5FD";
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="' + sz + '" height="' + sz + '" role="img" aria-label="Aporia Atelier">',
+    '<path d="M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2" fill="none" stroke="' + ring + '" stroke-width="1.75" stroke-linecap="round"/>',
+    '<circle cx="22.3" cy="5.7" r="1.5" fill="' + spark + '"/>',
+    '<path d="M 8.6 20.4 L 14 7.0 L 19.4 20.4" fill="none" stroke="' + apex + '" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/>',
+    '<line x1="10.6" y1="15.8" x2="17.4" y2="15.8" stroke="' + bar + '" stroke-width="1.45" stroke-linecap="round"/>',
+    '<circle cx="14" cy="15.8" r="1.75" fill="' + bar + '" stroke="' + nodeStroke + '" stroke-width="0.9"/>',
+    "</svg>",
+  ].join("");
+}
+
+function renderSentinelLogoBentoSVG(theme) {
+  const isLight = theme === "light";
+  const bg = isLight ? "#f8fafc" : "#0b101b";
+  const cell = isLight ? "#ffffff" : "#111827";
+  const stroke = isLight ? "#cbd5e1" : "#24324a";
+  const muted = isLight ? "#64748b" : "#94a3b8";
+  const teal = isLight ? "#0d9488" : "#14b8a6";
+  const ok = isLight ? "#059669" : "#34d399";
+  const amber = isLight ? "#d97706" : "#fbbf24";
+  const sky = isLight ? "#0284c7" : "#38bdf8";
+  const uid = ++_svgUid;
+  const gradId = "tzs-sent-grad-" + (isLight ? "light" : "dark") + "-" + uid;
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="56" height="34" role="img" aria-label="Library Sentinel logo">',
+    '<defs><linearGradient id="' + gradId + '" x1="0" y1="0" x2="1" y2="1">',
+    '<stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#059669"/>',
+    "</linearGradient></defs>",
+    '<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="' + bg + '" stroke="' + stroke + '" stroke-width="1"/>',
+    '<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#' + gradId + ')"/>',
+    '<path d="M19 13 L27.5 16.2 V22.5 C27.5 27.8 23.9 31.4 19 33 C14.1 31.4 10.5 27.8 10.5 22.5 V16.2 Z" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round"/>',
+    '<path d="M15 22.8 L17.8 25.6 L23.2 19.8" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    '<path d="M33 15.5 C36.5 15.5 36.5 11.5 40 11.5 M33 23 L40 23 M33 30.5 C36.5 30.5 36.5 34.5 40 34.5" fill="none" stroke="' + teal + '" stroke-width="1.25" stroke-linecap="round" opacity="0.86"/>',
+    '<circle cx="36.2" cy="23" r="1.4" fill="' + teal + '"/>',
+    '<rect x="40" y="5" width="31" height="10.5" rx="3.5" fill="' + cell + '" stroke="' + teal + '" stroke-opacity="0.58"/>',
+    '<rect x="43.5" y="9" width="16.5" height="2.6" rx="1.3" fill="' + muted + '" opacity="0.72"/>',
+    '<circle cx="65.8" cy="10.25" r="2.2" fill="' + ok + '"/>',
+    '<rect x="40" y="17.75" width="31" height="10.5" rx="3.5" fill="' + cell + '" stroke="' + amber + '" stroke-opacity="0.58"/>',
+    '<rect x="43.5" y="21.75" width="14.5" height="2.6" rx="1.3" fill="' + amber + '" opacity="0.8"/>',
+    '<circle cx="65.8" cy="23" r="2.2" fill="' + amber + '"/>',
+    '<rect x="40" y="30.5" width="31" height="10.5" rx="3.5" fill="' + cell + '" stroke="' + sky + '" stroke-opacity="0.58"/>',
+    '<rect x="43.5" y="34.5" width="18" height="2.6" rx="1.3" fill="' + sky + '" opacity="0.75"/>',
+    '<circle cx="65.8" cy="35.75" r="2.2" fill="' + teal + '"/>',
+    "</svg>",
+  ].join("");
+}
+
+function renderSyncSettingsBentoSVG(theme, status) {
+  const isLight = theme === "light";
+  const st = status || {};
+  const localOnline = Boolean(st.localOnline);
+  const wbOnline = Boolean(st.writeBridgeOnline);
+  const autoOn = st.autoSyncOn !== false;
+  const litOn = st.litNoteSyncOn !== false;
+  const pending = Math.max(0, Number(st.pendingCount) || 0);
+  const errorCount = Math.max(0, Number(st.errorCount) || 0);
+  const queued = st.queuedCount !== undefined ? Math.max(0, Number(st.queuedCount) || 0) : Math.max(0, pending - errorCount);
+  const bg = isLight ? "#f8fafc" : "#0b101b";
+  const card = isLight ? "#ffffff" : "#111827";
+  const stroke = isLight ? "#cbd5e1" : "#24324a";
+  const txt = isLight ? "#0f172a" : "#f8fafc";
+  const muted = isLight ? "#475569" : "#94a3b8";
+  const ok = isLight ? "#059669" : "#34d399";
+  const warn = isLight ? "#d97706" : "#fbbf24";
+  const crimson = isLight ? "#b91c1c" : "#f87171";
+  const violet = isLight ? "#6d28d9" : "#a78bfa";
+  const sky = isLight ? "#0284c7" : "#38bdf8";
+  const uid = ++_svgUid;
+  const gObs = "tzs-ss-obs-" + uid;
+  const gZot = "tzs-ss-zot-" + uid;
+  const bridgeCol = wbOnline ? ok : (localOnline ? warn : crimson);
+  const bridgeLabel = wbOnline ? "LOCAL BRIDGE :23119" : (localOnline ? "READ-ONLY :23119" : "OFFLINE · QUEUED");
+  const queueCol = errorCount > 0 ? crimson : (queued > 0 ? warn : ok);
+  const queueLabel = errorCount > 0
+    ? (errorCount + " ERROR" + (errorCount === 1 ? "" : "S"))
+    : (queued > 0 ? (queued + " QUEUED") : "ALL SYNCED");
+
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 104" width="100%" height="104" role="img" aria-label="Zotero Desk 2-Way Auto-Sync Architecture">',
+    "<defs>",
+    '<linearGradient id="' + gObs + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7c3aed"/><stop offset="100%" stop-color="#4f46e5"/></linearGradient>',
+    '<linearGradient id="' + gZot + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#cc2936"/><stop offset="100%" stop-color="#991b1b"/></linearGradient>',
+    "</defs>",
+    '<rect x="1" y="1" width="638" height="102" rx="11" fill="' + bg + '" stroke="' + stroke + '"/>',
+    // Left tile: Obsidian Vault
+    '<rect x="14" y="14" width="186" height="76" rx="9" fill="' + card + '" stroke="' + violet + '" stroke-opacity="0.58"/>',
+    '<rect x="24" y="24" width="32" height="32" rx="7" fill="url(#' + gObs + ')"/>',
+    '<path d="M40 31 L48 39 L40 49 L32 39 Z" fill="none" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round"/>',
+    '<text x="64" y="36" fill="' + txt + '" font-size="12" font-weight="700" font-family="Inter,system-ui,sans-serif">Obsidian Vault</text>',
+    '<text x="64" y="51" fill="' + muted + '" font-size="10" font-family="Inter,system-ui,sans-serif">PDF Reader · Notes · Assets</text>',
+    '<rect x="24" y="65" width="74" height="16" rx="8" fill="' + (autoOn ? ok : muted) + '" fill-opacity="0.16" stroke="' + (autoOn ? ok : muted) + '" stroke-opacity="0.55"/>',
+    '<text x="61" y="76" text-anchor="middle" fill="' + (autoOn ? ok : muted) + '" font-size="8.8" font-weight="700" font-family="ui-monospace,monospace">' + (autoOn ? "AUTO ON" : "MANUAL") + "</text>",
+    '<rect x="104" y="65" width="86" height="16" rx="8" fill="' + (litOn ? sky : muted) + '" fill-opacity="0.16" stroke="' + (litOn ? sky : muted) + '" stroke-opacity="0.55"/>',
+    '<text x="147" y="76" text-anchor="middle" fill="' + (litOn ? sky : muted) + '" font-size="8.8" font-weight="700" font-family="ui-monospace,monospace">' + (litOn ? "LIT SYNC ON" : "LIT OPT-OUT") + "</text>",
+    // Bidirectional conduits left <-> center
+    '<path d="M200 40 L234 40 M228 35 L234 40 L228 45" fill="none" stroke="' + sky + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    '<path d="M234 64 L200 64 M206 59 L200 64 L206 69" fill="none" stroke="' + ok + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    // Center tile: 2-Way Bridge Hub
+    '<rect x="236" y="14" width="168" height="76" rx="9" fill="' + card + '" stroke="' + bridgeCol + '" stroke-opacity="0.72"/>',
+    '<circle cx="252" cy="31" r="4" fill="' + bridgeCol + '"/>',
+    '<text x="262" y="34.5" fill="' + bridgeCol + '" font-size="9.5" font-weight="800" font-family="ui-monospace,monospace">' + bridgeLabel + "</text>",
+    '<text x="320" y="53" text-anchor="middle" fill="' + txt + '" font-size="11.5" font-weight="700" font-family="Inter,system-ui,sans-serif">2-Way Sync Engine</text>',
+    '<rect x="266" y="63" width="108" height="17" rx="8.5" fill="' + queueCol + '" fill-opacity="0.16" stroke="' + queueCol + '" stroke-opacity="0.6"/>',
+    '<text x="320" y="74.5" text-anchor="middle" fill="' + queueCol + '" font-size="9" font-weight="700" font-family="ui-monospace,monospace">' + queueLabel + "</text>",
+    // Bidirectional conduits center <-> right
+    '<path d="M404 40 L438 40 M432 35 L438 40 L432 45" fill="none" stroke="' + sky + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    '<path d="M438 64 L404 64 M410 59 L404 64 L410 69" fill="none" stroke="' + ok + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    // Right tile: Zotero 7-10
+    '<rect x="440" y="14" width="186" height="76" rx="9" fill="' + card + '" stroke="' + crimson + '" stroke-opacity="0.58"/>',
+    '<rect x="450" y="24" width="32" height="32" rx="7" fill="url(#' + gZot + ')"/>',
+    '<path d="M459 33 H473 L459 47 H473" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    '<text x="490" y="36" fill="' + txt + '" font-size="12" font-weight="700" font-family="Inter,system-ui,sans-serif">Zotero 7–10 DB</text>',
+    '<text x="490" y="51" fill="' + muted + '" font-size="10" font-family="Inter,system-ui,sans-serif">Personal &amp; Group Libraries</text>',
+    '<circle cx="458" cy="73" r="3" fill="#FFD400"/>',
+    '<circle cx="468" cy="73" r="3" fill="#F19837"/>',
+    '<circle cx="478" cy="73" r="3" fill="#FF6666"/>',
+    '<circle cx="488" cy="73" r="3" fill="#5FB236"/>',
+    '<circle cx="498" cy="73" r="3" fill="#2EA8E5"/>',
+    '<circle cx="508" cy="73" r="3" fill="#9956BE"/>',
+    '<text x="520" y="76" fill="' + muted + '" font-size="9.2" font-family="ui-monospace,monospace">9-Slot + Sync Zone</text>',
+    "</svg>",
+  ].join("");
+}
+
 module.exports = {
   getUiTheme,
   mountSvg,
   renderSyncLogoBentoSVG,
+  renderSentinelLogoBentoSVG,
+  renderSyncSettingsBentoSVG,
   renderTabBannerSVG,
+  renderAporiaAtelierEmblemSVG,
 };
