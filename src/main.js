@@ -4307,6 +4307,10 @@ function destroyInspectorNoteEditor(hostView, flushPlugin) {
   if (hostView._activeNoteEditor && typeof hostView._activeNoteEditor.destroy === "function") {
     hostView._activeNoteEditor.destroy();
   }
+  if (hostView._slimNoteDestroyPop && typeof hostView._slimNoteDestroyPop === "function") {
+    try { hostView._slimNoteDestroyPop(); } catch (_err) {}
+  }
+  hostView._slimNoteDestroyPop = null;
   hostView._activeNoteEditor = null;
   hostView._activeNoteId = null;
   hostView._noteEditorEl = null;
@@ -4453,24 +4457,136 @@ function renderEditableZoteroNote(plugin, containerEl, readingNoteObj, options) 
 
   destroyInspectorNoteEditor(hostView, plugin);
   const full = containerEl.createDiv({ cls: "tzs-note-full-pane" + (isStandaloneTab ? " is-standalone-tab" : "") });
-  const fHead = full.createDiv({ cls: "tzs-note-full-head" });
-  if (!isStandaloneTab && state) {
-    const backLbl = (!readingFromLegacyChild && state.readingReturnMode === "notes") ? "← Back to Notes" : "← Back to Item";
-    const backBtn = fHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: backLbl });
-    backBtn.addEventListener("click", () => {
-      destroyInspectorNoteEditor(hostView, plugin);
-      state.readingNote = null;
-      if (readingFromLegacyChild && plugin.browserState) {
-        plugin.browserState.selectedSubItemKey = null;
-      } else {
-        state.mode = state.readingReturnMode || "notes";
-      }
-      onRefresh();
-      if (typeof plugin.refreshSyncViews === "function") plugin.refreshSyncViews();
+  const exportedMdFile = typeof plugin.findExportedVaultNote === "function" ? plugin.findExportedVaultNote(readingNoteObj.key) : null;
+  let fHead;
+  let statusPill;
+  if (isStandaloneTab) {
+    const noteDoc = getSafeDoc(full);
+    const noteTheme = plugin.getEffectiveTheme ? plugin.getEffectiveTheme(noteDoc) : "dark";
+    const allRowsForNote = plugin.getSyncMatrixRows();
+    const parentRow = readingNoteObj.parentItemId
+      ? allRowsForNote.find((r) => r.id === readingNoteObj.parentItemId)
+      : null;
+    const parentPrefix = parentRow
+      ? (parentRow.citekey ? "@" + parentRow.citekey : (parentRow.creators || parentRow.title || parentRow.key))
+      : "";
+    const noteChipSpec = exportedMdFile
+      ? {
+          path: exportedMdFile.path,
+          label: exportedMdFile.path,
+          icon: "file-text",
+        }
+      : {
+          path: (parentPrefix ? parentPrefix + " / " : "") + (readingNoteObj.title || "Zotero Note"),
+          label: (parentPrefix ? parentPrefix + " / " : "") + (readingNoteObj.title || "Zotero Note"),
+          icon: "sticky-note",
+          copyText: readingNoteObj.selectUri || readingNoteObj.title || "",
+          tip:
+            (parentPrefix ? parentPrefix + " · " : "") +
+            (readingNoteObj.title || "Zotero Note") +
+            " · Click to select item in Zotero Desk · Right-click or Alt+click to copy Zotero URI",
+          onClick: () => plugin.showNoteInLibrary(readingNoteObj),
+        };
+    const slimUhead = renderUnifiedHeader(full, plugin.app, {
+      variant: "slim",
+      extraClass: "tzs-note-slim-uhead",
+      tone: "zotero",
+      stageId: "l0",
+      selfTarget: "zotero-note",
+      theme: noteTheme,
+      navView: hostView,
+      pathChip: noteChipSpec,
+      onOpenCompanion: (target, sb) => {
+        if (target === "zotero-desk") {
+          plugin.openCommandCenter("sync", undefined, sb);
+          return;
+        }
+        plugin.openSuiteCompanion(target, parentRow || null, sb);
+      },
     });
+    if (hostView) {
+      hostView._slimNoteDestroyPop = slimUhead.destroyPop || null;
+    }
+    fHead = slimUhead.subrowEl;
+    const slimRight = slimUhead.rightEl;
+    if (typeof appendBetaBadge === "function") {
+      appendBetaBadge(slimRight, plugin.app, {
+        sourcePluginId: "taxonomy-zotero-sync",
+        sourcePluginName: "Zotero Note Editor",
+      });
+    }
+    appendSuiteDoctorButton(slimRight, plugin.app, {
+      compact: true,
+      sourcePluginId: "taxonomy-zotero-sync",
+      sourcePluginName: "Zotero Note Editor",
+    });
+    const noteGuideBtn = slimRight.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+    noteGuideBtn.setAttribute("aria-label", "Open Zotero Desk & Note Editor Visual Guide");
+    mountGuideQuestionIcon(noteGuideBtn, 13);
+    setObsTip(noteGuideBtn, "Open Zotero Desk & Note Editor Visual Guide");
+    noteGuideBtn.addEventListener("click", () => plugin.openQuickGuideModal(noteGuideBtn, "overview"));
+    const noteOrb = slimRight.createEl("button", { type: "button", cls: "tzs-aa-mark is-icon-only" });
+    bento.mountSvg(noteOrb, bento.renderAporiaAtelierEmblemSVG(noteTheme, 16));
+    bindTzsAporiaClick(noteOrb, plugin.app, "Aporia Atelier · Zotero Note Editor");
+    if (hostView && typeof openWorkspaceMoreMenu === "function") {
+      const paneMoreBtn = slimRight.createEl("button", {
+        type: "button",
+        cls: "aa-ws-nav-btn",
+        attr: { "aria-label": "More options (note & pane actions)" },
+      });
+      applyIcon(paneMoreBtn, "more-vertical", "⋮");
+      setObsTip(paneMoreBtn, "More options (note & pane actions)");
+      paneMoreBtn.addEventListener("click", (ev) => {
+        const extraNoteItems = [
+          {
+            title: "Show Note in Zotero Desk Library",
+            icon: "library",
+            onClick: () => plugin.showNoteInLibrary(readingNoteObj),
+          },
+        ];
+        if (exportedMdFile) {
+          extraNoteItems.push({
+            title: "Open Exported Vault Note (.md)",
+            icon: "file-text",
+            onClick: () => plugin.openFileInObsidianPane(exportedMdFile, "tab"),
+          });
+        }
+        if (readingNoteObj.selectUri) {
+          extraNoteItems.push({
+            title: "Open Note in Zotero Desktop",
+            icon: "external-link",
+            onClick: () => plugin.openZoteroTarget(readingNoteObj.selectUri),
+          });
+        }
+        openWorkspaceMoreMenu(plugin.app, hostView, ev, {
+          Menu: typeof Menu === "function" ? Menu : undefined,
+          anchorEl: paneMoreBtn,
+          sourcePluginId: "taxonomy-zotero-sync",
+          sourcePluginName: "Zotero Note Editor",
+          onOpenGuide: () => plugin.openQuickGuideModal(paneMoreBtn, "overview"),
+          items: extraNoteItems,
+        });
+      });
+    }
+  } else {
+    fHead = full.createDiv({ cls: "tzs-note-full-head" });
+    if (state) {
+      const backLbl = (!readingFromLegacyChild && state.readingReturnMode === "notes") ? "← Back to Notes" : "← Back to Item";
+      const backBtn = fHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: backLbl });
+      backBtn.addEventListener("click", () => {
+        destroyInspectorNoteEditor(hostView, plugin);
+        state.readingNote = null;
+        if (readingFromLegacyChild && plugin.browserState) {
+          plugin.browserState.selectedSubItemKey = null;
+        } else {
+          state.mode = state.readingReturnMode || "notes";
+        }
+        onRefresh();
+        if (typeof plugin.refreshSyncViews === "function") plugin.refreshSyncViews();
+      });
+    }
   }
   fHead.createSpan({ cls: "tzs-type-pill is-type-csv", text: "NOTE" });
-  const exportedMdFile = typeof plugin.findExportedVaultNote === "function" ? plugin.findExportedVaultNote(readingNoteObj.key) : null;
   if (exportedMdFile) {
     const mdBadge = fHead.createEl("button", { type: "button", cls: "tzs-type-pill is-type-md", text: "MD" });
     setObsTip(mdBadge, "Open exported Obsidian note: " + exportedMdFile.path);
@@ -4479,7 +4595,7 @@ function renderEditableZoteroNote(plugin, containerEl, readingNoteObj, options) 
       plugin.openFileInObsidianPane(exportedMdFile, "tab");
     });
   }
-  const statusPill = fHead.createSpan({
+  statusPill = fHead.createSpan({
     cls: "tzs-note-status-pill" + (readingNoteObj._localEdited ? " is-edited" : ""),
     text: readingNoteObj._localEdited ? (readingNoteObj._pendingSync ? "Edited" : "Saved") : "Synced",
   });
@@ -7041,6 +7157,7 @@ class TaxonomyZoteroSyncView extends ItemView {
       try { this._headerResizeObserver.disconnect(); } catch (_err) {}
       this._headerResizeObserver = null;
     }
+    const litFolderClean = normalizePath((this.plugin.settings && this.plugin.settings.literatureNotesFolder) || "LiteratureNotes");
     const head = root.createDiv({ cls: "tzs-cc-header" });
     const uhead = renderUnifiedHeader(head, this.app, {
       variant: "workspace",
@@ -7054,6 +7171,7 @@ class TaxonomyZoteroSyncView extends ItemView {
       selfTarget: "zotero-desk",
       bentoSvg: bento.renderSyncLogoBentoSVG(effTheme),
       title: "Zotero Desk",
+      pathChip: { path: litFolderClean, label: litFolderClean + "/", icon: "folder" },
       navView: this,
       navOpts: {
         getCurrentState: () => this.activeTab || "sync",

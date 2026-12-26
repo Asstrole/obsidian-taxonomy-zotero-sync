@@ -184,6 +184,8 @@ class ZoteroPdfReaderView extends ItemView {
     this._scrollEl = null;
     this._stageEl = null;
     this._rootEl = null;
+    this._slimPathChipEl = null;
+    this._slimHeaderDestroyPop = null;
   }
 
   getViewType() {
@@ -238,6 +240,7 @@ class ZoteroPdfReaderView extends ItemView {
     if (this.leaf && typeof this.leaf.updateHeader === "function") {
       try { this.leaf.updateHeader(); } catch (_err) {}
     }
+    this.syncSlimHeaderMeta();
     const nextId = this.getIdentityKey(next);
     if (prevId && prevId === nextId && this._pdfDoc) {
       await this.jumpToTarget(next.page || 1, next.annotationKey || "", next.targetPosition || null);
@@ -277,6 +280,11 @@ class ZoteroPdfReaderView extends ItemView {
 
   async onClose() {
     this._loadSeq++;
+    if (this._slimHeaderDestroyPop && typeof this._slimHeaderDestroyPop === "function") {
+      try { this._slimHeaderDestroyPop(); } catch (_err) {}
+    }
+    this._slimHeaderDestroyPop = null;
+    this._slimPathChipEl = null;
     this.cleanupActiveDrags();
     clearTimeout(this._scrollTimer);
     clearTimeout(this._resizeTimer);
@@ -657,7 +665,64 @@ class ZoteroPdfReaderView extends ItemView {
     this._docMouseUpHandler = null;
   }
 
+  buildSlimReaderPathSpec() {
+    const s = this.state || {};
+    if (s.vaultPath) {
+      return {
+        path: s.vaultPath,
+        label: s.vaultPath,
+        icon: "file-text",
+      };
+    }
+    const allRows = this.plugin && typeof this.plugin.getSyncMatrixRows === "function"
+      ? this.plugin.getSyncMatrixRows()
+      : [];
+    const scope = s.libraryScope || "users/0";
+    const parentUp = String(s.parentKey || "").toUpperCase();
+    const parentRow = parentUp
+      ? allRows.find((r) => r && r.libraryScope === scope && String(r.key || "").toUpperCase() === parentUp)
+      : null;
+    const prefix = parentRow
+      ? (parentRow.citekey ? "@" + parentRow.citekey : (parentRow.creators ? parentRow.creators + (parentRow.year ? " (" + parentRow.year + ")" : "") : ""))
+      : "";
+    const fileLabel = s.filename || s.title || (s.attachmentKey ? "Zotero PDF (" + s.attachmentKey + ")" : "Zotero PDF Reader");
+    const fullLabel = prefix && fileLabel.indexOf(prefix) === -1 ? (prefix + " · " + fileLabel) : fileLabel;
+    const openUri = s.attachmentKey
+      ? core.buildZoteroUri("open-pdf", scope, s.attachmentKey, { page: this._currentPage || s.page || 1 })
+      : "";
+    return {
+      path: fullLabel,
+      label: fullLabel,
+      icon: "file-text",
+      copyText: openUri || fullLabel,
+      tip: fullLabel + " · Click to select item in Zotero Desk · Right-click or Alt+click to copy Zotero URI",
+      onClick: () => {
+        if (!this.plugin) return;
+        if (parentRow && this.plugin.browserState) {
+          this.plugin.browserState.selectedItemId = parentRow.id;
+          this.plugin.browserState.selectedSubItemKey = null;
+        }
+        if (typeof this.plugin.openCommandCenter === "function") {
+          this.plugin.openCommandCenter("sync", undefined, this._slimPathChipEl || this._rootEl);
+        }
+        if (typeof this.plugin.refreshWorkspaceViews === "function") {
+          this.plugin.refreshWorkspaceViews();
+        }
+      },
+    };
+  }
+
+  syncSlimHeaderMeta() {
+    if (this._slimPathChipEl && typeof this._slimPathChipEl.__aaUpdatePathChip === "function") {
+      this._slimPathChipEl.__aaUpdatePathChip(this.buildSlimReaderPathSpec());
+    }
+  }
+
   buildShell() {
+    if (this._slimHeaderDestroyPop && typeof this._slimHeaderDestroyPop === "function") {
+      try { this._slimHeaderDestroyPop(); } catch (_err) {}
+      this._slimHeaderDestroyPop = null;
+    }
     this.contentEl.empty();
     const doc = getDoc(this.contentEl);
     const root = this.contentEl.createDiv({ cls: "tzs-pdf-root" });
@@ -671,6 +736,134 @@ class ZoteroPdfReaderView extends ItemView {
     const palette = this.plugin.getActivePalette();
     if (!this._toolColor) {
       this._toolColor = (palette[0] && palette[0].hex) || "#FFD400";
+    }
+
+    // Slim 1-Line Unified Reader Chrome Bar ([<-][->] [Apps ▾] [Stage-Colored PDF/Paper Chip] ··· [BETA] [🛒] [🩺] [?] [Orb] [⋮])
+    if (guideUi && typeof guideUi.renderUnifiedHeader === "function") {
+      const slimUhead = guideUi.renderUnifiedHeader(root, this.app, {
+        variant: "slim",
+        extraClass: "tzs-pdf-slim-uhead",
+        tone: "zotero",
+        stageId: "l0",
+        selfTarget: "zotero-pdf-reader",
+        theme: effTheme === "light" ? "light" : "dark",
+        navView: this,
+        pathChip: this.buildSlimReaderPathSpec(),
+        onOpenCompanion: (target, sb) => {
+          if (target === "zotero-desk" && this.plugin && typeof this.plugin.openCommandCenter === "function") {
+            this.plugin.openCommandCenter("sync", undefined, sb);
+            return;
+          }
+          if (this.plugin && typeof this.plugin.openSuiteCompanion === "function") {
+            const sel = typeof this.plugin.getActiveInspectorItem === "function" ? this.plugin.getActiveInspectorItem() : null;
+            this.plugin.openSuiteCompanion(target, sel, sb);
+          }
+        },
+      });
+      this._slimPathChipEl = (slimUhead && slimUhead.pathChipEl) || null;
+      this._slimHeaderDestroyPop = (slimUhead && slimUhead.destroyPop) || null;
+      const slimRight = slimUhead && slimUhead.rightEl;
+      if (slimRight) {
+        if (typeof guideUi.appendBetaBadge === "function") {
+          guideUi.appendBetaBadge(slimRight, this.app, {
+            sourcePluginId: "taxonomy-zotero-sync",
+            sourcePluginName: "Zotero PDF Reader",
+          });
+        }
+        if (typeof guideUi.appendSuiteDoctorButton === "function") {
+          guideUi.appendSuiteDoctorButton(slimRight, this.app, {
+            compact: true,
+            sourcePluginId: "taxonomy-zotero-sync",
+            sourcePluginName: "Zotero PDF Reader",
+            getContext: () => ({
+              activeTab: "pdf-reader",
+              page: this._currentPage || 1,
+              numPages: this._numPages || 0,
+            }),
+          });
+        }
+        const pdfGuideBtn = slimRight.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+        pdfGuideBtn.setAttribute("aria-label", "Open Zotero Desk & PDF Reader Visual Guide");
+        if (typeof guideUi.mountGuideQuestionIcon === "function") {
+          guideUi.mountGuideQuestionIcon(pdfGuideBtn, 13);
+        } else {
+          pdfGuideBtn.textContent = "?";
+        }
+        setTip(pdfGuideBtn, "Open Zotero Desk & PDF Reader Visual Guide");
+        pdfGuideBtn.addEventListener("click", () => {
+          if (this.plugin && typeof this.plugin.openQuickGuideModal === "function") {
+            this.plugin.openQuickGuideModal(pdfGuideBtn, "overview");
+          } else if (typeof guideUi.openStudioGuideModal === "function") {
+            guideUi.openStudioGuideModal(this.app, "zotero-desk", { sourceEl: pdfGuideBtn });
+          }
+        });
+        const pdfOrb = slimRight.createEl("button", { type: "button", cls: "tzs-aa-mark is-icon-only" });
+        setTip(pdfOrb, "Aporia Atelier · Pipeline Guide (L0 PDF Reader)");
+        bento.mountSvg(pdfOrb, bento.renderAporiaAtelierEmblemSVG(effTheme, 16));
+        pdfOrb.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof guideUi.openPipelineGuideModal === "function") {
+            guideUi.openPipelineGuideModal(this.app, { stageId: "l0", sourceEl: pdfOrb });
+          }
+        });
+        const pdfMoreBtn = slimRight.createEl("button", {
+          type: "button",
+          cls: "aa-ws-nav-btn",
+          attr: { "aria-label": "More options (PDF & pane actions)" },
+        });
+        applyIcon(pdfMoreBtn, "more-vertical", "⋮");
+        setTip(pdfMoreBtn, "More options (PDF & pane actions)");
+        pdfMoreBtn.addEventListener("click", (ev) => {
+          const extraPdfItems = [];
+          if (this.state.vaultPath && typeof guideUi.revealVaultPathInExplorer === "function") {
+            extraPdfItems.push({
+              title: "Reveal Vault PDF in File Explorer",
+              icon: "folder-search",
+              onClick: () => {
+                void guideUi.revealVaultPathInExplorer(this.app, this.state.vaultPath, pdfMoreBtn);
+              },
+            });
+          }
+          if (this.state.parentKey) {
+            extraPdfItems.push(
+              {
+                title: "Open or Create Split Literature Note",
+                icon: "columns-2",
+                onClick: () => {
+                  void this.plugin.openOrCreateNoteForItem(this.state.libraryScope, this.state.parentKey, "split-right");
+                },
+              },
+              {
+                title: "Sync Annotations into Literature Note",
+                icon: "refresh-cw",
+                onClick: () => {
+                  void this.plugin.syncItem(this.state.libraryScope, this.state.parentKey);
+                },
+              }
+            );
+          }
+          if (this.state.attachmentKey) {
+            extraPdfItems.push({
+              title: "Open Current Page in Zotero Reader",
+              icon: "external-link",
+              onClick: () => {
+                const uri = core.buildZoteroUri("open-pdf", this.state.libraryScope || "users/0", this.state.attachmentKey, { page: this._currentPage || 1 });
+                this.plugin.openZoteroTarget(uri);
+              },
+            });
+          }
+          if (typeof guideUi.openWorkspaceMoreMenu === "function") {
+            guideUi.openWorkspaceMoreMenu(this.app, this, ev, {
+              Menu: typeof Menu === "function" ? Menu : undefined,
+              anchorEl: pdfMoreBtn,
+              sourcePluginId: "taxonomy-zotero-sync",
+              sourcePluginName: "Zotero PDF Reader",
+              items: extraPdfItems,
+            });
+          }
+        });
+      }
     }
 
     // Zotero 10-Grade Single-Row Toolbar
@@ -804,59 +997,8 @@ class ZoteroPdfReaderView extends ItemView {
     setTip(colorBtn, "Choose active annotation color (9-slot Taxonomy Palette)");
     colorBtn.addEventListener("click", (ev) => this.openToolColorMenu(ev));
 
-    // End group: Aporia Atelier Suite buttons, Split/Sync/Zotero icons, Aa Appearance Popover, Find
+    // End group: Split/Sync/Zotero icons, Aa Appearance Popover, Find
     const rightGrp = tb.createDiv({ cls: "tzs-pdf-tb-grp tzs-pdf-tb-right" });
-    const installed = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
-    const suiteButtons = [];
-    if (installed["taxonomy-pdf-triage"]) {
-      suiteButtons.push({
-        icon: "brain",
-        fallback: "T",
-        cls: "is-suite-triage",
-        tip: "Taxonomy Triage — Analyze Active PDF",
-        cmds: ["taxonomy-pdf-triage:analyze-active-pdf", "taxonomy-pdf-triage:open-research-radar"],
-      });
-      suiteButtons.push({
-        icon: "palette",
-        fallback: "V",
-        cls: "is-suite-visual",
-        tip: "Taxonomy Triage — Build Visual Book",
-        cmds: ["taxonomy-pdf-triage:build-visual-book-offline", "taxonomy-pdf-triage:open-command-center"],
-      });
-      suiteButtons.push({
-        icon: "bar-chart-2",
-        fallback: "S",
-        cls: "is-suite-summary",
-        tip: "Taxonomy Triage — Command Center & Summary",
-        cmds: ["taxonomy-pdf-triage:open-command-center"],
-      });
-    }
-    if (installed["citation-provenance"]) {
-      suiteButtons.push({
-        icon: "shield-check",
-        fallback: "C",
-        cls: "is-suite-shield",
-        tip: "Citation Provenance Auditor",
-        cmds: ["citation-provenance:open-sidebar", "citation-provenance:audit-current-note"],
-      });
-    }
-    if (installed["evidence-loom"]) {
-      suiteButtons.push({
-        icon: "layers",
-        fallback: "E",
-        cls: "is-suite-loom",
-        tip: "Evidence Loom",
-        cmds: ["evidence-loom:open-evidence-loom"],
-      });
-    }
-    for (let i = 0; i < suiteButtons.length; i++) {
-      const sb = suiteButtons[i];
-      const btn = rightGrp.createEl("button", { type: "button", cls: "tzs-pdf-tb-icon " + sb.cls });
-      applyIcon(btn, sb.icon, sb.fallback);
-      setTip(btn, sb.tip);
-      btn.addEventListener("click", () => this.runSuiteCommand(sb.cmds, sb.tip));
-    }
-    if (suiteButtons.length > 0) rightGrp.createSpan({ cls: "tzs-pdf-tb-sep" });
 
     const splitBtn = rightGrp.createEl("button", { type: "button", cls: "tzs-pdf-tb-icon is-split-icon" });
     applyIcon(splitBtn, "columns-2", "‖");
@@ -909,39 +1051,6 @@ class ZoteroPdfReaderView extends ItemView {
     applyIcon(findBtn, "search", "?");
     setTip(findBtn, "Search text inside PDF (Ctrl+F)");
     findBtn.addEventListener("click", () => this.toggleFindBar(!this._findOpen));
-
-    if (guideUi && typeof guideUi.appendSuiteDoctorButton === "function") {
-      rightGrp.createSpan({ cls: "tzs-pdf-tb-sep" });
-      if (typeof guideUi.appendBetaBadge === "function") {
-        guideUi.appendBetaBadge(rightGrp, this.app, {
-          sourcePluginId: "taxonomy-zotero-sync",
-          sourcePluginName: "Zotero PDF Reader",
-        });
-      }
-      guideUi.appendSuiteDoctorButton(rightGrp, this.app, {
-        compact: true,
-        sourcePluginId: "taxonomy-zotero-sync",
-        sourcePluginName: "Zotero PDF Reader",
-        getContext: () => ({
-          activeTab: "pdf-reader",
-          page: this._currentPage || 1,
-          numPages: this._numPages || 0,
-        }),
-      });
-      const pdfOrb = rightGrp.createEl("button", { type: "button", cls: "tzs-aa-mark is-icon-only" });
-      setTip(pdfOrb, "Aporia Atelier · Pipeline Guide (L0 PDF Reader)");
-      const curTheme = this.plugin && typeof this.plugin.getEffectiveTheme === "function"
-        ? this.plugin.getEffectiveTheme(getDoc(rightGrp))
-        : "dark";
-      bento.mountSvg(pdfOrb, bento.renderAporiaAtelierEmblemSVG(curTheme, 16));
-      pdfOrb.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (typeof guideUi.openPipelineGuideModal === "function") {
-          guideUi.openPipelineGuideModal(this.app, { stageId: "l0", sourceEl: pdfOrb });
-        }
-      });
-    }
 
     // Read Aloud TTS Bar (hidden by default)
     this._ttsBarEl = root.createDiv({ cls: "tzs-pdf-tts-bar is-hidden" });
@@ -4099,10 +4208,18 @@ class ZoteroPdfAnnotationsView extends ItemView {
   }
 
   async onClose() {
+    if (this._uheadDestroyPop && typeof this._uheadDestroyPop === "function") {
+      try { this._uheadDestroyPop(); } catch (_err) {}
+      this._uheadDestroyPop = null;
+    }
     setTimeout(() => this.plugin.refreshPdfReaderLayout(), 0);
   }
 
   render() {
+    if (this._uheadDestroyPop && typeof this._uheadDestroyPop === "function") {
+      try { this._uheadDestroyPop(); } catch (_err) {}
+      this._uheadDestroyPop = null;
+    }
     if (this.titleEl) this.titleEl.textContent = this.getDisplayText();
     if (this.leaf && typeof this.leaf.updateHeader === "function") {
       try { this.leaf.updateHeader(); } catch (_err) {}
@@ -4111,27 +4228,96 @@ class ZoteroPdfAnnotationsView extends ItemView {
     if (!container) return;
     container.empty();
 
+    const doc = getDoc(container);
+    const effTheme = this.plugin && typeof this.plugin.getEffectiveTheme === "function"
+      ? this.plugin.getEffectiveTheme(doc)
+      : "dark";
     const pdfView = this.plugin.getActivePdfReaderView();
     this._renderedIdentity = pdfView ? pdfView.getIdentityKey() : "";
-    const pane = container.createDiv({ cls: "tzs-sidebar-pane" });
-    const head = pane.createDiv({ cls: "tzs-sidebar-head" });
-    head.createSpan({
-      cls: "tzs-studio-title",
-      text: pdfView ? (pdfView.state.title || pdfView.state.filename || "PDF Annotations") : "PDF Annotations",
+    const activePdfLabel = pdfView
+      ? (pdfView.state.title || pdfView.state.filename || "Active PDF")
+      : "Annotations & Outline";
+    const pane = container.createDiv({
+      cls: "tzs-sidebar-pane" + (this.plugin.settings && this.plugin.settings.typeBadgeStyle !== "tinted" ? " is-muted-type-badges" : ""),
     });
-    const acts = head.createDiv({ cls: "tzs-head-actions" });
-    if (guideUi && typeof guideUi.appendSuiteDoctorButton === "function") {
-      guideUi.appendSuiteDoctorButton(acts, this.app, {
-        compact: true,
-        sourcePluginId: "taxonomy-zotero-sync",
-        sourcePluginName: "Zotero PDF Annotations",
+    const headerWrap = pane.createDiv({ cls: "tzs-insp-head-wrap" });
+    const headerCard = headerWrap.createDiv({ cls: "tzs-sent-head-card tzs-insp-head-card tzs-col-head-card" });
+    if (guideUi && typeof guideUi.renderUnifiedHeader === "function") {
+      const uhead = guideUi.renderUnifiedHeader(headerCard, this.app, {
+        variant: "sidebar",
+        logoClass: "tzs-sent-logo-box",
+        titleClass: "tzs-sent-title",
+        subtitleClass: "tzs-sent-sub",
+        rightClass: "tzs-sent-head-acts",
+        dockClass: "tzs-sent-dock",
+        tone: "zotero",
+        stageId: "l0",
+        microLabel: "READER",
+        selfTarget: "pdf-annotations",
+        bentoSvg: bento.renderSyncLogoBentoSVG(effTheme),
+        title: "PDF Annotations",
+        subtitle: activePdfLabel,
+        navView: this,
+        onOpenCompanion: (target, sb) => {
+          if (target === "zotero-desk" && this.plugin && typeof this.plugin.openCommandCenter === "function") {
+            this.plugin.openCommandCenter("sync", undefined, sb);
+            return;
+          }
+          if (this.plugin && typeof this.plugin.openSuiteCompanion === "function") {
+            const sel = typeof this.plugin.getActiveInspectorItem === "function" ? this.plugin.getActiveInspectorItem() : null;
+            this.plugin.openSuiteCompanion(target, sel, sb);
+          }
+        },
+      });
+      this._uheadDestroyPop = (uhead && uhead.destroyPop) || null;
+      const acts = uhead.rightEl;
+      const subEl = uhead.subrowEl;
+      const toolsHost = (subEl && subEl.createDiv({ cls: "aa-uhead-subrow-tools" })) || acts;
+      if (subEl && toolsHost !== acts && typeof subEl.querySelector === "function" && typeof subEl.insertBefore === "function") {
+        const appsCue = subEl.querySelector(".aa-uhead-apps-cue");
+        if (appsCue) subEl.insertBefore(toolsHost, appsCue);
+      }
+      const inlineBtn = toolsHost.createEl("button", {
+        type: "button",
+        cls: "aa-subrow-tool-btn",
+      });
+      applyIcon(inlineBtn, "panel-left-close", "◧");
+      setTip(inlineBtn, "Move PDF Annotations back inside the PDF Reader tab");
+      inlineBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.plugin.undockPdfAnnotationsToInline();
+      });
+      if (typeof guideUi.appendSuiteDoctorButton === "function") {
+        guideUi.appendSuiteDoctorButton(acts, this.app, {
+          compact: true,
+          sourcePluginId: "taxonomy-zotero-sync",
+          sourcePluginName: "Zotero PDF Annotations",
+        });
+      }
+      const annGuideBtn = acts.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+      annGuideBtn.setAttribute("aria-label", "Open Zotero Desk & PDF Annotations Visual Guide");
+      if (typeof guideUi.mountGuideQuestionIcon === "function") {
+        guideUi.mountGuideQuestionIcon(annGuideBtn, 13);
+      } else {
+        annGuideBtn.textContent = "?";
+      }
+      setTip(annGuideBtn, "Open Zotero Desk & PDF Annotations Visual Guide");
+      annGuideBtn.addEventListener("click", () => {
+        if (this.plugin && typeof this.plugin.openQuickGuideModal === "function") {
+          this.plugin.openQuickGuideModal(annGuideBtn, "overview");
+        }
+      });
+      const annOrb = acts.createEl("button", { type: "button", cls: "tzs-aa-mark is-icon-only" });
+      setTip(annOrb, "Aporia Atelier · Zotero PDF Annotations");
+      bento.mountSvg(annOrb, bento.renderAporiaAtelierEmblemSVG(effTheme, 16));
+      annOrb.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof guideUi.openPipelineGuideModal === "function") {
+          guideUi.openPipelineGuideModal(this.app, { stageId: "l0", sourceEl: annOrb });
+        }
       });
     }
-    const inlineBtn = acts.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn" });
-    applyIcon(inlineBtn.createSpan({ cls: "tzs-dock-icon" }), "panel-left", "L");
-    inlineBtn.createSpan({ text: " Inline" });
-    setTip(inlineBtn, "Move PDF Annotations back inside the PDF Reader tab");
-    inlineBtn.addEventListener("click", () => this.plugin.undockPdfAnnotationsToInline());
 
     if (!pdfView) {
       const body = pane.createDiv({ cls: "tzs-sidebar-body" });
