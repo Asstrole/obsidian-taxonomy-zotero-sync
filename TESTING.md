@@ -9,7 +9,7 @@ This document describes what is tested automatically in **Zotero Desk** (`v1.18.
 
 ## 1. Repository-Local Automated Tests (Runnable Offline)
 
-Anyone cloning this repository can run the full local test suite (`99` passing unit and regression assertions across `7` test files) with zero API keys or companion plugins installed:
+Anyone cloning this repository can run the full local test suite (`104` passing unit and regression assertions across `8` test files) with zero API keys or companion plugins installed:
 
 ```bash
 git clone https://github.com/Asstrole/obsidian-taxonomy-zotero-sync.git
@@ -25,6 +25,7 @@ npm run pii
 
 - `test/battery03-wave1-regression.test.js`
 - `test/battery03-wave2-regression.test.js`
+- `test/battery04-step05-parity.test.js`
 - `test/sentinel-core.test.js`
 - `test/study-chronicle-sentinel.test.js`
 - `test/template-core.test.js`

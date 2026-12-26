@@ -2501,6 +2501,14 @@
         if (!r.lastReadAt) return false;
       } else if (vScope === "local-edits") {
         if (!r.hasLocalEdits) return false;
+      } else if (vScope === "retracted") {
+        const isRet = Boolean(
+          r.retracted ||
+          r.isRetracted ||
+          /\bretract(?:ed|ion)\b|expression\s+of\s+concern/i.test(String(r.extra || "")) ||
+          (Array.isArray(r.tags) && r.tags.some((t) => /retract|expression-of-concern/i.test(String(t || ""))))
+        );
+        if (!isRet) return false;
       } else if (vScope === "saved-search" || vScope === "publications" || vScope === "duplicates") {
         if (!allowedIds) return false;
       }
@@ -2515,28 +2523,73 @@
             : f.tags && typeof f.tags[Symbol.iterator] === "function" && typeof f.tags !== "string"
             ? Array.from(f.tags)
             : [];
-        if (reqList.length) {
+        const cleanReq = reqList.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean);
+        if (cleanReq.length) {
           const rTagLow = new Set((Array.isArray(r.tags) ? r.tags : []).map((t) => String(t || "").trim().toLowerCase()).filter(Boolean));
-          for (let ti = 0; ti < reqList.length; ti++) {
-            const need = String(reqList[ti] || "").trim().toLowerCase();
-            if (need && !rTagLow.has(need)) return false;
+          if (f.tagMatchMode === "any") {
+            if (!cleanReq.some((need) => rTagLow.has(need))) return false;
+          } else {
+            for (let ti = 0; ti < cleanReq.length; ti++) {
+              if (!rTagLow.has(cleanReq[ti])) return false;
+            }
           }
         }
       }
       if (q) {
-        const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
-        const hay = [
-          r.title || "",
-          r.displayLabel || "",
-          r.creators || "",
-          r.year || "",
-          r.citekey || "",
-          r.doi || "",
-          r.publicationTitle || "",
-          r.collectionLabel || "",
-          tagText,
-          r.libraryName || "",
-        ].join(" ").toLowerCase();
+        const scopeMode = String(f.searchScope || "fields-tags").toLowerCase();
+        let hay = "";
+        if (scopeMode === "tcy") {
+          hay = [
+            r.title || "",
+            r.displayLabel || "",
+            r.creators || "",
+            r.year || "",
+            r.citekey || "",
+          ].join(" ").toLowerCase();
+        } else if (scopeMode === "everything") {
+          const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
+          const childText = Array.isArray(r.children)
+            ? r.children.map((c) => [c && c.label, c && c.filename, c && c.fullText].filter(Boolean).join(" ")).join(" ")
+            : "";
+          const extraFnText = typeof f.extraSearchTextForRow === "function" ? String(f.extraSearchTextForRow(r) || "") : "";
+          hay = [
+            r.title || "",
+            r.displayLabel || "",
+            r.creators || "",
+            r.year || "",
+            r.citekey || "",
+            r.doi || "",
+            r.publicationTitle || "",
+            r.journalAbbreviation || "",
+            r.publisher || "",
+            r.collectionLabel || "",
+            tagText,
+            r.libraryName || "",
+            r.abstractNote || "",
+            r.extra || "",
+            r.url || "",
+            childText,
+            r._everythingText || "",
+            extraFnText,
+          ].join(" ").toLowerCase();
+        } else {
+          const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
+          hay = [
+            r.title || "",
+            r.displayLabel || "",
+            r.creators || "",
+            r.year || "",
+            r.citekey || "",
+            r.doi || "",
+            r.publicationTitle || "",
+            r.journalAbbreviation || "",
+            r.publisher || "",
+            r.collectionLabel || "",
+            tagText,
+            r.libraryName || "",
+            r.url || "",
+          ].join(" ").toLowerCase();
+        }
         if (hay.indexOf(q) === -1) return false;
       }
       return true;
@@ -2582,6 +2635,10 @@
         cmp = String((a && a.creators) || "").localeCompare(String((b && b.creators) || ""), undefined, { sensitivity: "base" });
       } else if (col === "publisher") {
         cmp = String((a && a.publisher) || "").localeCompare(String((b && b.publisher) || ""), undefined, { sensitivity: "base" });
+      } else if (col === "doi") {
+        cmp = String((a && a.doi) || "").localeCompare(String((b && b.doi) || ""), undefined, { sensitivity: "base" });
+      } else if (col === "journalAbbreviation") {
+        cmp = String((a && a.journalAbbreviation) || "").localeCompare(String((b && b.journalAbbreviation) || ""), undefined, { sensitivity: "base" });
       } else if (col === "publicationTitle") {
         cmp = String((a && a.publicationTitle) || "").localeCompare(String((b && b.publicationTitle) || ""), undefined, { sensitivity: "base" });
       } else if (col === "extra") {
@@ -4533,8 +4590,9 @@
     }
     const report = sApi.auditLibraryHygiene(list, opts);
     const tagCollisions = typeof sApi.detectTagCaseCollisions === "function" ? sApi.detectTagCaseCollisions(list) : [];
+    const onlyOpaqueOpt = opts && typeof opts.onlyOpaque === "boolean" ? opts.onlyOpaque : true;
     const filenameIssues = typeof sApi.lintAttachmentFilenames === "function"
-      ? sApi.lintAttachmentFilenames(pdfAttachments, { onlyOpaque: false })
+      ? sApi.lintAttachmentFilenames(pdfAttachments, { onlyOpaque: onlyOpaqueOpt })
       : [];
     const summary = (report && report.summary) || {};
     const rawScore = typeof summary.healthScore === "number" && Number.isFinite(summary.healthScore) ? summary.healthScore : 100;
@@ -5555,6 +5613,342 @@
     };
   }
 
+  function parseRowCreatorObjects(row) {
+    if (!row || typeof row !== "object") return [];
+    if (Array.isArray(row.rawCreators) && row.rawCreators.length) {
+      return row.rawCreators
+        .map((c) => {
+          if (!c || typeof c !== "object") return null;
+          if (c.name && !c.lastName && !c.firstName) return { creatorType: c.creatorType || "author", name: String(c.name).trim() };
+          return {
+            creatorType: c.creatorType || "author",
+            firstName: String(c.firstName || "").trim(),
+            lastName: String(c.lastName || "").trim(),
+          };
+        })
+        .filter((c) => c && (c.name || c.lastName || c.firstName));
+    }
+    const rawStr = String(row.creatorsFull || row.creators || "").trim();
+    if (!rawStr) return [];
+    const parts = rawStr
+      .replace(/\s+et\s+al\.?$/i, "")
+      .split(/\s*(?:;|&\s+|\band\b)\s*/i)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts.map((p) => {
+      if (p.includes(",")) {
+        const segs = p.split(",");
+        return { creatorType: "author", lastName: segs[0].trim(), firstName: segs.slice(1).join(",").trim() };
+      }
+      const ws = p.split(/\s+/);
+      if (ws.length >= 2) {
+        return { creatorType: "author", firstName: ws.slice(0, -1).join(" "), lastName: ws[ws.length - 1] };
+      }
+      return { creatorType: "author", name: p };
+    });
+  }
+
+  function formatInTextCitation(row, style) {
+    if (!row) return "";
+    const st = String(style || "apa7").toLowerCase();
+    if (st === "pandoc" || st === "citekey" || st === "markdown") {
+      return `[@${String(row.citekey || row.key || "item").trim()}]`;
+    }
+    const creators = parseRowCreatorObjects(row);
+    const year = String(row.year || extractYear(row.date || "") || "n.d.").trim() || "n.d.";
+    const leadSurname = creators.length
+      ? (creators[0].lastName || creators[0].name || "Unknown")
+      : (String(row.creators || "").split(/[,;&]/)[0].trim() || "Unknown");
+    let authorStr = leadSurname;
+    if (creators.length === 2) {
+      const sec = creators[1].lastName || creators[1].name || "";
+      authorStr = st === "mla9" || st === "chicago" ? `${leadSurname} and ${sec}` : `${leadSurname} & ${sec}`;
+    } else if (creators.length >= 3 || /\bet\s+al\.?/i.test(String(row.creators || ""))) {
+      authorStr = `${leadSurname} et al.`;
+    }
+    if (st === "mla9") {
+      return `(${authorStr})`;
+    }
+    if (st === "chicago") {
+      return `(${authorStr} ${year})`;
+    }
+    return `(${authorStr}, ${year})`;
+  }
+
+  function formatBibliographyEntry(row, style, indexNum) {
+    if (!row || typeof row !== "object") return "";
+    const st = String(style || "apa7").toLowerCase();
+    const creators = parseRowCreatorObjects(row);
+    const title = String(row.title || row.displayLabel || "Untitled").trim().replace(/\.+$/, "");
+    const year = String(row.year || extractYear(row.date || "") || "n.d.").trim() || "n.d.";
+    const pub = String(row.publicationTitle || "").trim();
+    const publisher = String(row.publisher || "").trim();
+    const place = String(row.place || "").trim();
+    const vol = String(row.volume || "").trim();
+    const iss = String(row.issue || "").trim();
+    const pages = String(row.pages || "").trim();
+    const doiClean = String(row.doi || "").trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+    const doiUrl = doiClean ? `https://doi.org/${doiClean}` : "";
+    const urlStr = doiUrl || String(row.url || "").trim();
+    const citekey = String(row.citekey || row.key || "item").trim();
+
+    if (st === "bibtex") {
+      const itemType = String(row.itemType || "journalArticle");
+      const bibType =
+        itemType === "book" ? "book"
+        : itemType === "bookSection" ? "incollection"
+        : itemType === "conferencePaper" ? "inproceedings"
+        : itemType === "thesis" ? "phdthesis"
+        : itemType === "report" ? "techreport"
+        : "article";
+      const authorBib = creators.length
+        ? creators.map((c) => (c.lastName && c.firstName ? `${c.lastName}, ${c.firstName}` : (c.lastName || c.name || ""))).filter(Boolean).join(" and ")
+        : String(row.creators || "").trim();
+      const escBib = (v) => String(v || "").replace(/[{}]/g, "");
+      const fields = [];
+      if (title) fields.push(`  title = {${escBib(title)}}`);
+      if (authorBib) fields.push(`  author = {${escBib(authorBib)}}`);
+      if (pub) fields.push(`  ${bibType === "incollection" || bibType === "inproceedings" ? "booktitle" : "journal"} = {${escBib(pub)}}`);
+      if (year && year !== "n.d.") fields.push(`  year = {${escBib(year)}}`);
+      if (vol) fields.push(`  volume = {${escBib(vol)}}`);
+      if (iss) fields.push(`  number = {${escBib(iss)}}`);
+      if (pages) fields.push(`  pages = {${escBib(pages)}}`);
+      if (publisher) fields.push(`  publisher = {${escBib(publisher)}}`);
+      if (place) fields.push(`  address = {${escBib(place)}}`);
+      if (doiClean) fields.push(`  doi = {${escBib(doiClean)}}`);
+      if (row.isbn) fields.push(`  isbn = {${escBib(row.isbn)}}`);
+      if (row.issn) fields.push(`  issn = {${escBib(row.issn)}}`);
+      if (row.url && !doiClean) fields.push(`  url = {${escBib(row.url)}}`);
+      if (row.abstractNote) fields.push(`  abstract = {${escBib(row.abstractNote)}}`);
+      return `@${bibType}{${citekey},\n${fields.join(",\n")}\n}`;
+    }
+
+    if (st === "ris") {
+      const itemType = String(row.itemType || "journalArticle");
+      const risType =
+        itemType === "book" ? "BOOK"
+        : itemType === "bookSection" ? "CHAP"
+        : itemType === "conferencePaper" ? "CONF"
+        : itemType === "thesis" ? "THES"
+        : itemType === "report" ? "RPRT"
+        : "JOUR";
+      const lines = [`TY  - ${risType}`];
+      if (title) lines.push(`TI  - ${title}`);
+      if (creators.length) {
+        for (let i = 0; i < creators.length; i++) {
+          const c = creators[i];
+          lines.push(`AU  - ${c.lastName && c.firstName ? `${c.lastName}, ${c.firstName}` : (c.lastName || c.name || "")}`);
+        }
+      } else if (row.creators) {
+        lines.push(`AU  - ${row.creators}`);
+      }
+      if (pub) lines.push(`T2  - ${pub}`);
+      if (year && year !== "n.d.") lines.push(`PY  - ${year}`);
+      if (vol) lines.push(`VL  - ${vol}`);
+      if (iss) lines.push(`IS  - ${iss}`);
+      if (pages) lines.push(`SP  - ${pages}`);
+      if (publisher) lines.push(`PB  - ${publisher}`);
+      if (place) lines.push(`CY  - ${place}`);
+      if (doiClean) lines.push(`DO  - ${doiClean}`);
+      if (urlStr) lines.push(`UR  - ${urlStr}`);
+      if (row.abstractNote) lines.push(`AB  - ${String(row.abstractNote).replace(/\r?\n/g, " ")}`);
+      if (Array.isArray(row.tags)) {
+        for (let ti = 0; ti < row.tags.length; ti++) {
+          if (row.tags[ti]) lines.push(`KW  - ${row.tags[ti]}`);
+        }
+      }
+      lines.push("ER  - ");
+      return lines.join("\n");
+    }
+
+    if (st === "csl-json" || st === "csljson") {
+      const itemType = String(row.itemType || "journalArticle");
+      const cslType =
+        itemType === "book" ? "book"
+        : itemType === "bookSection" ? "chapter"
+        : itemType === "conferencePaper" ? "paper-conference"
+        : itemType === "thesis" ? "thesis"
+        : itemType === "report" ? "report"
+        : "article-journal";
+      const obj = {
+        id: citekey,
+        type: cslType,
+        title,
+      };
+      if (creators.length) {
+        obj.author = creators.map((c) => (c.name ? { literal: c.name } : { family: c.lastName || "", given: c.firstName || "" }));
+      } else if (row.creators) {
+        obj.author = [{ literal: String(row.creators) }];
+      }
+      if (year && /^\d{4}$/.test(year)) obj.issued = { "date-parts": [[Number(year)]] };
+      if (pub) obj["container-title"] = pub;
+      if (vol) obj.volume = vol;
+      if (iss) obj.issue = iss;
+      if (pages) obj.page = pages;
+      if (publisher) obj.publisher = publisher;
+      if (place) obj["publisher-place"] = place;
+      if (doiClean) obj.DOI = doiClean;
+      if (urlStr) obj.URL = urlStr;
+      if (row.abstractNote) obj.abstract = String(row.abstractNote);
+      return JSON.stringify(obj, null, 2);
+    }
+
+    if (st === "ieee") {
+      const idx = Number.isFinite(Number(indexNum)) && Number(indexNum) > 0 ? Number(indexNum) : 1;
+      const ieeeAuthors = creators.length
+        ? creators.map((c) => {
+            if (c.name) return c.name;
+            const inits = String(c.firstName || "").split(/[\s.-]+/).filter(Boolean).map((p) => p[0].toUpperCase() + ".").join(" ");
+            return [inits, c.lastName].filter(Boolean).join(" ");
+          }).join(", ")
+        : (String(row.creators || "Unknown author").trim());
+      const parts = [`[${idx}] ${ieeeAuthors}, "${title},"`];
+      if (pub) parts.push(pub + ",");
+      if (vol) parts.push(`vol. ${vol},`);
+      if (iss) parts.push(`no. ${iss},`);
+      if (pages) parts.push(`pp. ${pages},`);
+      if (publisher && !pub) parts.push(publisher + ",");
+      parts.push(`${year}.`);
+      if (doiClean) parts.push(`doi: ${doiClean}.`);
+      return parts.join(" ").replace(/,\s*\./g, ".");
+    }
+
+    if (st === "mla9") {
+      const mlaAuth = creators.length
+        ? (creators.length >= 3
+            ? `${creators[0].lastName ? `${creators[0].lastName}, ${creators[0].firstName}`.replace(/,\s*$/, "") : creators[0].name}, et al.`
+            : creators.map((c, idx) => (idx === 0 && c.lastName ? `${c.lastName}, ${c.firstName}`.replace(/,\s*$/, "") : [c.firstName, c.lastName || c.name].filter(Boolean).join(" "))).join(", and "))
+        : String(row.creators || "Unknown author").trim();
+      const tail = [
+        pub,
+        vol ? `vol. ${vol}` : "",
+        iss ? `no. ${iss}` : "",
+        year !== "n.d." ? year : "",
+        pages ? `pp. ${pages}` : "",
+      ].filter(Boolean).join(", ");
+      return [
+        `${mlaAuth.replace(/\.+$/, "")}.`,
+        `"${title}."`,
+        tail ? `${tail}.` : (publisher ? `${publisher}, ${year}.` : `${year}.`),
+        urlStr ? `${urlStr}.` : "",
+      ].filter(Boolean).join(" ");
+    }
+
+    if (st === "chicago") {
+      const chiAuth = creators.length
+        ? creators.map((c, idx) => (idx === 0 && c.lastName ? `${c.lastName}, ${c.firstName}`.replace(/,\s*$/, "") : [c.firstName, c.lastName || c.name].filter(Boolean).join(" "))).join(", ")
+        : String(row.creators || "Unknown author").trim();
+      const volPart = vol ? `${vol}${iss ? `, no. ${iss}` : ""}` : "";
+      const venue = pub
+        ? `${pub}${volPart ? " " + volPart : ""} (${year})${pages ? ": " + pages : ""}.`
+        : `${[place, publisher].filter(Boolean).join(": ") || ""}${publisher || place ? ", " : ""}${year}.`;
+      return [
+        `${chiAuth.replace(/\.+$/, "")}.`,
+        `"${title}."`,
+        venue.trim(),
+        urlStr ? `${urlStr}.` : "",
+      ].filter(Boolean).join(" ");
+    }
+
+    // Default: APA 7
+    const apaAuth = creators.length
+      ? creators.map((c) => {
+          if (c.name) return c.name;
+          const inits = String(c.firstName || "").split(/[\s.-]+/).filter(Boolean).map((p) => p[0].toUpperCase() + ".").join(" ");
+          return c.lastName ? (inits ? `${c.lastName}, ${inits}` : c.lastName) : inits;
+        }).filter(Boolean).join(creators.length === 2 ? ", & " : ", ")
+      : String(row.creators || "Unknown author").trim();
+    const volIss = vol ? `${vol}${iss ? `(${iss})` : ""}` : "";
+    const venueTail = [pub || publisher, volIss, pages].filter(Boolean).join(", ");
+    const cleanApaAuth = /\b[A-Z]\.$/.test(apaAuth) ? apaAuth : apaAuth.replace(/\.+$/, "");
+    return [
+      `${cleanApaAuth} (${year}).`,
+      `${title}.`,
+      venueTail ? `${venueTail}.` : "",
+      urlStr,
+    ].filter(Boolean).join(" ");
+  }
+
+  function formatBibliographyBatch(rows, style) {
+    const list = (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r === "object");
+    if (!list.length) return "";
+    const st = String(style || "apa7").toLowerCase();
+    const sorted = list.slice().sort((a, b) => {
+      const ca = String(a.creators || "").localeCompare(String(b.creators || ""), undefined, { sensitivity: "base" });
+      if (ca !== 0) return ca;
+      const ya = String(a.year || "").localeCompare(String(b.year || ""));
+      if (ya !== 0) return ya;
+      return String(a.title || "").localeCompare(String(b.title || ""), undefined, { sensitivity: "base" });
+    });
+
+    if (st === "csl-json" || st === "csljson") {
+      const parsed = sorted.map((r) => JSON.parse(formatBibliographyEntry(r, "csl-json")));
+      return JSON.stringify(parsed, null, 2);
+    }
+
+    if (st === "csv") {
+      const escCsv = (val) => {
+        const s = String(val == null ? "" : val).replace(/\r?\n/g, " ");
+        if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+        return s;
+      };
+      const cols = ["Key", "Citekey", "ItemType", "Title", "Creators", "Year", "Publication", "Publisher", "Volume", "Issue", "Pages", "DOI", "URL", "Tags", "Collections"];
+      const lines = [cols.join(",")];
+      for (let i = 0; i < sorted.length; i++) {
+        const r = sorted[i];
+        lines.push([
+          r.key || "",
+          r.citekey || "",
+          r.itemType || "",
+          r.title || r.displayLabel || "",
+          r.creators || "",
+          r.year || "",
+          r.publicationTitle || "",
+          r.publisher || "",
+          r.volume || "",
+          r.issue || "",
+          r.pages || "",
+          r.doi || "",
+          r.url || "",
+          Array.isArray(r.tags) ? r.tags.join("; ") : "",
+          Array.isArray(r.collectionNames) ? r.collectionNames.join("; ") : (r.collectionLabel || ""),
+        ].map(escCsv).join(","));
+      }
+      return lines.join("\n");
+    }
+
+    if (st === "markdown-report" || st === "report") {
+      const blocks = [`# Zotero Item Report (${sorted.length} ${sorted.length === 1 ? "Item" : "Items"})`, ""];
+      for (let i = 0; i < sorted.length; i++) {
+        const r = sorted[i];
+        blocks.push(`## ${r.title || r.displayLabel || r.key}`);
+        blocks.push(`- **Citekey:** \`@${r.citekey || r.key}\` · **Type:** \`${r.itemType || "item"}\``);
+        if (r.creators) blocks.push(`- **Creators:** ${r.creators}`);
+        if (r.year || r.date) blocks.push(`- **Date:** ${r.date || r.year}`);
+        if (r.publicationTitle) blocks.push(`- **Publication:** ${r.publicationTitle}`);
+        if (r.publisher) blocks.push(`- **Publisher:** ${r.publisher}`);
+        if (r.doi) blocks.push(`- **DOI:** https://doi.org/${String(r.doi).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")}`);
+        else if (r.url) blocks.push(`- **URL:** ${r.url}`);
+        if (Array.isArray(r.tags) && r.tags.length) blocks.push(`- **Tags:** ${r.tags.map((t) => `\`${t}\``).join(", ")}`);
+        blocks.push(`- **APA 7 Reference:** ${formatBibliographyEntry(r, "apa7")}`);
+        if (r.abstractNote) {
+          blocks.push("", "### Abstract", String(r.abstractNote).trim());
+        }
+        const childNotes = Array.isArray(r.children) ? r.children.filter((c) => c && c.subType === "note" && c.fullText) : [];
+        if (childNotes.length) {
+          blocks.push("", `### Child Notes (${childNotes.length})`);
+          for (let ni = 0; ni < childNotes.length; ni++) {
+            blocks.push(`- **${childNotes[ni].label || "Note"}:** ${String(childNotes[ni].fullText).slice(0, 600)}`);
+          }
+        }
+        blocks.push("", "---", "");
+      }
+      return blocks.join("\n");
+    }
+
+    return sorted.map((r, idx) => formatBibliographyEntry(r, st, idx + 1)).join("\n\n");
+  }
+
   return {
     PLUGIN_ID,
     PLUGIN_NAME,
@@ -5701,5 +6095,9 @@
     sanitizeSyncErrorMessageForReport,
     buildScrubbedSyncBugReport,
     resolveStatusBarState,
+    parseRowCreatorObjects,
+    formatInTextCitation,
+    formatBibliographyEntry,
+    formatBibliographyBatch,
   };
 });

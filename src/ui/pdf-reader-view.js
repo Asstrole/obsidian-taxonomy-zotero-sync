@@ -707,11 +707,40 @@ class ZoteroPdfReaderView extends ItemView {
     this._fitBtnEl = leftGrp.createEl("button", { type: "button", cls: "tzs-pdf-tb-icon" });
     applyIcon(this._fitBtnEl, "move-horizontal", "↔");
     setTip(this._fitBtnEl, "Fit page width to pane");
-    if (this.state.fitWidth !== false) this._fitBtnEl.addClass("is-active-toggle");
+    if (this.state.fitWidth !== false && !this.state.fitPage) this._fitBtnEl.addClass("is-active-toggle");
     this._fitBtnEl.addEventListener("click", () => {
+      this.state.fitPage = false;
       this.state.fitWidth = !this.state.fitWidth;
       this.syncZoomButtons();
       this.applyScaleAndRebuild();
+    });
+
+    this._fitPageBtnEl = leftGrp.createEl("button", { type: "button", cls: "tzs-pdf-tb-icon" });
+    applyIcon(this._fitPageBtnEl, "maximize", "⤢");
+    setTip(this._fitPageBtnEl, "Fit full page to pane");
+    if (this.state.fitPage) this._fitPageBtnEl.addClass("is-active-toggle");
+    this._fitPageBtnEl.addEventListener("click", () => {
+      this.state.fitPage = !this.state.fitPage;
+      if (this.state.fitPage) this.state.fitWidth = false;
+      if (this._fitPageBtnEl) this._fitPageBtnEl.toggleClass("is-active-toggle", Boolean(this.state.fitPage));
+      this.syncZoomButtons();
+      this.applyScaleAndRebuild();
+    });
+
+    this._rotateBtnEl = leftGrp.createEl("button", { type: "button", cls: "tzs-pdf-tb-icon" });
+    applyIcon(this._rotateBtnEl, "rotate-cw", "↻");
+    setTip(this._rotateBtnEl, "Rotate PDF pages 90° clockwise");
+    this._rotateBtnEl.addEventListener("click", () => {
+      this.state.rotation = ((Number(this.state.rotation) || 0) + 90) % 360;
+      this._renderEpoch = (this._renderEpoch || 0) + 1;
+      this._thumbCache.clear();
+      this.disconnectObservers();
+      this.destroyRenderedPages();
+      this._scale = this.computeTargetScale();
+      this.buildPageShells();
+      this.setupObservers();
+      this.renderPage(this._currentPage || 1);
+      if (this._sidebarMode === "thumbnails") this.renderSidebar();
     });
 
     this._readingModeBtnEl = leftGrp.createEl("button", { type: "button", cls: "tzs-pdf-tb-icon" });
@@ -1259,7 +1288,15 @@ class ZoteroPdfReaderView extends ItemView {
       });
     }
 
-    if (d._localOnly) {
+    const canRemoteDelete = Boolean(
+      d._localOnly ||
+      (this.plugin &&
+        this.plugin.isLibraryScopeEditable &&
+        this.plugin.isLibraryScopeEditable(this.state.libraryScope || "users/0") &&
+        this.plugin.hasWritableTransport &&
+        this.plugin.hasWritableTransport(this.state.libraryScope || "users/0"))
+    );
+    if (canRemoteDelete) {
       menu.addItem((item) => {
         item.setTitle("Delete Annotation").setIcon("trash-2");
         if (typeof item.setWarning === "function") item.setWarning(true);
@@ -2197,15 +2234,27 @@ class ZoteroPdfReaderView extends ItemView {
   }
 
   computeTargetScale() {
+    const rot = ((Number(this.state.rotation) || 0) % 360 + 360) % 360;
+    const swapped = rot === 90 || rot === 270;
+    const effBaseW = swapped ? (this._baseHeight || 792) : (this._baseWidth || 612);
+    const effBaseH = swapped ? (this._baseWidth || 612) : (this._baseHeight || 792);
+    if (this.state.fitPage) {
+      const availW = this._scrollEl ? Math.max(320, this._scrollEl.clientWidth - 40) : 760;
+      const availH = this._scrollEl ? Math.max(320, this._scrollEl.clientHeight - 36) : 820;
+      const fitS = Math.min(availW / effBaseW, availH / effBaseH);
+      return Math.max(0.4, Math.min(2.4, Number(fitS.toFixed(3))));
+    }
     if (!this.state.fitWidth) return Math.max(0.5, Math.min(2.8, Number(this.state.zoom) || 1.0));
     const availW = this._scrollEl ? Math.max(320, this._scrollEl.clientWidth - 40) : 760;
-    return Math.max(0.5, Math.min(2.4, Number((availW / this._baseWidth).toFixed(3))));
+    return Math.max(0.5, Math.min(2.4, Number((availW / effBaseW).toFixed(3))));
   }
 
   setZoom(nextScale, fitWidth) {
     this.state.fitWidth = Boolean(fitWidth);
+    if (!fitWidth) this.state.fitPage = false;
+    if (this._fitPageBtnEl) this._fitPageBtnEl.toggleClass("is-active-toggle", Boolean(this.state.fitPage));
     this.state.zoom = Math.max(0.5, Math.min(2.8, Number(nextScale) || 1.0));
-    const targetScale = this.state.fitWidth ? this.computeTargetScale() : this.state.zoom;
+    const targetScale = (this.state.fitWidth || this.state.fitPage) ? this.computeTargetScale() : this.state.zoom;
     this.applyScaleAndRebuild(targetScale);
     this.syncZoomButtons();
   }
@@ -2256,8 +2305,12 @@ class ZoteroPdfReaderView extends ItemView {
     if (!this._stageEl) return;
     this._stageEl.empty();
     this._pageShells = [];
-    const w = Math.round(this._baseWidth * this._scale);
-    const h = Math.round(this._baseHeight * this._scale);
+    const rot = ((Number(this.state.rotation) || 0) % 360 + 360) % 360;
+    const swapped = rot === 90 || rot === 270;
+    const effBaseW = swapped ? (this._baseHeight || 792) : (this._baseWidth || 612);
+    const effBaseH = swapped ? (this._baseWidth || 612) : (this._baseHeight || 792);
+    const w = Math.round(effBaseW * this._scale);
+    const h = Math.round(effBaseH * this._scale);
     for (let p = 1; p <= this._numPages; p++) {
       const shell = this._stageEl.createDiv({ cls: "tzs-pdf-page-shell" });
       shell.dataset.pageNum = String(p);
@@ -2361,7 +2414,8 @@ class ZoteroPdfReaderView extends ItemView {
           if (typeof page.cleanup === "function") try { page.cleanup(); } catch (_err) {}
           return;
         }
-        const viewport = page.getViewport({ scale: this._scale });
+        const rot = ((Number(this.state.rotation) || 0) % 360 + 360) % 360;
+        const viewport = page.getViewport(rot ? { scale: this._scale, rotation: (Number(page.rotate || 0) + rot) % 360 } : { scale: this._scale });
         const cssW = Math.round(viewport.width);
         const cssH = Math.round(viewport.height);
         shell.style.width = cssW + "px";
