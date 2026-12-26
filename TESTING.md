@@ -9,7 +9,7 @@ This document describes what is tested automatically in **Zotero Desk** (`v1.18.
 
 ## 1. Repository-Local Automated Tests (Runnable Offline)
 
-Anyone cloning this repository can run the full local test suite (`104` passing unit and regression assertions across `8` test files) with zero API keys or companion plugins installed:
+Anyone cloning this repository can run the full local test suite (`108` passing unit and regression assertions across `9` test files) with zero API keys or companion plugins installed:
 
 ```bash
 git clone https://github.com/Asstrole/obsidian-taxonomy-zotero-sync.git
@@ -31,6 +31,7 @@ npm run pii
 - `test/template-core.test.js`
 - `test/wave2-step08-regression.test.js`
 - `test/zotero-sync-core.test.js`
+- `test/zotero11-parity.test.js`
 
 **Covered behaviors:** Local HTTP API delta cursors (`Last-Modified-Version`), surgical `<!-- TNT_SYNC_START/END -->` literature-note merging, CIE76 Lab E-Ink color snapping, APA 7 / tag / filename hygiene rules (`sentinel-core.js`), Visual Import Template Studio tokenization (`template-core.js`), bounded 1-shot self-healing sync queue handling, and POSIX/Windows/UNC path & credential redaction in diagnostic reports.
 
@@ -50,7 +51,7 @@ In addition to each repository's standalone CI workflow, tagged releases across 
 
 Passing automated unit and integration suites confirms that defined contracts behave as specified on controlled fixtures; it does **not** replace diverse real-world usage. **Zotero Desk** is labeled **Public Beta** because automated tests cannot exhaustively cover:
 
-- **Third-Party Ecosystem Combinations:** Interactions with every Obsidian community theme, custom CSS snippet, or third-party Zotero `7–10` add-on combination in the wild.
+- **Third-Party Ecosystem Combinations:** Interactions with every Obsidian community theme, custom CSS snippet, or third-party Zotero `7–11` add-on combination in the wild.
 - **Unusual Document Encodings:** Publisher-specific PDF text-layer quirks, complex multi-column margin headers/footers, non-standard Word/LibreOffice field nesting, or degraded OCR scans.
 - **OS & Window-Manager Edge Cases:** Platform-specific differences across Linux (Wayland/X11/Flatpak/Snap), macOS, Windows, iOS, and Android WebViews.
 - **External Model Variance:** Output formatting differences across user-selected BYOK cloud models or smaller quantized local Ollama/LM Studio models (where applicable).

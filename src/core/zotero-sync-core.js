@@ -649,9 +649,252 @@
     return item.data && typeof item.data === "object" ? item.data : item;
   }
 
+  function parseExtendedZoteroDate(dateStr) {
+    const raw = String(dateStr == null ? "" : dateStr).trim();
+    const empty = {
+      raw: "",
+      display: "",
+      sortYear: 0,
+      citekeyToken: "",
+      years: [],
+      isLiteral: false,
+      isBce: false,
+      isRange: false,
+      isApprox: false,
+      hasYear: false,
+    };
+    if (!raw) return empty;
+
+    // 1. Zotero 11 quoted literal dates ("Spring 1998", “Undated Folio”)
+    const qm = /^([\"“'])([\s\S]+?)([\"”'])$/.exec(raw);
+    if (qm && ((qm[1] === qm[3]) || (qm[1] === "“" && qm[3] === "”"))) {
+      const inner = qm[2].replace(/\s+/g, " ").trim();
+      if (!inner) return empty;
+      const ym = /\b(\d{3,4})\b/.exec(inner);
+      const yr = ym ? parseInt(ym[1], 10) : 0;
+      const tok = ym ? ym[1] : inner.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12);
+      return {
+        raw,
+        display: inner,
+        sortYear: yr,
+        citekeyToken: tok,
+        years: ym ? [yr] : [],
+        isLiteral: true,
+        isBce: false,
+        isRange: false,
+        isApprox: false,
+        hasYear: Boolean(ym),
+      };
+    }
+
+    // 2. Historical BCE / BC dates ("429 BCE", "ca. 429 BCE", "429–428 BCE", "44 B.C.", "-0429")
+    const bceM = /^\s*(ca?\.?|circa|~)?\s*(\d{1,4})(?:\s*[–\-/]\s*(\d{1,4}))?\s*(b\.?\s*c\.?\s*e?\.?)\s*$/i.exec(raw);
+    if (bceM) {
+      const approxPrefix = bceM[1] ? (bceM[1].trim() === "~" ? "~" : "ca. ") : "";
+      const y1 = parseInt(bceM[2], 10);
+      const y2 = bceM[3] ? parseInt(bceM[3], 10) : null;
+      const era = /e/i.test(bceM[4]) ? "BCE" : "BC";
+      return {
+        raw,
+        display: approxPrefix + String(y1) + (y2 != null ? ("–" + String(y2)) : "") + " " + era,
+        sortYear: -y1,
+        citekeyToken: String(y1) + era.toLowerCase(),
+        years: y2 != null ? [-y1, -y2] : [-y1],
+        isLiteral: false,
+        isBce: true,
+        isRange: y2 != null,
+        isApprox: Boolean(bceM[1]),
+        hasYear: true,
+      };
+    }
+    const negIsoM = /^\s*-0*(\d{1,4})(?:-\d{2}(?:-\d{2})?)?\s*$/.exec(raw);
+    if (negIsoM) {
+      const y1 = parseInt(negIsoM[1], 10);
+      if (y1 > 0) {
+        return {
+          raw,
+          display: String(y1) + " BCE",
+          sortYear: -y1,
+          citekeyToken: String(y1) + "bce",
+          years: [-y1],
+          isLiteral: false,
+          isBce: true,
+          isRange: false,
+          isApprox: false,
+          hasYear: true,
+        };
+      }
+    }
+
+    // 3. Year ranges ("1995–1996", "1995-1996", "1995/1996", "1995–96", "ca. 1995–1996")
+    const rangeM = /^\s*(ca?\.?|circa|~)?\s*(\d{3,4})\s*([–\-/])\s*(\d{2,4})\s*$/i.exec(raw);
+    if (rangeM) {
+      const y1Str = rangeM[2];
+      const sep = rangeM[3];
+      const y2Str = rangeM[4];
+      const y1 = parseInt(y1Str, 10);
+      let y2Full = null;
+      if (y2Str.length === y1Str.length) {
+        const cand = parseInt(y2Str, 10);
+        if (cand >= y1) y2Full = cand;
+      } else if (y1Str.length === 4 && y2Str.length === 2) {
+        const shortNum = parseInt(y2Str, 10);
+        // Avoid misclassifying ISO YYYY-MM ("2024-05") as a year range unless en-dash or > 12
+        if (sep === "–" || shortNum > 12) {
+          const cand = parseInt(y1Str.slice(0, 2) + y2Str, 10);
+          if (cand >= y1) y2Full = cand;
+        }
+      }
+      if (y2Full != null) {
+        const approxPrefix = rangeM[1] ? (rangeM[1].trim() === "~" ? "~" : "ca. ") : "";
+        const dispEnd = y2Str.length === 2 && sep === "–" ? y2Str : String(y2Full);
+        return {
+          raw,
+          display: approxPrefix + String(y1) + "–" + dispEnd,
+          sortYear: y1,
+          citekeyToken: String(y1),
+          years: [y1, y2Full],
+          isLiteral: false,
+          isBce: false,
+          isRange: true,
+          isApprox: Boolean(rangeM[1]),
+          hasYear: true,
+        };
+      }
+    }
+
+    // 4. Approximate / Circa / Uncertain dates ("ca. 1995", "c. 1995", "circa 1850", "~2002", "[1890]", "1995?")
+    const approxM = /^\s*(ca?\.?|circa|~)\s*(\d{3,4})(\?)?\s*$/i.exec(raw);
+    if (approxM) {
+      const yr = parseInt(approxM[2], 10);
+      const pref = approxM[1].trim() === "~" ? "~" : "ca. ";
+      return {
+        raw,
+        display: pref + String(yr) + (approxM[3] || ""),
+        sortYear: yr,
+        citekeyToken: String(yr),
+        years: [yr],
+        isLiteral: false,
+        isBce: false,
+        isRange: false,
+        isApprox: true,
+        hasYear: true,
+      };
+    }
+    const bracketM = /^\s*\[(\d{3,4})(\?)?\]\s*$/.exec(raw);
+    if (bracketM) {
+      const yr = parseInt(bracketM[1], 10);
+      return {
+        raw,
+        display: "[" + String(yr) + (bracketM[2] || "") + "]",
+        sortYear: yr,
+        citekeyToken: String(yr),
+        years: [yr],
+        isLiteral: false,
+        isBce: false,
+        isRange: false,
+        isApprox: true,
+        hasYear: true,
+      };
+    }
+    const questM = /^\s*(\d{3,4})\?\s*$/.exec(raw);
+    if (questM) {
+      const yr = parseInt(questM[1], 10);
+      return {
+        raw,
+        display: String(yr) + "?",
+        sortYear: yr,
+        citekeyToken: String(yr),
+        years: [yr],
+        isLiteral: false,
+        isBce: false,
+        isRange: false,
+        isApprox: true,
+        hasYear: true,
+      };
+    }
+
+    // 5. Standard 4-digit CE year anywhere in ISO / freeform date (including pre-1500 like "1215")
+    const y4M = /(?:^|\D)(\d{4})(?=\D|$)/.exec(raw);
+    if (y4M) {
+      const yr = parseInt(y4M[1], 10);
+      if (yr >= 100 && yr <= 2999) {
+        return {
+          raw,
+          display: y4M[1],
+          sortYear: yr,
+          citekeyToken: y4M[1],
+          years: [yr],
+          isLiteral: false,
+          isBce: false,
+          isRange: false,
+          isApprox: false,
+          hasYear: true,
+        };
+      }
+    }
+
+    // 6. Explicit 1-3 digit CE / AD or standalone 3-digit historical year ("79 CE", "800")
+    const ceM = /^\s*(\d{1,3})\s*(c\.?\s*e\.?|a\.?\s*d\.?)\s*$/i.exec(raw);
+    if (ceM) {
+      const yr = parseInt(ceM[1], 10);
+      const era = /c/i.test(ceM[2]) ? "CE" : "AD";
+      return {
+        raw,
+        display: String(yr) + " " + era,
+        sortYear: yr,
+        citekeyToken: String(yr) + era.toLowerCase(),
+        years: [yr],
+        isLiteral: false,
+        isBce: false,
+        isRange: false,
+        isApprox: false,
+        hasYear: true,
+      };
+    }
+    const y3M = /^\s*(\d{3})\s*$/.exec(raw);
+    if (y3M) {
+      const yr = parseInt(y3M[1], 10);
+      return {
+        raw,
+        display: y3M[1],
+        sortYear: yr,
+        citekeyToken: y3M[1],
+        years: [yr],
+        isLiteral: false,
+        isBce: false,
+        isRange: false,
+        isApprox: false,
+        hasYear: true,
+      };
+    }
+
+    return Object.assign({}, empty, { raw });
+  }
+
   function extractYear(dateStr) {
-    const m = /(1[5-9]\d{2}|20\d{2}|21\d{2})/.exec(String(dateStr || ""));
-    return m ? m[1] : "";
+    return parseExtendedZoteroDate(dateStr).display;
+  }
+
+  function extractOriginalDate(item) {
+    const d = unwrapItemData(item);
+    const direct = String(d.originalDate || (item && item.originalDate) || "").trim();
+    if (direct) return extractYear(direct) || direct;
+    const extra = String(d.extra || (item && item.extra) || "");
+    const m = /^\s*(?:Original Date|orig-date)\s*:\s*(.+?)\s*$/im.exec(extra);
+    if (!m || !m[1].trim()) return "";
+    const rawOrig = m[1].trim();
+    return extractYear(rawOrig) || rawOrig;
+  }
+
+  function formatCompositePublicationYear(item) {
+    const d = unwrapItemData(item);
+    const pubYear = String((item && item.year) || d.year || extractYear(d.date) || "").trim();
+    const origYear = extractOriginalDate(item);
+    if (origYear && pubYear && origYear !== pubYear) {
+      return origYear + "/" + pubYear;
+    }
+    return pubYear || origYear || "";
   }
 
   function extractDoi(item) {
@@ -715,8 +958,8 @@
     if (extraMatch && extraMatch[1].trim()) return extraMatch[1].trim();
 
     const surname = getFirstCreatorSurname(d).toLowerCase().replace(/[^a-z0-9]/g, "");
-    const year = extractYear(d.date);
-    if (surname && year) return surname + year;
+    const yearTok = parseExtendedZoteroDate(d.date).citekeyToken;
+    if (surname && yearTok) return surname + yearTok;
     if (surname) return surname;
     const key = String(d.key || (item && item.key) || "item").toLowerCase();
     return "zot_" + key;
@@ -725,7 +968,7 @@
   function formatAuthorYear(item) {
     const d = unwrapItemData(item);
     const authors = formatCreatorsShort(d.creators);
-    const year = extractYear(d.date) || "n.d.";
+    const year = formatCompositePublicationYear(d) || "n.d.";
     return authors + " (" + year + ")";
   }
 
@@ -2461,6 +2704,289 @@
     return out;
   }
 
+  function summarizeSubItemComposition(children) {
+    const list = Array.isArray(children) ? children : [];
+    let pdf = 0;
+    let md = 0;
+    let vb = 0;
+    let note = 0;
+    let other = 0;
+    for (let i = 0; i < list.length; i++) {
+      const ch = list[i];
+      if (!ch || typeof ch !== "object") continue;
+      const badge = ch.badge || {};
+      if (ch.subType === "note" || badge.kind === "note") {
+        note++;
+      } else if (badge.isVisualBook || badge.kind === "excal" || badge.kind === "svg") {
+        vb++;
+      } else if (ch.isLiteratureNote || ch.isExportedNote || badge.kind === "md") {
+        md++;
+      } else if (badge.kind === "pdf") {
+        pdf++;
+      } else {
+        other++;
+      }
+    }
+    const segments = [];
+    if (pdf > 0) segments.push({ kind: "pdf", count: pdf, short: pdf > 1 ? (pdf + " PDF") : "PDF", long: pdf + (pdf === 1 ? " PDF" : " PDFs"), tone: "is-pdf" });
+    if (md > 0) segments.push({ kind: "md", count: md, short: md > 1 ? (md + " MD") : "MD", long: md + (md === 1 ? " Vault Note" : " Vault Notes"), tone: "is-md" });
+    if (vb > 0) segments.push({ kind: "vb", count: vb, short: vb > 1 ? (vb + " VB") : "VB", long: vb + (vb === 1 ? " Visual Book" : " Visual Books"), tone: "is-vb" });
+    if (note > 0) segments.push({ kind: "note", count: note, short: note > 1 ? (note + " Notes") : "Note", long: note + (note === 1 ? " Zotero Note" : " Zotero Notes"), tone: "is-note" });
+    if (other > 0) segments.push({ kind: "other", count: other, short: other > 1 ? (other + " Files") : "Link", long: other + (other === 1 ? " Attachment/Link" : " Attachments/Links"), tone: "is-other" });
+    return {
+      total: list.length,
+      counts: { pdf, md, vb, note, other },
+      segments,
+      summaryText: segments.map((s) => s.long).join(" · "),
+    };
+  }
+
+  function foldSearchDiacritics(str) {
+    const raw = String(str == null ? "" : str);
+    if (!raw) return "";
+    return raw
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/ß/g, "ss")
+      .replace(/ẞ/g, "ss")
+      .replace(/[æÆ]/g, "ae")
+      .replace(/[œŒ]/g, "oe")
+      .replace(/[øØ]/g, "o")
+      .replace(/[łŁ]/g, "l")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase();
+  }
+
+  const Z11_SEARCH_FIELD_ALIASES = {
+    by: "creator",
+    author: "creator",
+    authors: "creator",
+    creator: "creator",
+    creators: "creator",
+    title: "title",
+    year: "year",
+    date: "year",
+    orig: "originalDate",
+    origdate: "originalDate",
+    originaldate: "originalDate",
+    tag: "tag",
+    tags: "tag",
+    type: "type",
+    kind: "type",
+    itemtype: "type",
+    venue: "venue",
+    pub: "venue",
+    journal: "venue",
+    publisher: "venue",
+    doi: "doi",
+    citekey: "citekey",
+    key: "citekey",
+    collection: "collection",
+    col: "collection",
+    in: "collection",
+    added: "added",
+    modified: "modified",
+    has: "has",
+    is: "is",
+  };
+
+  function parseZotero11QuickSearch(query) {
+    const raw = String(query == null ? "" : query).trim();
+    if (!raw) {
+      return { raw: "", hasOperators: false, clauses: [] };
+    }
+    const tokens = [];
+    let i = 0;
+    const n = raw.length;
+    while (i < n) {
+      while (i < n && /\s/.test(raw[i])) i++;
+      if (i >= n) break;
+      let neg = false;
+      if (raw[i] === "-" && i + 1 < n && !/\s/.test(raw[i + 1])) {
+        neg = true;
+        i++;
+      }
+      if (raw[i] === '"' || raw[i] === "“") {
+        const endCh = raw[i] === "“" ? "”" : '"';
+        i++;
+        const start = i;
+        while (i < n && raw[i] !== endCh) i++;
+        const phrase = raw.slice(start, i).trim();
+        if (i < n && raw[i] === endCh) i++;
+        if (phrase) tokens.push({ negated: neg, field: "text", value: phrase, quoted: true });
+        continue;
+      }
+      const start = i;
+      let inQuote = false;
+      let quoteEnd = '"';
+      while (i < n) {
+        const ch = raw[i];
+        if (!inQuote && /\s/.test(ch)) break;
+        if (!inQuote && (ch === '"' || ch === "“")) {
+          inQuote = true;
+          quoteEnd = ch === "“" ? "”" : '"';
+        } else if (inQuote && ch === quoteEnd) {
+          inQuote = false;
+        }
+        i++;
+      }
+      const piece = raw.slice(start, i);
+      if (!piece) continue;
+      if (piece[0] === "#" && piece.length > 1) {
+        const tv = piece.slice(1).replace(/^["“]|["”]$/g, "").trim();
+        if (tv) tokens.push({ negated: neg, field: "tag", value: tv, quoted: false, isOp: true });
+        continue;
+      }
+      if (piece[0] === "@" && piece.length > 1) {
+        const cv = piece.slice(1).replace(/^["“]|["”]$/g, "").trim();
+        if (cv) tokens.push({ negated: neg, field: "citekey", value: cv, quoted: false, isOp: true });
+        continue;
+      }
+      const colonIdx = piece.indexOf(":");
+      if (colonIdx > 0) {
+        const prefixLow = piece.slice(0, colonIdx).toLowerCase();
+        const mappedField = Z11_SEARCH_FIELD_ALIASES[prefixLow];
+        const rawVal = piece.slice(colonIdx + 1).replace(/^["“]|["”]$/g, "").trim();
+        if (mappedField && rawVal) {
+          tokens.push({ negated: neg, field: mappedField, value: rawVal, quoted: false, isOp: true });
+          continue;
+        }
+      }
+      tokens.push({ negated: neg, field: "text", value: piece.replace(/^["“]|["”]$/g, ""), quoted: false, isOp: neg });
+    }
+    const hasOperators = tokens.some((t) => Boolean(t.isOp || t.quoted));
+    return { raw, hasOperators, clauses: tokens };
+  }
+
+  function matchZotero11YearClause(row, valRaw) {
+    const val = foldSearchDiacritics(valRaw).trim();
+    if (!val) return true;
+    const parsed = parseExtendedZoteroDate(row.date || row.year || "");
+    const dispFold = foldSearchDiacritics(parsed.display || row.year || row.date || "");
+    if (val === "bce" || val === "bc") return parsed.isBce;
+    if (val === "nd" || val === "n.d.") return !parsed.hasYear && !dispFold;
+    const cmpM = /^(>=|<=|>|<)\s*(-?\d{1,4})(bce|bc)?$/.exec(val);
+    if (cmpM) {
+      if (!parsed.hasYear) return false;
+      let target = parseInt(cmpM[2], 10);
+      if (cmpM[3] && target > 0) target = -target;
+      const sy = parsed.sortYear;
+      if (cmpM[1] === ">=") return sy >= target;
+      if (cmpM[1] === "<=") return sy <= target;
+      if (cmpM[1] === ">") return sy > target;
+      if (cmpM[1] === "<") return sy < target;
+    }
+    const rngM = /^(-?\d{1,4})\s*(?:\.\.|[–\-])\s*(-?\d{1,4})$/.exec(val);
+    if (rngM) {
+      if (!parsed.hasYear) return false;
+      const lo = Math.min(parseInt(rngM[1], 10), parseInt(rngM[2], 10));
+      const hi = Math.max(parseInt(rngM[1], 10), parseInt(rngM[2], 10));
+      if (parsed.years && parsed.years.length >= 2) {
+        return parsed.years[1] >= lo && parsed.years[0] <= hi;
+      }
+      return parsed.sortYear >= lo && parsed.sortYear <= hi;
+    }
+    const exactNumM = /^(-?\d{1,4})(bce|bc)?$/.exec(val);
+    if (exactNumM) {
+      let target = parseInt(exactNumM[1], 10);
+      if (exactNumM[2] && target > 0) target = -target;
+      if (parsed.hasYear) {
+        if (parsed.years && parsed.years.length >= 2) {
+          return target >= parsed.years[0] && target <= parsed.years[1];
+        }
+        if (parsed.sortYear === target) return true;
+      }
+    }
+    return dispFold.indexOf(val) !== -1;
+  }
+
+  function matchZotero11SingleClause(row, clause, getHayFolded) {
+    const valFold = foldSearchDiacritics(clause.value);
+    if (!valFold) return true;
+    const field = clause.field;
+    if (field === "text") {
+      return getHayFolded().indexOf(valFold) !== -1;
+    }
+    if (field === "creator") {
+      const rawCr = Array.isArray(row.rawCreators)
+        ? row.rawCreators.map((c) => [c && c.lastName, c && c.firstName, c && c.name].filter(Boolean).join(" ")).join(" ")
+        : "";
+      return foldSearchDiacritics((row.creators || "") + " " + rawCr).indexOf(valFold) !== -1;
+    }
+    if (field === "title") {
+      return foldSearchDiacritics((row.title || "") + " " + (row.displayLabel || "")).indexOf(valFold) !== -1;
+    }
+    if (field === "year") {
+      return matchZotero11YearClause(row, clause.value);
+    }
+    if (field === "originalDate") {
+      const od = row.originalDate || extractOriginalDate(row);
+      return foldSearchDiacritics(od).indexOf(valFold) !== -1;
+    }
+    if (field === "tag") {
+      const tags = Array.isArray(row.tags) ? row.tags : [];
+      return tags.some((t) => foldSearchDiacritics(t).indexOf(valFold) !== -1);
+    }
+    if (field === "type") {
+      const it = foldSearchDiacritics(row.itemType || "");
+      const meta = getItemTypeMeta(row.itemType);
+      const lbl = foldSearchDiacritics((meta && meta.label) || "");
+      if (valFold === "article") return it.indexOf("article") !== -1;
+      if (valFold === "chapter" || valFold === "section") return it === "booksection" || lbl.indexOf("chapter") !== -1;
+      if (valFold === "conf" || valFold === "conference") return it === "conferencepaper";
+      return it.indexOf(valFold) !== -1 || lbl.indexOf(valFold) !== -1;
+    }
+    if (field === "venue") {
+      return foldSearchDiacritics([row.publicationTitle, row.journalAbbreviation, row.publisher].filter(Boolean).join(" ")).indexOf(valFold) !== -1;
+    }
+    if (field === "doi") {
+      return foldSearchDiacritics(row.doi || "").indexOf(valFold) !== -1;
+    }
+    if (field === "citekey") {
+      return foldSearchDiacritics((row.citekey || "") + " " + (row.key || "")).indexOf(valFold) !== -1;
+    }
+    if (field === "collection") {
+      const cols = Array.isArray(row.collectionNames) ? row.collectionNames.join(" ") : (row.collectionLabel || "");
+      return foldSearchDiacritics(cols).indexOf(valFold) !== -1;
+    }
+    if (field === "added") {
+      return foldSearchDiacritics(row.dateAdded || "").indexOf(valFold) !== -1;
+    }
+    if (field === "modified") {
+      return foldSearchDiacritics(row.dateModified || "").indexOf(valFold) !== -1;
+    }
+    if (field === "has") {
+      if (valFold === "pdf") return Boolean(row.hasPdf);
+      if (valFold === "file" || valFold === "files" || valFold === "att" || valFold === "attachment") return (Number(row.attachmentCount) || 0) > 0 || Boolean(row.hasPdf);
+      if (valFold === "note" || valFold === "notes") return (Number(row.noteCount || row.childNoteCount) || 0) > 0;
+      if (valFold === "litnote" || valFold === "md") return Boolean(row.notePath || row.status === "synced" || row.status === "pending");
+      if (valFold === "ann" || valFold === "anns" || valFold === "highlight" || valFold === "highlights" || valFold === "annotations") return (Number(row.annotationCount) || 0) > 0;
+      if (valFold === "doi") return Boolean(row.doi && String(row.doi).trim());
+      if (valFold === "abstract") return Boolean(row.abstractNote && String(row.abstractNote).trim());
+      if (valFold === "vb" || valFold === "visualbook") return Boolean((row.suiteSignals && row.suiteSignals.hasVisualBook) || row.excalPath || row.svgPath);
+      if (valFold === "orig" || valFold === "origdate" || valFold === "originaldate") return Boolean(row.originalDate || extractOriginalDate(row));
+      return false;
+    }
+    if (field === "is") {
+      if (valFold === "retracted") {
+        return Boolean(
+          row.retracted ||
+          row.isRetracted ||
+          /\bretract(?:ed|ion)\b|expression\s+of\s+concern/i.test(String(row.extra || "")) ||
+          (Array.isArray(row.tags) && row.tags.some((t) => /retract|expression-of-concern/i.test(String(t || ""))))
+        );
+      }
+      if (valFold === "synced") return row.status === "synced";
+      if (valFold === "pending" || valFold === "delta") return row.status === "pending";
+      if (valFold === "missing" || valFold === "unimported") return row.status === "missing";
+      if (valFold === "unfiled") return !Array.isArray(row.collectionKeys) || row.collectionKeys.length === 0;
+      if (valFold === "recent") return Boolean(row.lastReadAt);
+      if (valFold === "edited" || valFold === "local") return Boolean(row.hasLocalEdits);
+      return false;
+    }
+    return getHayFolded().indexOf(valFold) !== -1;
+  }
+
   function filterLibraryRows(rows, filters) {
     const list = Array.isArray(rows) ? rows : [];
     const f = filters && typeof filters === "object" ? filters : {};
@@ -2470,7 +2996,9 @@
     const allowedIds = f.allowedIds && typeof f.allowedIds.has === "function" ? f.allowedIds : null;
     const vScope = f.virtualScope || null;
     const tagLower = f.tag ? String(f.tag).trim().toLowerCase() : null;
-    const q = f.query ? String(f.query).trim().toLowerCase() : "";
+    const rawQuery = f.query ? String(f.query).trim() : "";
+    const qFolded = rawQuery ? foldSearchDiacritics(rawQuery) : "";
+    const parsedQuery = rawQuery ? parseZotero11QuickSearch(rawQuery) : null;
 
     return list.filter((r) => {
       if (!r) return false;
@@ -2535,62 +3063,83 @@
           }
         }
       }
-      if (q) {
+      if (rawQuery) {
         const scopeMode = String(f.searchScope || "fields-tags").toLowerCase();
-        let hay = "";
-        if (scopeMode === "tcy") {
-          hay = [
-            r.title || "",
-            r.displayLabel || "",
-            r.creators || "",
-            r.year || "",
-            r.citekey || "",
-          ].join(" ").toLowerCase();
-        } else if (scopeMode === "everything") {
-          const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
-          const childText = Array.isArray(r.children)
-            ? r.children.map((c) => [c && c.label, c && c.filename, c && c.fullText].filter(Boolean).join(" ")).join(" ")
-            : "";
-          const extraFnText = typeof f.extraSearchTextForRow === "function" ? String(f.extraSearchTextForRow(r) || "") : "";
-          hay = [
-            r.title || "",
-            r.displayLabel || "",
-            r.creators || "",
-            r.year || "",
-            r.citekey || "",
-            r.doi || "",
-            r.publicationTitle || "",
-            r.journalAbbreviation || "",
-            r.publisher || "",
-            r.collectionLabel || "",
-            tagText,
-            r.libraryName || "",
-            r.abstractNote || "",
-            r.extra || "",
-            r.url || "",
-            childText,
-            r._everythingText || "",
-            extraFnText,
-          ].join(" ").toLowerCase();
-        } else {
-          const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
-          hay = [
-            r.title || "",
-            r.displayLabel || "",
-            r.creators || "",
-            r.year || "",
-            r.citekey || "",
-            r.doi || "",
-            r.publicationTitle || "",
-            r.journalAbbreviation || "",
-            r.publisher || "",
-            r.collectionLabel || "",
-            tagText,
-            r.libraryName || "",
-            r.url || "",
-          ].join(" ").toLowerCase();
+        let cachedHayFolded = null;
+        const getHayFolded = () => {
+          if (cachedHayFolded !== null) return cachedHayFolded;
+          let hay = "";
+          if (scopeMode === "tcy") {
+            hay = [
+              r.title || "",
+              r.displayLabel || "",
+              r.creators || "",
+              r.year || "",
+              r.date || "",
+              r.originalDate || "",
+              r.citekey || "",
+            ].join(" ");
+          } else if (scopeMode === "everything") {
+            const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
+            const childText = Array.isArray(r.children)
+              ? r.children.map((c) => [c && c.label, c && c.filename, c && c.fullText].filter(Boolean).join(" ")).join(" ")
+              : "";
+            const extraFnText = typeof f.extraSearchTextForRow === "function" ? String(f.extraSearchTextForRow(r) || "") : "";
+            hay = [
+              r.title || "",
+              r.displayLabel || "",
+              r.creators || "",
+              r.year || "",
+              r.date || "",
+              r.originalDate || "",
+              r.citekey || "",
+              r.doi || "",
+              r.publicationTitle || "",
+              r.journalAbbreviation || "",
+              r.publisher || "",
+              r.collectionLabel || "",
+              tagText,
+              r.libraryName || "",
+              r.abstractNote || "",
+              r.extra || "",
+              r.url || "",
+              childText,
+              r._everythingText || "",
+              extraFnText,
+            ].join(" ");
+          } else {
+            const tagText = Array.isArray(r.tags) ? r.tags.join(" ") : "";
+            hay = [
+              r.title || "",
+              r.displayLabel || "",
+              r.creators || "",
+              r.year || "",
+              r.date || "",
+              r.originalDate || "",
+              r.citekey || "",
+              r.doi || "",
+              r.publicationTitle || "",
+              r.journalAbbreviation || "",
+              r.publisher || "",
+              r.collectionLabel || "",
+              tagText,
+              r.libraryName || "",
+              r.url || "",
+            ].join(" ");
+          }
+          cachedHayFolded = foldSearchDiacritics(hay);
+          return cachedHayFolded;
+        };
+
+        if (parsedQuery && (parsedQuery.hasOperators || parsedQuery.clauses.length > 1)) {
+          for (let ci = 0; ci < parsedQuery.clauses.length; ci++) {
+            const cl = parsedQuery.clauses[ci];
+            const matched = matchZotero11SingleClause(r, cl, getHayFolded);
+            if (cl.negated ? matched : !matched) return false;
+          }
+        } else if (getHayFolded().indexOf(qFolded) === -1) {
+          return false;
         }
-        if (hay.indexOf(q) === -1) return false;
       }
       return true;
     });
@@ -2606,9 +3155,15 @@
     out.sort((a, b) => {
       let cmp = 0;
       if (col === "year") {
-        const ya = parseInt(String((a && a.year) || ""), 10) || 0;
-        const yb = parseInt(String((b && b.year) || ""), 10) || 0;
-        cmp = ya - yb;
+        const pa = parseExtendedZoteroDate((a && (a.date || a.year)) || "");
+        const pb = parseExtendedZoteroDate((b && (b.date || b.year)) || "");
+        if (pa.hasYear && pb.hasYear) {
+          cmp = pa.sortYear - pb.sortYear;
+        } else if (pa.hasYear !== pb.hasYear) {
+          cmp = pa.hasYear ? 1 : -1;
+        } else {
+          cmp = String(pa.display || "").localeCompare(String(pb.display || ""));
+        }
       } else if (col === "annotationCount") {
         cmp = (Number(a && a.annotationCount) || 0) - (Number(b && b.annotationCount) || 0);
       } else if (col === "attachmentCount") {
@@ -5615,8 +6170,12 @@
 
   function parseRowCreatorObjects(row) {
     if (!row || typeof row !== "object") return [];
-    if (Array.isArray(row.rawCreators) && row.rawCreators.length) {
-      return row.rawCreators
+    const d = unwrapItemData(row);
+    const arrSource = Array.isArray(row.rawCreators) && row.rawCreators.length
+      ? row.rawCreators
+      : (Array.isArray(d.creators) && d.creators.length ? d.creators : null);
+    if (arrSource) {
+      return arrSource
         .map((c) => {
           if (!c || typeof c !== "object") return null;
           if (c.name && !c.lastName && !c.firstName) return { creatorType: c.creatorType || "author", name: String(c.name).trim() };
@@ -5648,14 +6207,24 @@
     });
   }
 
-  function formatInTextCitation(row, style) {
+  function formatInTextCitation(row, style, opts) {
     if (!row) return "";
     const st = String(style || "apa7").toLowerCase();
+    const o = opts && typeof opts === "object" ? opts : {};
+    const rawLoc = o.pageLabel != null ? String(o.pageLabel).trim() : "";
+    const cleanLoc = rawLoc.replace(/^pp?\.\s*/i, "").trim();
+    const pPrefix = /[–\-,]/.test(cleanLoc) ? "pp. " : "p. ";
+
     if (st === "pandoc" || st === "citekey" || st === "markdown") {
-      return `[@${String(row.citekey || row.key || "item").trim()}]`;
+      const ck = String(row.citekey || row.key || "item").trim();
+      return cleanLoc ? `[@${ck}, ${pPrefix}${cleanLoc}]` : `[@${ck}]`;
+    }
+    if (st === "ieee") {
+      const idx = Number.isFinite(Number(o.indexNum)) && Number(o.indexNum) > 0 ? Number(o.indexNum) : 1;
+      return cleanLoc ? `[${idx}, ${pPrefix}${cleanLoc}]` : `[${idx}]`;
     }
     const creators = parseRowCreatorObjects(row);
-    const year = String(row.year || extractYear(row.date || "") || "n.d.").trim() || "n.d.";
+    const year = formatCompositePublicationYear(row) || "n.d.";
     const leadSurname = creators.length
       ? (creators[0].lastName || creators[0].name || "Unknown")
       : (String(row.creators || "").split(/[,;&]/)[0].trim() || "Unknown");
@@ -5667,12 +6236,12 @@
       authorStr = `${leadSurname} et al.`;
     }
     if (st === "mla9") {
-      return `(${authorStr})`;
+      return cleanLoc ? `(${authorStr} ${cleanLoc})` : `(${authorStr})`;
     }
     if (st === "chicago") {
-      return `(${authorStr} ${year})`;
+      return cleanLoc ? `(${authorStr} ${year}, ${cleanLoc})` : `(${authorStr} ${year})`;
     }
-    return `(${authorStr}, ${year})`;
+    return cleanLoc ? `(${authorStr}, ${year}, ${pPrefix}${cleanLoc})` : `(${authorStr}, ${year})`;
   }
 
   function formatBibliographyEntry(row, style, indexNum) {
@@ -5681,6 +6250,7 @@
     const creators = parseRowCreatorObjects(row);
     const title = String(row.title || row.displayLabel || "Untitled").trim().replace(/\.+$/, "");
     const year = String(row.year || extractYear(row.date || "") || "n.d.").trim() || "n.d.";
+    const origYear = extractOriginalDate(row);
     const pub = String(row.publicationTitle || "").trim();
     const publisher = String(row.publisher || "").trim();
     const place = String(row.place || "").trim();
@@ -5780,7 +6350,13 @@
       } else if (row.creators) {
         obj.author = [{ literal: String(row.creators) }];
       }
-      if (year && /^\d{4}$/.test(year)) obj.issued = { "date-parts": [[Number(year)]] };
+      if (year && /^\d{3,4}$/.test(year)) obj.issued = { "date-parts": [[Number(year)]] };
+      else if (year && year !== "n.d.") obj.issued = { literal: year };
+      if (origYear && origYear !== year) {
+        obj["original-date"] = /^\d{3,4}$/.test(origYear)
+          ? { "date-parts": [[Number(origYear)]] }
+          : { literal: origYear };
+      }
       if (pub) obj["container-title"] = pub;
       if (vol) obj.volume = vol;
       if (iss) obj.issue = iss;
@@ -5861,11 +6437,13 @@
     const volIss = vol ? `${vol}${iss ? `(${iss})` : ""}` : "";
     const venueTail = [pub || publisher, volIss, pages].filter(Boolean).join(", ");
     const cleanApaAuth = /\b[A-Z]\.$/.test(apaAuth) ? apaAuth : apaAuth.replace(/\.+$/, "");
+    const origNote = origYear && origYear !== year ? `(Original work published ${origYear})` : "";
     return [
       `${cleanApaAuth} (${year}).`,
       `${title}.`,
       venueTail ? `${venueTail}.` : "",
       urlStr,
+      origNote,
     ].filter(Boolean).join(" ");
   }
 
@@ -5994,7 +6572,10 @@
     parseCompactPdfRect,
     parseZoteroUri,
     parseObsidianProtocolParams,
+    parseExtendedZoteroDate,
     extractYear,
+    extractOriginalDate,
+    formatCompositePublicationYear,
     extractDoi,
     formatCreatorsList,
     formatCreatorsShort,
@@ -6037,6 +6618,9 @@
     buildVisibleDeskSubrows,
     buildCollectionTree,
     collectDescendantCollectionKeys,
+    summarizeSubItemComposition,
+    foldSearchDiacritics,
+    parseZotero11QuickSearch,
     filterLibraryRows,
     sortLibraryRows,
     stripNoteHtmlToText,
