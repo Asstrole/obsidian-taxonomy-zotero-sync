@@ -1451,10 +1451,25 @@ class TextPromptModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass("tzs-modal-compact");
-    if (this.modalEl) this.modalEl.addClass("tzs-prompt-modal-shell");
+    const hasStructuredSuggestions = this.suggestions.some(
+      (s) => String(s).includes(" — ") || /[/.][A-Za-z0-9]{2,5}$/.test(String(s))
+    );
+    if (this.modalEl) {
+      this.modalEl.addClass("tzs-prompt-modal-shell");
+      if (hasStructuredSuggestions) this.modalEl.addClass("is-wide-prompt");
+    }
     renderTzsModalHeader(this, this.heading, this.heading);
-    if (this.desc) contentEl.createDiv({ cls: "tzs-muted tzs-prompt-desc", text: this.desc });
-    const input = contentEl.createEl("input", {
+
+    const bezel = contentEl.createDiv({ cls: "tzs-add-bezel tzs-prompt-bezel" });
+    if (this.desc) {
+      const descRow = bezel.createDiv({ cls: "tzs-prompt-desc-row" });
+      if (this.icon) {
+        const icoBox = descRow.createSpan({ cls: "tzs-prompt-icon" + (this.accent === "blue" ? " is-blue" : "") });
+        applyIcon(icoBox, this.icon, "");
+      }
+      descRow.createDiv({ cls: "tzs-muted tzs-prompt-desc", text: this.desc });
+    }
+    const input = bezel.createEl("input", {
       cls: "tzs-text-input tzs-prompt-input" + (this.accent === "blue" ? " is-blue-focus" : ""),
       type: "text",
     });
@@ -1475,25 +1490,47 @@ class TextPromptModal extends Modal {
       const needle = String(q || "").trim().toLowerCase().replace(/^#+/, "");
       const filtered = this.suggestions
         .filter((s) => !needle || String(s).toLowerCase().indexOf(needle) !== -1)
-        .slice(0, 12);
+        .slice(0, 14);
       if (!filtered.length) return;
       for (let i = 0; i < filtered.length; i++) {
-        const sVal = filtered[i];
-        const chip = suggHost.createEl("button", { type: "button", cls: "tzs-prompt-chip", text: sVal });
-        setObsTip(chip, "Use \"" + sVal + "\"");
-        chip.addEventListener("click", () => {
-          input.value = sVal;
-          submitValue(sVal);
-        });
+        const sVal = String(filtered[i]);
+        if (hasStructuredSuggestions) {
+          const rowBtn = suggHost.createEl("button", { type: "button", cls: "tzs-prompt-sugg-row" });
+          const dashIdx = sVal.indexOf(" — ");
+          if (dashIdx > 0) {
+            rowBtn.createSpan({ cls: "tzs-prompt-sugg-key", text: sVal.slice(0, dashIdx).trim() });
+            rowBtn.createSpan({ cls: "tzs-prompt-sugg-lbl", text: sVal.slice(dashIdx + 3).trim() });
+          } else {
+            const extMatch = /\.([A-Za-z0-9]{2,5})$/.exec(sVal);
+            if (extMatch) {
+              rowBtn.createSpan({ cls: "tzs-prompt-sugg-key", text: extMatch[1].toUpperCase() });
+            }
+            rowBtn.createSpan({ cls: "tzs-prompt-sugg-lbl", text: sVal });
+          }
+          setObsTip(rowBtn, "Select \"" + sVal + "\"");
+          rowBtn.addEventListener("click", () => {
+            input.value = sVal;
+            void submitValue(sVal);
+          });
+        } else {
+          const chip = suggHost.createEl("button", { type: "button", cls: "tzs-prompt-chip", text: sVal });
+          setObsTip(chip, "Use \"" + sVal + "\"");
+          chip.addEventListener("click", () => {
+            input.value = sVal;
+            void submitValue(sVal);
+          });
+        }
       }
     };
     if (this.suggestions.length) {
-      suggHost = contentEl.createDiv({ cls: "tzs-prompt-suggestions" });
+      suggHost = bezel.createDiv({
+        cls: hasStructuredSuggestions ? "tzs-prompt-sugg-list" : "tzs-prompt-suggestions",
+      });
       renderSuggestions(input.value);
       input.addEventListener("input", () => renderSuggestions(input.value));
     }
 
-    contentEl.createDiv({ cls: "tzs-prompt-hint", text: "Enter to confirm · Esc to cancel" });
+    bezel.createDiv({ cls: "tzs-prompt-hint", text: "Enter to confirm · Esc to cancel" });
     const bar = contentEl.createDiv({ cls: "tzs-prompt-footer" });
     const cancelBtn = bar.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
     const okBtn = bar.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: this.confirmLabel });
@@ -1502,7 +1539,7 @@ class TextPromptModal extends Modal {
     input.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") {
         ev.preventDefault();
-        submitValue(input.value);
+        void submitValue(input.value);
       }
     });
     input.focus();
@@ -10524,7 +10561,10 @@ class TaxonomyZoteroSyncView extends ItemView {
       await copyTextSafe(sentinel.formatHygieneReportMD(report), getSafeDoc(copyRepBtn));
       new Notice("Copied Library Sentinel hygiene report.");
     });
-    const shareKitBtn = topActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "🎁 + Share Kit" });
+    const shareKitBtn = topActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn tzs-share-kit-btn" });
+    const skIco = shareKitBtn.createSpan({ cls: "tzs-btn-ico" });
+    applyIcon(skIco, "gift", "+");
+    shareKitBtn.createSpan({ text: "Share Kit" });
     setObsTip(shareKitBtn, "Stage Library Sentinel hygiene report into Command Center Colleague Share Kit");
     shareKitBtn.addEventListener("click", () => {
       const mdReport = sentinel.formatHygieneReportMD(report);
@@ -22007,22 +22047,32 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       onOpen() {
         const { contentEl } = this;
         contentEl.empty();
-        contentEl.createEl("h3", { text: `Delete Collection "${node.name}"?` });
-        contentEl.createEl("p", {
-          cls: "tzs-muted",
-          text: "Deleting a collection removes the folder while keeping all items safely in your Zotero library (unless you choose Delete Collection & Trash Items).",
+        contentEl.addClass("tzs-modal-compact");
+        if (this.modalEl) this.modalEl.addClass("tzs-confirm-modal-shell");
+        renderTzsModalHeader(this, "Delete Zotero Collection", "Delete Zotero Collection");
+        const box = contentEl.createDiv({ cls: "tzs-add-bezel tzs-confirm-dossier is-warn" });
+        const headRow = box.createDiv({ cls: "tzs-add-bezel-head" });
+        headRow.createSpan({ cls: "tzs-add-kicker is-amber", text: "COLLECTION REMOVAL" });
+        headRow.createSpan({ cls: "tzs-add-scheme-pill", text: node.name || node.key });
+        box.createEl("p", {
+          cls: "tzs-confirm-lead",
+          text: `Delete folder "${node.name}" from Zotero?`,
         });
-        const row = contentEl.createDiv({ cls: "tzs-insp-edit-actions" });
+        box.createDiv({
+          cls: "tzs-muted tzs-confirm-sub",
+          text: "Removing the folder alone keeps every bibliographic item safely in your Zotero library. Choose \"Delete & Trash Items\" only if you also want its items moved to Zotero Trash.",
+        });
+        const row = contentEl.createDiv({ cls: "tzs-insp-edit-actions tzs-modal-footer-bar" });
         const cancelB = row.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
         cancelB.addEventListener("click", () => this.close());
-        const keepB = row.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: "Delete Collection Only (Keep Items)" });
+        const keepB = row.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: "Remove Folder Only" });
         keepB.addEventListener("click", async () => {
           keepB.disabled = true;
           await plugin.deleteZoteroCollection(libraryScope, node.key, { deleteItems: false });
           this.close();
           if (typeof o.onDone === "function") o.onDone();
         });
-        const trashB = row.createEl("button", { type: "button", cls: "tzs-btn mod-warning", text: "Delete Collection & Trash Items" });
+        const trashB = row.createEl("button", { type: "button", cls: "tzs-btn is-danger", text: "Delete & Trash Items" });
         trashB.addEventListener("click", async () => {
           trashB.disabled = true;
           await plugin.deleteZoteroCollection(libraryScope, node.key, { deleteItems: true });
@@ -22743,15 +22793,25 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       onOpen() {
         const { contentEl } = this;
         contentEl.empty();
-        contentEl.createEl("h3", { text: "Move Zotero Note to Trash?" });
-        contentEl.createEl("p", {
-          cls: "tzs-muted",
-          text: `Moves "${noteRec.title || noteRec.key}" to Zotero Trash (recoverable inside Zotero Trash).`,
+        contentEl.addClass("tzs-modal-compact");
+        if (this.modalEl) this.modalEl.addClass("tzs-confirm-modal-shell");
+        renderTzsModalHeader(this, "Move Zotero Note to Trash", "Move Zotero Note to Trash");
+        const box = contentEl.createDiv({ cls: "tzs-add-bezel tzs-confirm-dossier is-warn" });
+        const headRow = box.createDiv({ cls: "tzs-add-bezel-head" });
+        headRow.createSpan({ cls: "tzs-add-kicker is-crimson", text: "ZOTERO NOTE TRASH" });
+        headRow.createSpan({ cls: "tzs-add-scheme-pill", text: noteRec.key });
+        box.createEl("p", {
+          cls: "tzs-confirm-lead",
+          text: `Move "${noteRec.title || noteRec.key}" to Zotero Trash?`,
         });
-        const acts = contentEl.createDiv({ cls: "tzs-insp-edit-actions" });
+        box.createDiv({
+          cls: "tzs-muted tzs-confirm-sub",
+          text: "Recoverable anytime inside Zotero Trash. Synced Obsidian Markdown literature notes remain untouched.",
+        });
+        const acts = contentEl.createDiv({ cls: "tzs-insp-edit-actions tzs-modal-footer-bar" });
         const cancelB = acts.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
         cancelB.addEventListener("click", () => this.close());
-        const okB = acts.createEl("button", { type: "button", cls: "tzs-btn mod-warning", text: "Move Note to Trash" });
+        const okB = acts.createEl("button", { type: "button", cls: "tzs-btn is-danger", text: "Move Note to Trash" });
         okB.addEventListener("click", async () => {
           okB.disabled = true;
           await plugin.trashZoteroNote(noteRec);
@@ -22810,17 +22870,32 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       onOpen() {
         const { contentEl } = this;
         contentEl.empty();
-        contentEl.createEl("h3", { text: list.length === 1 ? "Move Item to Zotero Trash?" : `Move ${list.length} Items to Zotero Trash?` });
-        contentEl.createEl("p", {
-          cls: "tzs-muted",
-          text: list.length === 1
-            ? `Moves "${list[0].title || list[0].key}" to Zotero Trash (you can restore it anytime from the Trash view).`
-            : `Moves ${list.length} selected items to Zotero Trash (recoverable from the Trash view; synced Obsidian .md notes are never deleted).`,
+        contentEl.addClass("tzs-modal-compact");
+        if (this.modalEl) this.modalEl.addClass("tzs-confirm-modal-shell");
+        const heading = list.length === 1 ? "Move Item to Zotero Trash" : `Move ${list.length} Items to Zotero Trash`;
+        renderTzsModalHeader(this, heading, heading);
+        const box = contentEl.createDiv({ cls: "tzs-add-bezel tzs-confirm-dossier is-warn" });
+        const headRow = box.createDiv({ cls: "tzs-add-bezel-head" });
+        headRow.createSpan({ cls: "tzs-add-kicker is-crimson", text: "ZOTERO TRASH SAFEGUARD" });
+        headRow.createSpan({
+          cls: "tzs-add-scheme-pill",
+          text: list.length === 1 ? list[0].key : `${list.length} items`,
         });
-        const acts = contentEl.createDiv({ cls: "tzs-insp-edit-actions" });
+        box.createEl("p", {
+          cls: "tzs-confirm-lead",
+          text:
+            list.length === 1
+              ? `Move "${list[0].title || list[0].key}" to Zotero Trash?`
+              : `Move ${list.length} selected library items to Zotero Trash?`,
+        });
+        box.createDiv({
+          cls: "tzs-muted tzs-confirm-sub",
+          text: "Items can be restored anytime from the Zotero Desk Trash view. Existing Obsidian .md literature notes in your vault are never deleted.",
+        });
+        const acts = contentEl.createDiv({ cls: "tzs-insp-edit-actions tzs-modal-footer-bar" });
         const cancelB = acts.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
         cancelB.addEventListener("click", () => this.close());
-        const okB = acts.createEl("button", { type: "button", cls: "tzs-btn mod-warning", text: "Move to Trash" });
+        const okB = acts.createEl("button", { type: "button", cls: "tzs-btn is-danger", text: "Move to Trash" });
         okB.addEventListener("click", async () => {
           okB.disabled = true;
           await plugin.trashZoteroItems(list, { onDone: o.onDone });
@@ -23110,18 +23185,58 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       renderModal() {
         const { contentEl } = this;
         contentEl.empty();
+        contentEl.addClass("tzs-modal-compact");
         renderTzsModalHeader(this, "Add to Zotero Library", "Add to Zotero Library");
-        const tabs = contentEl.createDiv({ cls: "tzs-add-modal-tabs" });
+
+        const normScope = core.getLibraryScope(scope || "users/0").apiPath;
+        const libObj = plugin.getIndexedLibraries().find((l) => l.apiPath === normScope) || null;
+        const libName = (libObj && libObj.name) || (normScope === "users/0" ? "My Library" : normScope);
+        let colLabel = "";
+        if (colKey) {
+          const hitCol = plugin
+            .getAllIndexedCollections()
+            .find((c) => c.libraryScope === normScope && String(c.key || "").toUpperCase() === String(colKey).toUpperCase());
+          colLabel = (hitCol && (hitCol.pathLabel || hitCol.name)) || colKey;
+        }
+        const zPort = (plugin.settings && plugin.settings.localPort) || 23119;
+        const bridgeOk = Boolean(plugin.zoteroWriteBridgeOnline);
+        const webOk = Boolean(!bridgeOk && plugin.getApiKey() && plugin.resolveWebApiScope(normScope));
+
+        const scopeStrip = contentEl.createDiv({ cls: "tzs-add-scope-strip" });
+        const scopeLeft = scopeStrip.createDiv({ cls: "tzs-add-scope-left" });
+        scopeLeft.createSpan({ cls: "tzs-add-kicker", text: "TARGET" });
+        const scopeIco = scopeLeft.createSpan({ cls: "tzs-add-scope-ico" });
+        applyIcon(scopeIco, colLabel ? "folder" : "library", "");
+        scopeLeft.createSpan({
+          cls: "tzs-add-scope-path",
+          text: colLabel ? `${libName} / ${colLabel}` : libName,
+        });
+        const transportPill = scopeStrip.createSpan({
+          cls: `tzs-add-transport-pill ${bridgeOk ? "is-ok" : webOk ? "is-cyan" : "is-warn"}`,
+        });
+        transportPill.createSpan({ cls: "tzs-add-transport-dot" });
+        transportPill.createSpan({
+          text: bridgeOk
+            ? `Local Bridge :${zPort}`
+            : webOk
+            ? "Web API v3"
+            : `Zotero :${zPort} Offline`,
+        });
+
+        const tabs = contentEl.createDiv({ cls: "tzs-add-modal-tabs", attr: { role: "tablist" } });
         [
-          ["identifier", "🪄 By Identifier (DOI / ISBN / PMID / arXiv)"],
-          ["bibtex", "📋 BibTeX / RIS / CSL-JSON"],
-          ["manual", "✎ Manual Item"],
-        ].forEach(([id, lbl]) => {
+          ["identifier", "wand-2", "By Identifier"],
+          ["bibtex", "file-code", "BibTeX / RIS / CSL"],
+          ["manual", "pen-line", "Manual Entry"],
+        ].forEach(([id, iconName, lbl]) => {
           const b = tabs.createEl("button", {
             type: "button",
             cls: "tzs-add-modal-tab" + (this.tab === id ? " is-active" : ""),
-            text: lbl,
+            attr: { role: "tab", "aria-selected": this.tab === id ? "true" : "false" },
           });
+          const bIco = b.createSpan({ cls: "tzs-add-tab-ico" });
+          applyIcon(bIco, iconName, "");
+          b.createSpan({ cls: "tzs-add-tab-lbl", text: lbl });
           b.addEventListener("click", () => {
             this.tab = id;
             this.renderModal();
@@ -23129,16 +23244,27 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         });
 
         if (this.tab === "identifier") {
-          contentEl.createDiv({
-            cls: "tzs-muted",
-            text: "Enter a DOI, ISBN, PMID, or arXiv ID — resolved directly via Zotero Desktop's translator engine.",
+          const bezel = contentEl.createDiv({ cls: "tzs-add-bezel" });
+          const bHead = bezel.createDiv({ cls: "tzs-add-bezel-head" });
+          bHead.createSpan({ cls: "tzs-add-kicker is-crimson", text: "TRANSLATOR LOOKUP" });
+          const schemes = bHead.createDiv({ cls: "tzs-add-scheme-row" });
+          ["DOI", "ISBN", "PMID", "arXiv"].forEach((sc) => {
+            schemes.createSpan({ cls: "tzs-add-scheme-pill", text: sc });
           });
-          const inp = contentEl.createEl("input", {
+          bezel.createDiv({
+            cls: "tzs-muted tzs-add-desc",
+            text: "Enter a DOI, ISBN, PMID, or arXiv identifier to resolve full bibliographic metadata directly via Zotero Desktop's translator engine.",
+          });
+          const inp = bezel.createEl("input", {
             type: "text",
-            cls: "tzs-insp-edit-input tzs-mt-sm",
-            attr: { placeholder: "e.g. 10.1037/aca0000026, 9780262046305, arXiv:2303.08774" },
+            cls: "tzs-insp-edit-input tzs-add-mono-input",
+            attr: { placeholder: "e.g. 10.1037/aca0000026  ·  9780262046305  ·  arXiv:2303.08774" },
           });
-          const acts = contentEl.createDiv({ cls: "tzs-insp-edit-actions" });
+          bezel.createDiv({
+            cls: "tzs-prompt-hint",
+            text: "Press Enter to resolve & file directly into target scope · Esc to cancel",
+          });
+          const acts = contentEl.createDiv({ cls: "tzs-insp-edit-actions tzs-modal-footer-bar" });
           const cancelB = acts.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
           cancelB.addEventListener("click", () => this.close());
           const addB = acts.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: "Resolve & Add to Zotero" });
@@ -23163,15 +23289,40 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         }
 
         if (this.tab === "bibtex") {
-          contentEl.createDiv({
-            cls: "tzs-muted",
-            text: "Paste one or more BibTeX (@article{...}), RIS (TY  - JOUR), or CSL-JSON entries.",
+          const bezel = contentEl.createDiv({ cls: "tzs-add-bezel" });
+          const bHead = bezel.createDiv({ cls: "tzs-add-bezel-head" });
+          const bLeft = bHead.createDiv({ cls: "tzs-add-scheme-row" });
+          bLeft.createSpan({ cls: "tzs-add-kicker is-crimson", text: "STRUCTURED IMPORT" });
+          ["@article{…}", "TY  - RIS", "CSL-JSON"].forEach((fmt) => {
+            bLeft.createSpan({ cls: "tzs-add-scheme-pill", text: fmt });
           });
-          const ta = contentEl.createEl("textarea", {
-            cls: "tzs-insp-edit-textarea tzs-mt-sm",
-            attr: { rows: "8", placeholder: "@article{keller2026,\n  title = {...},\n  author = {Keller, Alex},\n  year = {2026}\n}" },
+          const pasteB = bHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn tzs-add-paste-btn" });
+          const pIco = pasteB.createSpan({ cls: "tzs-btn-ico" });
+          applyIcon(pIco, "clipboard-paste", "");
+          pasteB.createSpan({ text: "Paste" });
+          setObsTip(pasteB, "Paste clipboard BibTeX, RIS, or CSL-JSON");
+
+          bezel.createDiv({
+            cls: "tzs-muted tzs-add-desc",
+            text: "Paste one or multiple BibTeX, RIS, or CSL-JSON records for batch parsing into Zotero.",
           });
-          const acts = contentEl.createDiv({ cls: "tzs-insp-edit-actions" });
+          const ta = bezel.createEl("textarea", {
+            cls: "tzs-insp-edit-textarea tzs-add-code-area",
+            attr: { rows: "8", placeholder: "@article{keller2026,\n  title = {Provenance and Digital Aura},\n  author = {Keller, Alex},\n  year = {2026}\n}" },
+          });
+          pasteB.addEventListener("click", async () => {
+            try {
+              const nav = (contentEl.ownerDocument && contentEl.ownerDocument.defaultView && contentEl.ownerDocument.defaultView.navigator) || (typeof navigator !== "undefined" ? navigator : null);
+              if (nav && nav.clipboard && typeof nav.clipboard.readText === "function") {
+                const clip = await nav.clipboard.readText();
+                if (clip) {
+                  ta.value = clip;
+                  ta.focus();
+                }
+              }
+            } catch (_) {}
+          });
+          const acts = contentEl.createDiv({ cls: "tzs-insp-edit-actions tzs-modal-footer-bar" });
           const cancelB = acts.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
           cancelB.addEventListener("click", () => this.close());
           const impB = acts.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: "Import into Zotero" });
@@ -23192,10 +23343,20 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
           return;
         }
 
-        const grid = contentEl.createDiv({ cls: "tzs-insp-edit-grid" });
-        grid.createSpan({ cls: "tzs-insp-edit-label", text: "Item Type" });
-        const typeSel = grid.createEl("select", { cls: "tzs-insp-edit-select" });
-        [
+        const bezel = contentEl.createDiv({ cls: "tzs-add-bezel" });
+        const bHead = bezel.createDiv({ cls: "tzs-add-bezel-head" });
+        bHead.createSpan({ cls: "tzs-add-kicker is-crimson", text: "BIBLIOGRAPHIC DOSSIER" });
+        const typePreviewHost = bHead.createSpan({ cls: "tzs-add-type-preview" });
+
+        const grid = bezel.createDiv({ cls: "tzs-add-manual-grid" });
+        const mkCell = (clsName, lbl, elFactory) => {
+          const cell = grid.createDiv({ cls: `tzs-add-field ${clsName}` });
+          cell.createSpan({ cls: "tzs-insp-edit-label", text: lbl });
+          const ctrl = elFactory(cell);
+          return ctrl;
+        };
+
+        const ITEM_TYPES = [
           ["journalArticle", "Journal Article"],
           ["book", "Book"],
           ["bookSection", "Book Section"],
@@ -23206,27 +23367,45 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
           ["webpage", "Web Page"],
           ["manuscript", "Manuscript"],
           ["document", "Document"],
-        ].forEach(([v, l]) => typeSel.createEl("option", { value: v, text: l }));
+        ];
+        const typeSel = mkCell("is-span-2", "Item Type", (cell) => {
+          const s = cell.createEl("select", { cls: "tzs-insp-edit-select" });
+          ITEM_TYPES.forEach(([v, l]) => s.createEl("option", { value: v, text: l }));
+          return s;
+        });
+        const updateTypePreview = () => {
+          typePreviewHost.empty();
+          renderZoteroRowVectorIcon(typePreviewHost, { itemType: typeSel.value });
+          const hitLbl = (ITEM_TYPES.find(([v]) => v === typeSel.value) || [])[1] || typeSel.value;
+          typePreviewHost.createSpan({ text: hitLbl });
+        };
+        typeSel.addEventListener("change", updateTypePreview);
+        updateTypePreview();
 
         const fields = {};
-        const mk = (k, lbl, ph = "") => {
-          grid.createSpan({ cls: "tzs-insp-edit-label", text: lbl });
-          const i = grid.createEl("input", { type: "text", cls: "tzs-insp-edit-input", attr: { placeholder: ph } });
-          fields[k] = i;
+        const mkInput = (k, lbl, spanCls, ph = "", mono = false) => {
+          fields[k] = mkCell(spanCls, lbl, (cell) =>
+            cell.createEl("input", {
+              type: "text",
+              cls: "tzs-insp-edit-input" + (mono ? " is-mono" : ""),
+              attr: { placeholder: ph },
+            })
+          );
         };
-        mk("title", "Title *", "Full scholarly title");
-        mk("authors", "Author(s)", "Last, First; Last, First");
-        mk("date", "Date / Year", "2026");
-        mk("publicationTitle", "Publication", "Journal or book title");
-        mk("volume", "Volume");
-        mk("issue", "Issue");
-        mk("pages", "Pages", "101-120");
-        mk("publisher", "Publisher");
-        mk("DOI", "DOI", "10.xxxx/...");
-        mk("url", "URL", "https://...");
-        mk("tags", "Tags", "comma-separated tags");
+        mkInput("title", "Title *", "is-span-6", "Full scholarly title");
+        mkInput("authors", "Creator(s)", "is-span-6", "Last, First; Last, First");
+        mkInput("date", "Date / Year", "is-span-3", "2026, ca. 1995, or 429 BCE");
+        mkInput("originalDate", "Orig. Date (Optional)", "is-span-3", "e.g. 1890 for (1890/2020)");
+        mkInput("publicationTitle", "Publication / Venue", "is-span-3", "Journal or book title");
+        mkInput("publisher", "Publisher", "is-span-3", "University or academic press");
+        mkInput("volume", "Volume", "is-span-2", "14");
+        mkInput("issue", "Issue", "is-span-2", "3");
+        mkInput("pages", "Pages", "is-span-2", "101–120");
+        mkInput("DOI", "DOI", "is-span-3", "10.xxxx/...", true);
+        mkInput("url", "URL", "is-span-3", "https://...", true);
+        mkInput("tags", "Tags", "is-span-6", "comma-separated tags");
 
-        const acts = grid.createDiv({ cls: "tzs-insp-edit-actions" });
+        const acts = contentEl.createDiv({ cls: "tzs-insp-edit-actions tzs-modal-footer-bar" });
         const cancelB = acts.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
         cancelB.addEventListener("click", () => this.close());
         const saveB = acts.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: "Create Item in Zotero" });
@@ -23249,6 +23428,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
                   : { creatorType: "author", name: p };
               })
             : [];
+          const origDateVal = fields.originalDate.value.trim();
           const cleanFields = {
             title: titleVal,
             date: fields.date.value.trim(),
@@ -23260,6 +23440,9 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
             DOI: fields.DOI.value.trim(),
             url: fields.url.value.trim(),
           };
+          if (origDateVal) {
+            cleanFields.extra = "Original Date: " + origDateVal;
+          }
           const tags = fields.tags.value.split(",").map((t) => t.trim()).filter(Boolean);
           const created = await plugin.createBibliographicItem(scope, {
             itemType: typeSel.value,
