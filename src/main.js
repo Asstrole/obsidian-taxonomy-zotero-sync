@@ -5435,6 +5435,32 @@ function formatInspectorApaReference(item) {
   ].filter(Boolean).join(" ");
 }
 
+function mountTwirlChevronSvg(hostEl, isExpanded) {
+  const doc = getSafeDoc(hostEl);
+  const ns = "http://www.w3.org/2000/svg";
+  let svg = hostEl.querySelector("svg.tzs-twirl-chev");
+  if (!svg) {
+    hostEl.textContent = "";
+    svg = doc.createElementNS(ns, "svg");
+    svg.setAttribute("class", "tzs-twirl-chev");
+    svg.setAttribute("viewBox", "0 0 12 12");
+    svg.setAttribute("width", "11");
+    svg.setAttribute("height", "11");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("aria-hidden", "true");
+    const path = doc.createElementNS(ns, "path");
+    path.setAttribute("d", "M4.25 2.5L7.75 6L4.25 9.5");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.95");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(path);
+    hostEl.appendChild(svg);
+  }
+  svg.classList.toggle("is-open", Boolean(isExpanded));
+  return svg;
+}
+
 function renderInteractiveSubItemPill(hostEl, children, isExpanded, annOrg, onToggleSub, onToggleBoth, getPeerTwirlBtn) {
   const comp = core.summarizeSubItemComposition(children);
   const btn = hostEl.createEl("button", {
@@ -5442,7 +5468,8 @@ function renderInteractiveSubItemPill(hostEl, children, isExpanded, annOrg, onTo
     cls: "tzs-subcount-pill" + (isExpanded ? " is-expanded" : ""),
   });
   btn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
-  const twirlEl = btn.createSpan({ cls: "tzs-subpill-twirl", text: isExpanded ? "▾" : "▸" });
+  const twirlEl = btn.createSpan({ cls: "tzs-subpill-twirl" });
+  mountTwirlChevronSvg(twirlEl, isExpanded);
   btn.createSpan({ cls: "tzs-subpill-total", text: String(comp.total) });
   if (comp.segments.length > 0) {
     btn.createSpan({ cls: "tzs-subpill-div" });
@@ -5460,7 +5487,7 @@ function renderInteractiveSubItemPill(hostEl, children, isExpanded, annOrg, onTo
   const updatePillState = (expandedNow) => {
     btn.toggleClass("is-expanded", Boolean(expandedNow));
     btn.setAttribute("aria-expanded", expandedNow ? "true" : "false");
-    twirlEl.textContent = expandedNow ? "▾" : "▸";
+    mountTwirlChevronSvg(twirlEl, expandedNow);
     const bothHint = annOrg && annOrg.totalCount > 0
       ? " · Alt+Click to toggle with " + annOrg.totalCount + " PDF highlight(s)"
       : "";
@@ -8429,7 +8456,7 @@ class TaxonomyZoteroSyncView extends ItemView {
 
     if (isCardsLayout) {
       const cardsHead = tableWrap.createDiv({ cls: "tzs-cards-head" });
-      const allChk = cardsHead.createEl("input", { type: "checkbox", attr: { "aria-label": "Select all visible items" } });
+      const allChk = cardsHead.createEl("input", { type: "checkbox", cls: "tzs-row-chk", attr: { "aria-label": "Select all visible items" } });
       headerAllChkEl = allChk;
       setObsTip(allChk, "Select all visible items for batch import, re-sync, or citekey copy");
       allChk.checked = visibleRows.length > 0 && visibleRows.every((r) => this.selectedRowKeys.has(r.id));
@@ -8608,7 +8635,7 @@ class TaxonomyZoteroSyncView extends ItemView {
           });
 
           const chkStack = card.createDiv({ cls: "tzs-chk-twisty-stack" });
-          const chk = chkStack.createEl("input", { type: "checkbox", cls: "tzs-card-chk", attr: { "aria-label": "Select item" } });
+          const chk = chkStack.createEl("input", { type: "checkbox", cls: "tzs-row-chk tzs-card-chk", attr: { "aria-label": "Select item" } });
           chk.checked = isChecked;
           let cardShiftHandled = false;
           chk.addEventListener("click", (ev) => {
@@ -8673,8 +8700,8 @@ class TaxonomyZoteroSyncView extends ItemView {
               const subTw = subCard.createEl("button", {
                 type: "button",
                 cls: "tzs-twisty-btn tzs-ann-twisty-btn is-sub-pdf-twirl" + (attAnnOpen ? " is-expanded" : ""),
-                text: attAnnOpen ? "▾" : "▸",
               });
+              mountTwirlChevronSvg(subTw, attAnnOpen);
               subTw.style.setProperty("--tzs-ann-twirl-c", core.resolveTwirlDisplayColor(pdfOrg.dominantColor, isLightMobileUi));
               setObsTip(subTw, (attAnnOpen ? "Collapse " : "Expand ") + pdfAnns.length + " PDF annotation(s)");
               subTw.addEventListener("click", (ev) => {
@@ -8765,16 +8792,18 @@ class TaxonomyZoteroSyncView extends ItemView {
             const nowMain = hasKids && bs.expandedItemIds.has(item.id);
             const nowAnn = hasAnns && bs.expandedAnnotationItemIds.has(item.id);
             if (twMobileBtn) {
-              twMobileBtn.textContent = nowMain ? "▾" : "▸";
+              mountTwirlChevronSvg(twMobileBtn, nowMain);
               twMobileBtn.toggleClass("is-expanded", nowMain);
+              twMobileBtn.setAttribute("aria-expanded", nowMain ? "true" : "false");
               setObsTip(twMobileBtn, (nowMain ? "Collapse " : "Expand ") + children.length + " primary sub-item(s) (→ / ←)");
             }
             if (subPillMobileCtrl) {
               subPillMobileCtrl.update(nowMain);
             }
             if (annTwMobileBtn && annOrg) {
-              annTwMobileBtn.textContent = nowAnn ? "▾" : "▸";
+              mountTwirlChevronSvg(annTwMobileBtn, nowAnn);
               annTwMobileBtn.toggleClass("is-expanded", nowAnn);
+              annTwMobileBtn.setAttribute("aria-expanded", nowAnn ? "true" : "false");
               setObsTip(
                 annTwMobileBtn,
                 (nowAnn ? "Collapse " : "Expand ") + annOrg.totalCount + " PDF annotation(s)"
@@ -8821,12 +8850,16 @@ class TaxonomyZoteroSyncView extends ItemView {
             }
           };
 
-          if (hasKids) {
-            const tw = chkStack.createEl("button", {
+          const mobileRockerHost = (hasKids || (hasAnns && annOrg))
+            ? chkStack.createDiv({ cls: "tzs-twisty-rocker" + (hasKids && hasAnns && annOrg ? " is-dual" : " is-single") })
+            : null;
+          if (hasKids && mobileRockerHost) {
+            const tw = mobileRockerHost.createEl("button", {
               type: "button",
-              cls: "tzs-twisty-btn" + (isExpanded ? " is-expanded" : ""),
-              text: isExpanded ? "▾" : "▸",
+              cls: "tzs-twisty-btn is-main-twisty" + (isExpanded ? " is-expanded" : ""),
             });
+            tw.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+            mountTwirlChevronSvg(tw, isExpanded);
             twMobileBtn = tw;
             setObsTip(tw, (isExpanded ? "Collapse " : "Expand ") + children.length + " primary sub-item(s) (→ / ←)");
             tw.addEventListener("mouseenter", () => {
@@ -8842,12 +8875,13 @@ class TaxonomyZoteroSyncView extends ItemView {
               reconcileMobileSubcards();
             });
           }
-          if (hasAnns && annOrg) {
-            const annTw = chkStack.createEl("button", {
+          if (hasAnns && annOrg && mobileRockerHost) {
+            const annTw = mobileRockerHost.createEl("button", {
               type: "button",
               cls: "tzs-twisty-btn tzs-ann-twisty-btn" + (isAnnExpanded ? " is-expanded" : ""),
-              text: isAnnExpanded ? "▾" : "▸",
             });
+            annTw.setAttribute("aria-expanded", isAnnExpanded ? "true" : "false");
+            mountTwirlChevronSvg(annTw, isAnnExpanded);
             annTwMobileBtn = annTw;
             annTw.style.setProperty("--tzs-ann-twirl-c", core.resolveTwirlDisplayColor(annOrg.dominantColor, isLightMobileUi));
             setObsTip(
@@ -8981,9 +9015,10 @@ class TaxonomyZoteroSyncView extends ItemView {
       const hasTitleW = Number.isFinite(savedTitleW) && savedTitleW > 0;
       const titleW = hasTitleW ? Math.max(150, Math.min(600, Math.round(savedTitleW))) : null;
 
+      const chkGutterW = isDense ? 58 : 42;
       const table = tableWrap.createEl("table", { cls: "tzs-cc-table" });
-      table.style.minWidth = (30 + (titleW || 180) + fixedSum) + "px";
-      if (titleW) table.style.width = (30 + titleW + fixedSum) + "px";
+      table.style.minWidth = (chkGutterW + (titleW || 180) + fixedSum) + "px";
+      if (titleW) table.style.width = (chkGutterW + titleW + fixedSum) + "px";
 
       const thead = table.createEl("thead");
       thead.addEventListener("contextmenu", (ev) => {
@@ -8994,7 +9029,8 @@ class TaxonomyZoteroSyncView extends ItemView {
 
       const thChk = hrow.createEl("th", { cls: "tzs-col-chk" });
       setObsTip(thChk, "Select all visible rows for batch import, re-sync, or citekey copy");
-      const allChk = thChk.createEl("input", { type: "checkbox", attr: { "aria-label": "Select all visible items" } });
+      const thChkInner = thChk.createDiv({ cls: "tzs-chk-twisty-stack is-header-chk" });
+      const allChk = thChkInner.createEl("input", { type: "checkbox", cls: "tzs-row-chk", attr: { "aria-label": "Select all visible items" } });
       headerAllChkEl = allChk;
       allChk.checked = visibleRows.length > 0 && visibleRows.every((r) => this.selectedRowKeys.has(r.id));
       allChk.addEventListener("change", () => {
@@ -9242,7 +9278,7 @@ class TaxonomyZoteroSyncView extends ItemView {
 
           const tdC = tr.createEl("td", { cls: "tzs-col-chk" });
           const chkStack = tdC.createDiv({ cls: "tzs-chk-twisty-stack" });
-          const chk = chkStack.createEl("input", { type: "checkbox", attr: { "aria-label": "Select item" } });
+          const chk = chkStack.createEl("input", { type: "checkbox", cls: "tzs-row-chk", attr: { "aria-label": "Select item" } });
           chk.checked = isChecked;
           let rowShiftHandled = false;
           chk.addEventListener("click", (ev) => {
@@ -9313,8 +9349,8 @@ class TaxonomyZoteroSyncView extends ItemView {
                   const subTw = sLead.createEl("button", {
                     type: "button",
                     cls: "tzs-twisty-btn tzs-ann-twisty-btn is-sub-pdf-twirl" + (attAnnOpen ? " is-expanded" : ""),
-                    text: attAnnOpen ? "▾" : "▸",
                   });
+                  mountTwirlChevronSvg(subTw, attAnnOpen);
                   subTw.style.setProperty("--tzs-ann-twirl-c", core.resolveTwirlDisplayColor(pdfOrg.dominantColor, isLightTableUi));
                   setObsTip(
                     subTw,
@@ -9519,16 +9555,18 @@ class TaxonomyZoteroSyncView extends ItemView {
             const nowMain = hasKids && bs.expandedItemIds.has(item.id);
             const nowAnn = hasAnns && bs.expandedAnnotationItemIds.has(item.id);
             if (twRowBtn) {
-              twRowBtn.textContent = nowMain ? "▾" : "▸";
+              mountTwirlChevronSvg(twRowBtn, nowMain);
               twRowBtn.toggleClass("is-expanded", nowMain);
+              twRowBtn.setAttribute("aria-expanded", nowMain ? "true" : "false");
               setObsTip(twRowBtn, (nowMain ? "Collapse " : "Expand ") + children.length + " primary sub-item(s) (→ / ←)");
             }
             if (subPillRowCtrl) {
               subPillRowCtrl.update(nowMain);
             }
             if (annTwRowBtn && annOrg) {
-              annTwRowBtn.textContent = nowAnn ? "▾" : "▸";
+              mountTwirlChevronSvg(annTwRowBtn, nowAnn);
               annTwRowBtn.toggleClass("is-expanded", nowAnn);
+              annTwRowBtn.setAttribute("aria-expanded", nowAnn ? "true" : "false");
               setObsTip(
                 annTwRowBtn,
                 (nowAnn ? "Collapse " : "Expand ") + annOrg.totalCount + " PDF annotation(s)"
@@ -9562,12 +9600,16 @@ class TaxonomyZoteroSyncView extends ItemView {
             }
           };
 
-          if (hasKids) {
-            const tw = chkStack.createEl("button", {
+          const rowRockerHost = (hasKids || (hasAnns && annOrg))
+            ? chkStack.createDiv({ cls: "tzs-twisty-rocker" + (hasKids && hasAnns && annOrg ? " is-dual" : " is-single") })
+            : null;
+          if (hasKids && rowRockerHost) {
+            const tw = rowRockerHost.createEl("button", {
               type: "button",
-              cls: "tzs-twisty-btn" + (isExpanded ? " is-expanded" : ""),
-              text: isExpanded ? "▾" : "▸",
+              cls: "tzs-twisty-btn is-main-twisty" + (isExpanded ? " is-expanded" : ""),
             });
+            tw.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+            mountTwirlChevronSvg(tw, isExpanded);
             twRowBtn = tw;
             setObsTip(tw, (isExpanded ? "Collapse " : "Expand ") + children.length + " primary sub-item(s) (→ / ←)");
             tw.addEventListener("mouseenter", () => {
@@ -9583,12 +9625,13 @@ class TaxonomyZoteroSyncView extends ItemView {
               reconcileTableSubrows();
             });
           }
-          if (hasAnns && annOrg) {
-            const annTw = chkStack.createEl("button", {
+          if (hasAnns && annOrg && rowRockerHost) {
+            const annTw = rowRockerHost.createEl("button", {
               type: "button",
               cls: "tzs-twisty-btn tzs-ann-twisty-btn" + (isAnnExpanded ? " is-expanded" : ""),
-              text: isAnnExpanded ? "▾" : "▸",
             });
+            annTw.setAttribute("aria-expanded", isAnnExpanded ? "true" : "false");
+            mountTwirlChevronSvg(annTw, isAnnExpanded);
             annTwRowBtn = annTw;
             annTw.style.setProperty("--tzs-ann-twirl-c", core.resolveTwirlDisplayColor(annOrg.dominantColor, isLightTableUi));
             setObsTip(
@@ -11728,14 +11771,15 @@ class TaxonomyZoteroSyncView extends ItemView {
         thEl.style.width = nextPx + "px";
         thEl.style.minWidth = nextPx + "px";
         const otherFixed = calcOtherFixed();
+        const chkColW = s.tableDensity === "dense" ? 58 : 42;
         if (col.id === "title") {
-          const total = 30 + nextPx + otherFixed;
+          const total = chkColW + nextPx + otherFixed;
           tableEl.style.minWidth = total + "px";
           tableEl.style.width = total + "px";
         } else {
           const savedT = Number(s.columnWidths.title);
           const tMin = Number.isFinite(savedT) && savedT > 0 ? Math.max(150, Math.min(600, Math.round(savedT))) : 180;
-          const total = 30 + tMin + otherFixed + nextPx;
+          const total = chkColW + tMin + otherFixed + nextPx;
           tableEl.style.minWidth = total + "px";
           if (Number.isFinite(savedT) && savedT > 0) {
             tableEl.style.width = total + "px";
