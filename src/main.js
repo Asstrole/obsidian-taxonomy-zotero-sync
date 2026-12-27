@@ -16082,13 +16082,6 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     if (!leaf) {
       // Detach only stray Inspector leaves outside rightSplit — never touch sibling right-sidebar tabs
       allExisting.forEach((l) => { if (l && typeof l.detach === "function") l.detach(); });
-      if (typeof ws.createLeafBySplit === "function") {
-        const provLeaves = ws.getLeavesOfType("citation-provenance-audit") || [];
-        const provInRight = provLeaves.find((l) => l && (!rightSplit || (typeof l.getRoot === "function" && l.getRoot() === rightSplit)));
-        if (provInRight) {
-          leaf = ws.createLeafBySplit(provInRight, "horizontal", false);
-        }
-      }
       if (!leaf) {
         const tabsGroup = this.findSidebarTabGroup(rightSplit);
         if (tabsGroup && typeof ws.createLeafInParent === "function") {
@@ -17017,7 +17010,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       if (tpt && typeof tpt.activateResearchRadarView === "function") {
         Promise.resolve(
           tpt.activateResearchRadarView(targetNote, {
-            splitBelowZoteroInspector: true,
+            splitBelowZoteroInspector: false,
             zoteroRow: selectedItem || null,
           })
         ).then(() => {
