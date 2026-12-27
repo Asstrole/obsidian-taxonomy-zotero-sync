@@ -12,6 +12,7 @@ function mountSvg(host, svgMarkup) {
     const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
     const svgRoot = parsed && parsed.documentElement;
     if (svgRoot && svgRoot.nodeName && svgRoot.nodeName.toLowerCase() === "svg") {
+      if (typeof svgRoot.removeAttribute === "function") svgRoot.removeAttribute("aria-label");
       const docUrlBase = String((doc && doc.URL) || "").split("#")[0];
       const baseUriBase = String((doc && doc.baseURI) || "").split("#")[0];
       if (
