@@ -22,7 +22,7 @@ function getDoc(el) {
 function setTip(el, text) {
   if (!el || !text) return;
   el.setAttribute("aria-label", String(text));
-  el.setAttribute("data-tooltip-position", "top");
+  el.setAttribute("data-tooltip-position", "bottom");
 }
 
 function applyIcon(el, iconName, fallbackText) {

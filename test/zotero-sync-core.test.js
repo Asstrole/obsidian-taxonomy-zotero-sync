@@ -1085,7 +1085,11 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     );
     for (const def of full) {
       assert.equal(/Taxonomy PDF Triage/i.test(def.label + " " + def.tip), false);
-      assert.equal(def.tip.startsWith(def.stage + " · "), true);
+      if (def.target === "command-center") {
+        assert.equal(def.tip, "Aporia Atelier Command Center");
+      } else {
+        assert.equal(def.tip.startsWith(def.stage + " · "), true);
+      }
     }
   });
 
