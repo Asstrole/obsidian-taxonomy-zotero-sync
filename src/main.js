@@ -931,7 +931,7 @@ class ZoteroDeskQuickGuideModal extends Modal {
         drawSvg(stage);
         stage.createDiv({
           cls: "tzs-muted tzs-prompt-desc",
-          text: "Zotero Desk (Layer 0) runs continuous 2-way auto-sync between Obsidian and Zotero 7–10 via the Local HTTP API (http://localhost:23119/api) and the local Aporia Atelier Write Bridge (/aporia-atelier/sync-write) — zero Zotero Cloud or API key required, with optional Web API v3 fallback for remote/mobile use.",
+          text: "Zotero Desk (Layer 0) runs continuous 2-way auto-sync between Obsidian and Zotero 7–11 via the Local HTTP API (http://localhost:23119/api) and the local Aporia Atelier Write Bridge (/aporia-atelier/sync-write) — zero Zotero Cloud or API key required, with optional Web API v3 fallback for remote/mobile use.",
         });
       } else if (this.activeTab === "recipes") {
         const grid = stage.createDiv({ cls: "tzs-guide-grid" });
@@ -950,7 +950,7 @@ class ZoteroDeskQuickGuideModal extends Modal {
       } else {
         const grid = stage.createDiv({ cls: "tzs-guide-grid" });
         const items = [
-          ["Step 0 · Enable Zotero Local API + Local Write Bridge", "In Zotero 7–10: Edit -> Settings -> Advanced -> check 'Allow other applications on this computer to communicate with Zotero' (port 23119). With Zotero Taxonomy Triage installed, 2-way write-back runs locally with zero Web API key."],
+          ["Step 0 · Enable Zotero Local API + Local Write Bridge", "In Zotero 7–11: Edit -> Settings -> Advanced -> check 'Allow other applications on this computer to communicate with Zotero' (port 23119). With Zotero Taxonomy Triage installed, 2-way write-back runs locally with zero Web API key."],
           ["2-Way Auto-Sync & Literature Note Opt-Out", "ON by default: startup delta sync, 45s background heartbeat, window-focus check, PDF annotation/note write-back, Suite Asset links, and Literature Note sync-back. Prefer keeping citekey or individual Literature Notes only in Obsidian? Toggle 'Sync Literature Notes back to Zotero' off or switch Literature Note Sync Mode to 'Link Only' or 'Off' in Settings."],
           ["In-Tab PDF Reader Shortcuts & Deep Links", "Alt+1..9 highlight/code · Aa paper themes (Auto/Snow/Sepia/Dark/Black) · Click zotero://open-pdf/... or Vault PDF links in notes to jump straight back to exact rect coordinates (Shift+Click opens Zotero Desktop)."],
           ["Surgical Anti-Overwrite Zones & Annotation Search", "Write freely outside <!-- TNT_SYNC_START --> ... <!-- TNT_SYNC_END -->; re-syncing never overwrites your prose or ^block-ids. In Annotation Search: Enter jumps to PDF page · Shift+Enter opens Literature Note · Ctrl+Enter inserts verbatim quote."],
@@ -5562,7 +5562,7 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     destroyInspectorNoteEditor(hostView, plugin);
   }
 
-  // Right-Edge Vertical Sidenav Icon Rail (matching Zotero 7/8/10 + micro count pips)
+  // Right-Edge Vertical Sidenav Icon Rail (matching Zotero 7–11 + micro count pips)
   const railButtons = new Map();
   const sectionSpecs = [
     { id: "info", icon: "info", cls: "is-rail-info", tip: "Info", count: 0 },
@@ -6028,7 +6028,7 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     return;
   }
 
-  // 4. Mode A — Collapsible Zotero Item Details Sections (matching Zotero 7/8/10)
+  // 4. Mode A — Collapsible Zotero Item Details Sections (matching Zotero 7–11)
   const SECTION_ICON_MAP = {
     info: { icon: "info", cls: "is-rail-info" },
     preview: { icon: "eye", cls: "is-rail-preview" },
@@ -12667,7 +12667,7 @@ class TaxonomyZoteroSyncSettingTab extends PluginSettingTab {
 
   getSettingDefinitions() {
     return [
-      { id: "useLocalApi", name: "Use Zotero Local HTTP API", desc: "Connect directly to Zotero 7/8/10 at http://localhost:23119/api.", type: "toggle" },
+      { id: "useLocalApi", name: "Use Zotero Local HTTP API", desc: "Connect directly to Zotero 7–11 at http://localhost:23119/api.", type: "toggle" },
       { id: "localApiPort", name: "Local API port", desc: "Default port 23119 for local Zotero Desktop connections.", type: "text" },
       { id: "literatureNotesFolder", name: "Literature notes folder", desc: "Target vault folder for synced Zotero literature notes.", type: "text" },
       { id: "highlightOutputMode", name: "Highlight import & clipboard format", desc: "Taxonomy Note-Taker native, exact Zotero HTML, or plain ==Markdown== highlights.", type: "dropdown" },
@@ -12722,7 +12722,7 @@ class TaxonomyZoteroSyncSettingTab extends PluginSettingTab {
       stageId: "l0",
       bentoSvg: bento.renderSyncLogoBentoSVG(setTheme),
       title: "Zotero Desk",
-      subtitle: "Direct Zotero 7–10 Local HTTP API · Zero ZotLit/ZotFlow dependencies",
+      subtitle: "Direct Zotero 7–11 Local HTTP API · Zero ZotLit/ZotFlow dependencies",
     });
     const setCluster = uhead.rightEl;
     if (typeof appendBetaBadge === "function") {

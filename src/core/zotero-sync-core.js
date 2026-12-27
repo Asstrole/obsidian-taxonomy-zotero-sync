@@ -365,7 +365,7 @@
 
   function sanitizeLocalHost(host) {
     const cleaned = String(host || "").trim().toLowerCase();
-    // Strictly enforce "localhost" for Zotero 7/8/10 Local HTTP API compatibility.
+    // Strictly enforce "localhost" for Zotero 7–11 Local HTTP API compatibility.
     if (!cleaned || cleaned !== ZOTERO_LOCAL_HOST) {
       return ZOTERO_LOCAL_HOST;
     }

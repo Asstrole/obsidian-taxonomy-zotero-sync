@@ -354,11 +354,11 @@ function renderSyncSettingsBentoSVG(theme, status) {
     // Bidirectional conduits center <-> right
     '<path d="M404 40 L438 40 M432 35 L438 40 L432 45" fill="none" stroke="' + sky + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
     '<path d="M438 64 L404 64 M410 59 L404 64 L410 69" fill="none" stroke="' + ok + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
-    // Right tile: Zotero 7-10
+    // Right tile: Zotero 7-11
     '<rect x="440" y="14" width="186" height="76" rx="9" fill="' + card + '" stroke="' + crimson + '" stroke-opacity="0.58"/>',
     '<rect x="450" y="24" width="32" height="32" rx="7" fill="url(#' + gZot + ')"/>',
     '<path d="M459 33 H473 L459 47 H473" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
-    '<text x="490" y="36" fill="' + txt + '" font-size="12" font-weight="700" font-family="Inter,system-ui,sans-serif">Zotero 7–10 DB</text>',
+    '<text x="490" y="36" fill="' + txt + '" font-size="12" font-weight="700" font-family="Inter,system-ui,sans-serif">Zotero 7–11 DB</text>',
     '<text x="490" y="51" fill="' + muted + '" font-size="10" font-family="Inter,system-ui,sans-serif">Personal &amp; Group Libraries</text>',
     '<circle cx="458" cy="73" r="3" fill="#FFD400"/>',
     '<circle cx="468" cy="73" r="3" fill="#F19837"/>',
