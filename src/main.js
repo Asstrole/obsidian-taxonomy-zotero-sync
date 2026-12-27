@@ -12192,6 +12192,31 @@ class LibrarySentinelSidebarView extends ItemView {
       const apaNeedsFix = Boolean(lint && (lint.titleChanged || lint.needsFix));
       const isPrep = Boolean(pp && pp.isPreprint);
       const hasFnIssue = hasPdf && fnIssues.length > 0;
+      const canLivePatch = Boolean(
+        !isDemo &&
+          item &&
+          item.key &&
+          !item.readOnly &&
+          this.plugin.settings?.enableWriteBackRequests !== false &&
+          typeof this.plugin.patchItemMetadata === "function" &&
+          (this.plugin.zoteroWriteBridgeOnline ||
+            (typeof this.plugin.getApiKey === "function" &&
+              this.plugin.getApiKey() &&
+              typeof this.plugin.resolveWebApiScope === "function" &&
+              this.plugin.resolveWebApiScope(item.libraryScope)))
+      );
+      const canLiveRenamePdf = Boolean(
+        !isDemo &&
+          item &&
+          item.key &&
+          !item.readOnly &&
+          this.plugin.settings?.enableWriteBackRequests !== false &&
+          this.plugin.zoteroWriteBridgeOnline &&
+          hasFnIssue &&
+          fnIssues[0] &&
+          fnIssues[0].key &&
+          typeof this.plugin.renameAttachmentFromParent === "function"
+      );
       const lamps = [
         {
           id: "apa",
@@ -12199,10 +12224,19 @@ class LibrarySentinelSidebarView extends ItemView {
           state: apaNeedsFix ? "warn" : "ok",
           value: apaNeedsFix ? "FIX CASE" : "CLEAN",
           tip: apaNeedsFix && lint.proposedTitle
-            ? "APA 7 sentence-case fix suggested:\n" + lint.proposedTitle + "\n(Click to copy proposed title)"
+            ? "APA 7 sentence-case fix suggested:\n" +
+              lint.proposedTitle +
+              (canLivePatch ? "\n(Click to apply in Zotero)" : "\n(Click to copy proposed title)")
             : "Title passes APA 7 sentence-case & proper-noun check (Click to open APA 7 tab)",
           onClick: async (btnEl) => {
             if (apaNeedsFix && lint.proposedTitle) {
+              if (canLivePatch) {
+                const ok = await this.plugin.patchItemMetadata(item, { title: lint.proposedTitle });
+                if (ok) {
+                  this.render();
+                  return;
+                }
+              }
               await copyTextSafe(lint.proposedTitle, getSafeDoc(btnEl));
               this.plugin.showNotice("Copied proposed APA 7 title.", 2200, btnEl);
             } else {
@@ -12280,9 +12314,25 @@ class LibrarySentinelSidebarView extends ItemView {
           tip: !hasPdf
             ? "No PDF attachment to lint"
             : hasFnIssue
-            ? "Opaque PDF filename detected — Suggested: " + fnIssues[0].proposedFilename + " (Click to open PDF Filenames tab)"
+            ? "Opaque PDF filename detected — Suggested: " +
+              fnIssues[0].proposedFilename +
+              (canLiveRenamePdf ? " (Click to rename in Zotero)" : " (Click to open PDF Filenames tab)")
             : "PDF attachment filename follows clean Author_Year_Title convention",
-          onClick: (btnEl) => this.plugin.openCommandCenter("hygiene", "pdf-filenames", btnEl),
+          onClick: async (btnEl) => {
+            if (canLiveRenamePdf) {
+              const ok = await this.plugin.renameAttachmentFromParent(
+                item.libraryScope || "users/0",
+                fnIssues[0].key,
+                fnIssues[0].proposedFilename,
+                item
+              );
+              if (ok) {
+                this.render();
+                return;
+              }
+            }
+            this.plugin.openCommandCenter("hygiene", "pdf-filenames", btnEl);
+          },
         },
       ];
 
@@ -12349,9 +12399,25 @@ class LibrarySentinelSidebarView extends ItemView {
           r.createSpan({ cls: "tzs-sent-console-tag", text: "APA 7" });
           const val = r.createSpan({ cls: "tzs-sent-console-val", text: lint.proposedTitle });
           setObsTip(val, "Proposed APA 7 title:\n" + lint.proposedTitle);
-          const cp = r.createEl("button", { type: "button", cls: "tzs-sent-console-btn", text: "Copy" });
-          setObsTip(cp, "Copy proposed APA 7 sentence-case title");
+          const cp = r.createEl("button", {
+            type: "button",
+            cls: "tzs-sent-console-btn",
+            text: canLivePatch ? "Apply" : "Copy",
+          });
+          setObsTip(
+            cp,
+            canLivePatch
+              ? "Apply proposed APA 7 sentence-case title directly in Zotero"
+              : "Copy proposed APA 7 sentence-case title"
+          );
           cp.addEventListener("click", async () => {
+            if (canLivePatch) {
+              const ok = await this.plugin.patchItemMetadata(item, { title: lint.proposedTitle });
+              if (ok) {
+                this.render();
+                return;
+              }
+            }
             await copyTextSafe(lint.proposedTitle, getSafeDoc(cp));
             this.plugin.showNotice("Copied proposed APA 7 title.", 2200, cp);
           });
@@ -12362,9 +12428,30 @@ class LibrarySentinelSidebarView extends ItemView {
           r.createSpan({ cls: "tzs-sent-console-tag", text: "PDF" });
           const val = r.createSpan({ cls: "tzs-sent-console-val", text: propFn });
           setObsTip(val, "Suggested clean PDF filename:\n" + propFn);
-          const cp = r.createEl("button", { type: "button", cls: "tzs-sent-console-btn", text: "Copy" });
-          setObsTip(cp, "Copy suggested clean PDF filename");
+          const cp = r.createEl("button", {
+            type: "button",
+            cls: "tzs-sent-console-btn",
+            text: canLiveRenamePdf ? "Rename" : "Copy",
+          });
+          setObsTip(
+            cp,
+            canLiveRenamePdf
+              ? "Rename opaque PDF file directly in Zotero via Local Write Bridge"
+              : "Copy suggested clean PDF filename"
+          );
           cp.addEventListener("click", async () => {
+            if (canLiveRenamePdf) {
+              const ok = await this.plugin.renameAttachmentFromParent(
+                item.libraryScope || "users/0",
+                fnIssues[0].key,
+                propFn,
+                item
+              );
+              if (ok) {
+                this.render();
+                return;
+              }
+            }
             await copyTextSafe(propFn, getSafeDoc(cp));
             this.plugin.showNotice("Copied suggested PDF filename.", 2200, cp);
           });
