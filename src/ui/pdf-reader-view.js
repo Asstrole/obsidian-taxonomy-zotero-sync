@@ -1606,11 +1606,17 @@ class ZoteroPdfReaderView extends ItemView {
         });
       });
     }
+    const annVisible = docked && typeof this.plugin.isPdfAnnotationsVisibleInSidebar === "function"
+      ? this.plugin.isPdfAnnotationsVisibleInSidebar()
+      : docked;
     menu.addItem((item) => {
-      item.setTitle(docked ? "Move Annotations Inline" : "Dock Annotations to Left Sidebar").setIcon("panel-left").onClick(() => {
-        if (docked) this.plugin.undockPdfAnnotationsToInline();
-        else this.plugin.dockPdfAnnotationsToLeftSidebar();
-      });
+      item
+        .setTitle(!docked ? "Dock Annotations to Left Sidebar" : annVisible ? "Move Annotations Inline" : "Reveal Annotations in Left Sidebar")
+        .setIcon("panel-left")
+        .onClick(() => {
+          if (docked && annVisible) this.plugin.undockPdfAnnotationsToInline();
+          else this.plugin.dockPdfAnnotationsToLeftSidebar();
+        });
     });
     if (this.state.attachmentKey) {
       menu.addItem((item) => {
@@ -1858,13 +1864,17 @@ class ZoteroPdfReaderView extends ItemView {
     fsUp.addEventListener("click", () => bumpFs(10));
 
     const sideRow = pop.createDiv({ cls: "tzs-pdf-aa-row" });
+    const pdfDocked = this.plugin.isPdfAnnotationsDockedInSidebar();
+    const pdfVisible = pdfDocked && typeof this.plugin.isPdfAnnotationsVisibleInSidebar === "function"
+      ? this.plugin.isPdfAnnotationsVisibleInSidebar()
+      : pdfDocked;
     const dockBtn = sideRow.createEl("button", {
       type: "button",
       cls: "tzs-btn tzs-cc-mini-btn",
-      text: this.plugin.isPdfAnnotationsDockedInSidebar() ? "Move Sidebar Inline" : "Dock Sidebar Left",
+      text: !pdfDocked ? "Dock Sidebar Left" : pdfVisible ? "Move Sidebar Inline" : "Reveal Left Sidebar",
     });
     dockBtn.addEventListener("click", () => {
-      if (this.plugin.isPdfAnnotationsDockedInSidebar()) this.plugin.undockPdfAnnotationsToInline();
+      if (pdfDocked && pdfVisible) this.plugin.undockPdfAnnotationsToInline();
       else this.plugin.dockPdfAnnotationsToLeftSidebar();
       this.dismissAaPopover();
     });
@@ -4274,7 +4284,7 @@ class ZoteroPdfAnnotationsView extends ItemView {
       const subEl = uhead.subrowEl;
       const toolsHost = (subEl && subEl.createDiv({ cls: "aa-uhead-subrow-tools" })) || acts;
       if (subEl && toolsHost !== acts && typeof subEl.querySelector === "function" && typeof subEl.insertBefore === "function") {
-        const appsCue = subEl.querySelector(".aa-uhead-apps-cue");
+        const appsCue = subEl.querySelector(".aa-uhead-stack-btn, .aa-uhead-apps-cue");
         if (appsCue) subEl.insertBefore(toolsHost, appsCue);
       }
       const inlineBtn = toolsHost.createEl("button", {

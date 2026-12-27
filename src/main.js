@@ -28,6 +28,8 @@ const {
   syncActiveWindowForTarget,
   renderUnifiedHeader,
   renderSuiteCompanionDock,
+  captureSidebarStackPreState,
+  finalizeOpenedSidebarLeaf,
   pipeCore,
 } = require("./ui/pipeline-guide-ui.js");
 
@@ -7607,28 +7609,46 @@ class TaxonomyZoteroSyncView extends ItemView {
 
     utils.createSpan({ cls: "tzs-tab-util-sep" });
 
+    const collectionsVisible = collectionsDocked && this.plugin.isCollectionsVisibleInSidebar();
+    const lDockTip = !collectionsDocked
+      ? "Dock Collections to Left Sidebar"
+      : collectionsVisible
+      ? "Move Collections back inline"
+      : "Reveal Collections in Left Sidebar (Alt+Click to move inline)";
     const lDockBtn = utils.createEl("button", {
       type: "button",
-      cls: "tzs-btn tzs-suite-icon-btn tzs-tab-util-btn" + (collectionsDocked ? " is-active-toggle" : ""),
+      cls: "tzs-btn tzs-suite-icon-btn tzs-tab-util-btn" + (collectionsVisible ? " is-active-toggle" : ""),
     });
-    lDockBtn.setAttribute("aria-label", collectionsDocked ? "Move Collections back inline" : "Dock Collections to Left Sidebar");
+    lDockBtn.setAttribute("aria-label", lDockTip);
     applyIcon(lDockBtn, "panel-left", "L");
-    setObsTip(lDockBtn, collectionsDocked ? "Move Collections back inline" : "Dock Collections to Left Sidebar");
-    lDockBtn.addEventListener("click", () => {
-      if (collectionsDocked) this.plugin.undockCollectionsToInline();
-      else this.plugin.dockCollectionsToLeftSidebar();
+    setObsTip(lDockBtn, lDockTip);
+    lDockBtn.addEventListener("click", (ev) => {
+      if (collectionsDocked && (collectionsVisible || (ev && ev.altKey))) {
+        this.plugin.undockCollectionsToInline();
+      } else {
+        this.plugin.dockCollectionsToLeftSidebar();
+      }
     });
 
+    const inspectorVisible = inspectorDocked && this.plugin.isInspectorVisibleInSidebar();
+    const rDockTip = !inspectorDocked
+      ? "Dock Inspector to Right Sidebar"
+      : inspectorVisible
+      ? "Move Inspector back inline"
+      : "Reveal Inspector in Right Sidebar (Alt+Click to move inline)";
     const rDockBtn = utils.createEl("button", {
       type: "button",
-      cls: "tzs-btn tzs-suite-icon-btn tzs-tab-util-btn" + (inspectorDocked ? " is-active-toggle" : ""),
+      cls: "tzs-btn tzs-suite-icon-btn tzs-tab-util-btn" + (inspectorVisible ? " is-active-toggle" : ""),
     });
-    rDockBtn.setAttribute("aria-label", inspectorDocked ? "Move Inspector back inline" : "Dock Inspector to Right Sidebar");
+    rDockBtn.setAttribute("aria-label", rDockTip);
     applyIcon(rDockBtn, "panel-right", "R");
-    setObsTip(rDockBtn, inspectorDocked ? "Move Inspector back inline" : "Dock Inspector to Right Sidebar");
-    rDockBtn.addEventListener("click", () => {
-      if (inspectorDocked) this.plugin.undockInspectorToInline();
-      else this.plugin.dockInspectorToRightSidebar();
+    setObsTip(rDockBtn, rDockTip);
+    rDockBtn.addEventListener("click", (ev) => {
+      if (inspectorDocked && (inspectorVisible || (ev && ev.altKey)) && !(ev && ev.shiftKey)) {
+        this.plugin.undockInspectorToInline();
+      } else {
+        this.plugin.dockInspectorToRightSidebar({ forceStack: Boolean(ev && ev.shiftKey) });
+      }
     });
 
     utils.createSpan({ cls: "tzs-tab-util-sep" });
@@ -16003,8 +16023,10 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     }
   }
 
-  async openSentinelSidebar(sourceEl) {
+  async openSentinelSidebar(sourceEl, opts = null) {
     const ws = this.app.workspace;
+    const preState =
+      typeof captureSidebarStackPreState === "function" ? captureSidebarStackPreState(this.app) : null;
     const rightSplit = ws.rightSplit;
     const existing = ws.getLeavesOfType(SENTINEL_SIDEBAR_VIEW_TYPE)[0];
     let leaf = existing || null;
@@ -16020,15 +16042,60 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     if (rightSplit && rightSplit.collapsed && typeof rightSplit.expand === "function") rightSplit.expand();
     await leaf.setViewState({ type: SENTINEL_SIDEBAR_VIEW_TYPE, active: true });
     this.revealLeafWithWindowFocus(leaf, sourceEl, "Library Sentinel");
+    if (typeof finalizeOpenedSidebarLeaf === "function") {
+      leaf = finalizeOpenedSidebarLeaf(this.app, leaf, preState, {
+        forceStack: Boolean(opts && opts.forceStack),
+        forceTab: Boolean(opts && opts.forceTab),
+      }) || leaf;
+    }
     if (leaf.view && typeof leaf.view.render === "function") leaf.view.render();
+  }
+
+  isSidebarLeafVisible(viewType, splitRoot) {
+    const ws = this.app && this.app.workspace;
+    if (!ws || typeof ws.getLeavesOfType !== "function") return false;
+    if (splitRoot && splitRoot.collapsed) return false;
+    const leaves = ws.getLeavesOfType(viewType) || [];
+    for (let i = 0; i < leaves.length; i++) {
+      const l = leaves[i];
+      if (!l) continue;
+      if (splitRoot && typeof l.getRoot === "function" && l.getRoot() !== splitRoot) continue;
+      const uhead = l.view && l.view.containerEl && typeof l.view.containerEl.querySelector === "function"
+        ? l.view.containerEl.querySelector(".aa-uhead.is-sidebar")
+        : null;
+      if (uhead && typeof uhead.__aaIsSidebarCollapsed === "function" && uhead.__aaIsSidebarCollapsed()) {
+        continue;
+      }
+      if (typeof l.isVisible === "function") {
+        if (l.isVisible()) return true;
+        continue;
+      }
+      const p = l.parent;
+      if (!p || !Array.isArray(p.children) || typeof p.currentTab !== "number" || p.children[p.currentTab] === l) {
+        return true;
+      }
+    }
+    return false;
   }
 
   isCollectionsDockedInSidebar() {
     return this.app.workspace.getLeavesOfType(COLLECTIONS_VIEW_TYPE).length > 0;
   }
 
+  isCollectionsVisibleInSidebar() {
+    return this.isSidebarLeafVisible(COLLECTIONS_VIEW_TYPE, this.app && this.app.workspace && this.app.workspace.leftSplit);
+  }
+
   isInspectorDockedInSidebar() {
     return this.app.workspace.getLeavesOfType(INSPECTOR_VIEW_TYPE).length > 0;
+  }
+
+  isInspectorVisibleInSidebar() {
+    return this.isSidebarLeafVisible(INSPECTOR_VIEW_TYPE, this.app && this.app.workspace && this.app.workspace.rightSplit);
+  }
+
+  isPdfAnnotationsVisibleInSidebar() {
+    return this.isSidebarLeafVisible(PDF_ANNOTATIONS_VIEW_TYPE, this.app && this.app.workspace && this.app.workspace.leftSplit);
   }
 
   findSidebarTabGroup(splitRoot) {
@@ -16061,6 +16128,12 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     if (leftSplit && leftSplit.collapsed && typeof leftSplit.expand === "function") leftSplit.expand();
     await leaf.setViewState({ type: COLLECTIONS_VIEW_TYPE, active: true });
     ws.revealLeaf(leaf);
+    const colUhead = leaf.view && leaf.view.containerEl && typeof leaf.view.containerEl.querySelector === "function"
+      ? leaf.view.containerEl.querySelector(".aa-uhead.is-sidebar")
+      : null;
+    if (colUhead && typeof colUhead.__aaSetSidebarCollapsed === "function") {
+      colUhead.__aaSetSidebarCollapsed(false, true);
+    }
     this.refreshSyncViews();
   }
 
@@ -16074,8 +16147,10 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     this.refreshSyncViews();
   }
 
-  async dockInspectorToRightSidebar() {
+  async dockInspectorToRightSidebar(opts = null) {
     const ws = this.app.workspace;
+    const preState =
+      typeof captureSidebarStackPreState === "function" ? captureSidebarStackPreState(this.app) : null;
     const rightSplit = ws.rightSplit;
     const allExisting = ws.getLeavesOfType(INSPECTOR_VIEW_TYPE) || [];
     let leaf = allExisting.find((l) => l && (!rightSplit || (typeof l.getRoot === "function" && l.getRoot() === rightSplit))) || null;
@@ -16095,6 +16170,12 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     if (rightSplit && rightSplit.collapsed && typeof rightSplit.expand === "function") rightSplit.expand();
     await leaf.setViewState({ type: INSPECTOR_VIEW_TYPE, active: true });
     ws.revealLeaf(leaf);
+    if (typeof finalizeOpenedSidebarLeaf === "function") {
+      leaf = finalizeOpenedSidebarLeaf(this.app, leaf, preState, {
+        forceStack: Boolean(opts && opts.forceStack),
+        forceTab: Boolean(opts && opts.forceTab),
+      }) || leaf;
+    }
     this.refreshSyncViews();
   }
 
@@ -16145,14 +16226,27 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
   }
 
   async dockPdfAnnotationsToLeftSidebar() {
-    const existing = this.app.workspace.getLeavesOfType(PDF_ANNOTATIONS_VIEW_TYPE)[0];
-    const leaf = existing || this.app.workspace.getLeftLeaf(false);
+    const ws = this.app.workspace;
+    const leftSplit = ws.leftSplit;
+    const all = ws.getLeavesOfType(PDF_ANNOTATIONS_VIEW_TYPE) || [];
+    for (let i = 1; i < all.length; i++) {
+      if (all[i] && typeof all[i].detach === "function") all[i].detach();
+    }
+    const existing = all[0];
+    const leaf = existing || ws.getLeftLeaf(false);
     if (!leaf) return;
+    if (leftSplit && leftSplit.collapsed && typeof leftSplit.expand === "function") leftSplit.expand();
     await leaf.setViewState({ type: PDF_ANNOTATIONS_VIEW_TYPE, active: true });
     if (typeof leaf.updateHeader === "function") {
       try { leaf.updateHeader(); } catch (_err) {}
     }
-    this.app.workspace.revealLeaf(leaf);
+    ws.revealLeaf(leaf);
+    const annUhead = leaf.view && leaf.view.containerEl && typeof leaf.view.containerEl.querySelector === "function"
+      ? leaf.view.containerEl.querySelector(".aa-uhead.is-sidebar")
+      : null;
+    if (annUhead && typeof annUhead.__aaSetSidebarCollapsed === "function") {
+      annUhead.__aaSetSidebarCollapsed(false, true);
+    }
     this.refreshPdfReaderLayout();
     this.refreshPdfAnnotationsSidebarViews();
   }
