@@ -226,3 +226,28 @@ test("Zotero 11 Parity — Sub-Item Composition Telemetry & UI Invariants (D1, S
   assert.equal(/!important/i.test(cssSrc), false, "styles.css must contain zero !important declarations");
   assert.equal(/\.innerHTML\s*=/.test(mainSrc), false, "src/main.js must contain zero innerHTML assignments");
 });
+
+test("Zotero 11 Tag Parity — Exact-Case Tag Selection, Unified 20px Inspector Tag Chips & Assign/Rename/Split/Delete Editor Menu", () => {
+  const rows = [
+    { id: "users/0:T1", title: "Upper", tags: ["UnreadPhD 🎯", "METHODOLOGY"] },
+    { id: "users/0:T2", title: "Lower", tags: ["unreadphd 🎯", "methodology."] },
+  ];
+  // Default programmatic filter stays case-insensitive, while UI tagCaseSensitive: true selects only exact variant
+  assert.equal(core.filterLibraryRows(rows, { tags: ["UnreadPhD 🎯"] }).length, 2);
+  assert.deepEqual(
+    core.filterLibraryRows(rows, { tags: ["UnreadPhD 🎯"], tagCaseSensitive: true }).map((r) => r.title),
+    ["Upper"]
+  );
+  assert.deepEqual(
+    core.filterLibraryRows(rows, { tags: ["unreadphd 🎯"], tagCaseSensitive: true }).map((r) => r.title),
+    ["Lower"]
+  );
+
+  const mainSrc = fs.readFileSync(path.join(__dirname, "../src/main.js"), "utf8");
+  assert.match(mainSrc, /class AssignTagColorModal extends Modal/);
+  assert.match(mainSrc, /class SplitTagModal extends Modal/);
+  assert.match(mainSrc, /class ConfirmDeleteTagModal extends Modal/);
+  assert.match(mainSrc, /async splitZoteroTag\(/);
+  assert.match(mainSrc, /openRenameTagModal\(/);
+  assert.match(mainSrc, /const realName = \(info && info\.name\) \? String\(info\.name\) : coloredLow;/);
+});

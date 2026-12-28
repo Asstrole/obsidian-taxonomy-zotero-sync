@@ -3116,14 +3116,27 @@
             : f.tags && typeof f.tags[Symbol.iterator] === "function" && typeof f.tags !== "string"
             ? Array.from(f.tags)
             : [];
-        const cleanReq = reqList.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean);
+        const exactCase = Boolean(f.tagCaseSensitive);
+        const cleanReq = reqList
+          .map((x) => {
+            const s = String(x || "").trim();
+            return exactCase ? s : s.toLowerCase();
+          })
+          .filter(Boolean);
         if (cleanReq.length) {
-          const rTagLow = new Set((Array.isArray(r.tags) ? r.tags : []).map((t) => String(t || "").trim().toLowerCase()).filter(Boolean));
+          const rTagSet = new Set(
+            (Array.isArray(r.tags) ? r.tags : [])
+              .map((t) => {
+                const s = String(t || "").trim();
+                return exactCase ? s : s.toLowerCase();
+              })
+              .filter(Boolean)
+          );
           if (f.tagMatchMode === "any") {
-            if (!cleanReq.some((need) => rTagLow.has(need))) return false;
+            if (!cleanReq.some((need) => rTagSet.has(need))) return false;
           } else {
             for (let ti = 0; ti < cleanReq.length; ti++) {
-              if (!rTagLow.has(cleanReq[ti])) return false;
+              if (!rTagSet.has(cleanReq[ti])) return false;
             }
           }
         }

@@ -794,7 +794,7 @@ function appendTzsCornerSeal(parent, theme, app, tipBase, inModal = false) {
   return seal;
 }
 
-function renderTzsModalHeader(modal, titleText, emblemLabel) {
+function renderTzsModalHeader(modal, titleText, emblemLabel, subtitleText) {
   const { contentEl } = modal;
   if (modal.titleEl && modal.titleEl.parentElement) {
     modal.titleEl.empty();
@@ -804,12 +804,13 @@ function renderTzsModalHeader(modal, titleText, emblemLabel) {
   const uhead = renderUnifiedHeader(contentEl, modal.app, {
     variant: "modal",
     inModal: true,
-    extraClass: "tzs-aa-modal-head",
+    extraClass: "tzs-aa-modal-head" + (subtitleText ? "" : " is-no-sub"),
     tone: "zotero",
     stageId: "l0",
     stageInitialPage: "l0",
     bentoSvg: bento.renderSyncLogoBentoSVG(theme),
     title: titleText,
+    subtitle: subtitleText || "",
     titleTag: "h3",
   });
   const right = uhead.rightEl;
@@ -1441,12 +1442,12 @@ class ZoteroSyncSettingsModal extends Modal {
 }
 
 class TextPromptModal extends Modal {
-  constructor(app, { heading, desc, placeholder, defaultValue, confirmLabel, icon, accent, suggestions, onSubmit }) {
+  constructor(app, { heading, desc, placeholder, defaultValue, initialValue, confirmLabel, icon, accent, suggestions, onSubmit }) {
     super(app);
     this.heading = heading;
     this.desc = desc;
     this.placeholder = placeholder || "";
-    this.defaultValue = defaultValue || "";
+    this.defaultValue = defaultValue != null ? defaultValue : (initialValue || "");
     this.confirmLabel = confirmLabel || "Apply";
     this.icon = icon || "";
     this.accent = accent || "";
@@ -1549,7 +1550,284 @@ class TextPromptModal extends Modal {
         void submitValue(input.value);
       }
     });
-    input.focus();
+    const focusInput = () => {
+      if (!input.isConnected) return;
+      input.focus();
+      if (this.defaultValue) {
+        try { input.select(); } catch (_err) {}
+      }
+    };
+    focusInput();
+    setTimeout(focusInput, 35);
+  }
+}
+
+class AssignTagColorModal extends Modal {
+  constructor(app, { plugin, libraryScope, tagName, onDone }) {
+    super(app);
+    this.plugin = plugin;
+    this.libraryScope = libraryScope || "users/0";
+    this.tagName = String(tagName || "");
+    this.onDone = onDone;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("tzs-modal-compact");
+    if (this.modalEl) this.modalEl.addClass("tzs-prompt-modal-shell", "is-wide-prompt");
+    renderTzsModalHeader(this, "Assign Tag Color", "Assign Tag Color", `Tag: "${this.tagName}"`);
+
+    const colorMap = this.plugin.getTagColorMapForScope(this.libraryScope);
+    const existing = colorMap.get(this.tagName.toLowerCase()) || null;
+    const palette = this.plugin.getActivePalette();
+    const byPos = new Map();
+    colorMap.forEach((info) => {
+      if (info && Number.isFinite(info.position)) byPos.set(info.position, info);
+    });
+
+    let selectedHex = (existing && existing.color) || (palette[0] && palette[0].hex) || "#e11d48";
+    let selectedPos = existing && Number.isFinite(existing.position)
+      ? existing.position
+      : (() => {
+          for (let p = 0; p < 9; p++) {
+            if (!byPos.has(p)) return p;
+          }
+          return 0;
+        })();
+
+    const bezel = contentEl.createDiv({ cls: "tzs-add-bezel tzs-prompt-bezel" });
+    bezel.createDiv({
+      cls: "tzs-muted tzs-prompt-desc",
+      text: "Colored tags appear pinned at the top of the Tag Selector and display a color square before item titles (keys 1–9 in Zotero).",
+    });
+
+    const grid = bezel.createDiv({ cls: "tzs-tag-color-modal-grid" });
+    const tileEls = [];
+    let customColorInput = null;
+
+    const syncSelectionUi = () => {
+      for (let i = 0; i < tileEls.length; i++) {
+        const entry = tileEls[i];
+        const isMatch = entry.pos === selectedPos && entry.hex.toLowerCase() === selectedHex.toLowerCase();
+        entry.el.toggleClass("is-selected", isMatch);
+      }
+      if (customColorInput && /^#[0-9a-f]{6}$/i.test(selectedHex)) {
+        customColorInput.value = selectedHex;
+      }
+    };
+
+    for (let i = 0; i < Math.min(9, palette.length); i++) {
+      const sl = palette[i];
+      const occ = byPos.get(i);
+      const tile = grid.createEl("button", { type: "button", cls: "tzs-tag-color-tile" });
+      const sw = tile.createSpan({ cls: "tzs-tag-color-tile-swatch" });
+      sw.style.backgroundColor = sl.hex;
+      const meta = tile.createDiv({ cls: "tzs-tag-color-tile-meta" });
+      meta.createDiv({ cls: "tzs-tag-color-tile-title", text: `${i + 1} · ${sl.name}` });
+      meta.createDiv({
+        cls: "tzs-tag-color-tile-occ",
+        text: occ ? (occ.name.toLowerCase() === this.tagName.toLowerCase() ? "Current tag" : `Used by: ${occ.name}`) : "Open slot",
+      });
+      tile.addEventListener("click", () => {
+        selectedHex = sl.hex;
+        selectedPos = i;
+        syncSelectionUi();
+      });
+      tile.addEventListener("dblclick", async () => {
+        const ok = await this.plugin.setZoteroTagColor(this.libraryScope, this.tagName, sl.hex, i);
+        if (ok && this.onDone) this.onDone();
+        this.close();
+      });
+      tileEls.push({ el: tile, pos: i, hex: sl.hex });
+    }
+
+    const customRow = bezel.createDiv({ cls: "tzs-tag-color-custom-row" });
+    customRow.createSpan({ cls: "tzs-muted", text: "Custom color & position (1–9):" });
+    const rightCtrl = customRow.createDiv({ cls: "tzs-tag-color-custom-ctrls" });
+    customColorInput = rightCtrl.createEl("input", { type: "color", cls: "tzs-tag-color-picker-input" });
+    if (/^#[0-9a-f]{6}$/i.test(selectedHex)) customColorInput.value = selectedHex;
+    customColorInput.addEventListener("input", () => {
+      selectedHex = customColorInput.value;
+      syncSelectionUi();
+    });
+    const posSelect = rightCtrl.createEl("select", { cls: "tzs-select tzs-tag-pos-select" });
+    for (let p = 0; p < 9; p++) {
+      const occ = byPos.get(p);
+      const opt = posSelect.createEl("option", {
+        value: String(p),
+        text: `Position ${p + 1}` + (occ ? ` (${occ.name})` : ""),
+      });
+      if (p === selectedPos) opt.selected = true;
+    }
+    posSelect.addEventListener("change", () => {
+      selectedPos = Math.max(0, Math.min(8, Number(posSelect.value) || 0));
+      syncSelectionUi();
+    });
+    syncSelectionUi();
+
+    const bar = contentEl.createDiv({ cls: "tzs-prompt-footer" });
+    if (existing && existing.color) {
+      const clearBtn = bar.createEl("button", { type: "button", cls: "tzs-btn tzs-tag-rm-color-btn", text: "Remove Color" });
+      clearBtn.addEventListener("click", async () => {
+        const ok = await this.plugin.setZoteroTagColor(this.libraryScope, this.tagName, "", null);
+        if (ok && this.onDone) this.onDone();
+        this.close();
+      });
+    }
+    const cancelBtn = bar.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
+    const okBtn = bar.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: "Set Color" });
+    cancelBtn.addEventListener("click", () => this.close());
+    okBtn.addEventListener("click", async () => {
+      const ok = await this.plugin.setZoteroTagColor(this.libraryScope, this.tagName, selectedHex, selectedPos);
+      if (ok && this.onDone) this.onDone();
+      this.close();
+    });
+    setTimeout(() => { if (okBtn.isConnected) okBtn.focus(); }, 35);
+  }
+}
+
+class SplitTagModal extends Modal {
+  constructor(app, { plugin, libraryScope, tagName, itemCount, onDone }) {
+    super(app);
+    this.plugin = plugin;
+    this.libraryScope = libraryScope || "users/0";
+    this.tagName = String(tagName || "");
+    this.itemCount = Number(itemCount || 0);
+    this.onDone = onDone;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("tzs-modal-compact");
+    if (this.modalEl) this.modalEl.addClass("tzs-prompt-modal-shell");
+    renderTzsModalHeader(this, "Split Zotero Tag", "Split Zotero Tag", `Tag: "${this.tagName}"`);
+
+    const detectDelim = (s) => {
+      const cands = [";", ",", "/", "|", " - "];
+      for (let i = 0; i < cands.length; i++) {
+        if (s.indexOf(cands[i]) !== -1) return cands[i];
+      }
+      return ",";
+    };
+
+    const bezel = contentEl.createDiv({ cls: "tzs-add-bezel tzs-prompt-bezel" });
+    bezel.createDiv({
+      cls: "tzs-muted tzs-prompt-desc",
+      text: `Enter a delimiter to split "${this.tagName}" into individual tags across ${this.itemCount || "all matching"} item(s).`,
+    });
+
+    const input = bezel.createEl("input", { cls: "tzs-text-input tzs-prompt-input", type: "text" });
+    input.placeholder = "Delimiter (e.g. , or ; or /)";
+    input.value = detectDelim(this.tagName);
+
+    const previewHead = bezel.createDiv({ cls: "tzs-split-preview-label", text: "Resulting tags preview:" });
+    const previewWrap = bezel.createDiv({ cls: "tzs-split-preview-chips" });
+
+    const bar = contentEl.createDiv({ cls: "tzs-prompt-footer" });
+    const cancelBtn = bar.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
+    const okBtn = bar.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: "Split Tag" });
+
+    const computeParts = () => {
+      const delim = String(input.value || "");
+      if (!delim) return [];
+      const seen = new Set();
+      const out = [];
+      const rawParts = this.tagName.split(delim);
+      for (let i = 0; i < rawParts.length; i++) {
+        const clean = rawParts[i].trim();
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          out.push(clean);
+        }
+      }
+      return out;
+    };
+
+    const updatePreview = () => {
+      previewWrap.empty();
+      const parts = computeParts();
+      if (parts.length < 2) {
+        previewHead.setText("Enter a delimiter present in the tag to produce 2 or more tags:");
+        previewWrap.createSpan({ cls: "tzs-muted", text: parts.length === 1 ? `No split match for "${input.value}"` : "Enter a delimiter" });
+        okBtn.disabled = true;
+        return;
+      }
+      previewHead.setText(`Splits into ${parts.length} tags:`);
+      for (let i = 0; i < parts.length; i++) {
+        previewWrap.createSpan({ cls: "tzs-tag-chip tzs-drawer-tag-chip", text: parts[i] });
+      }
+      okBtn.disabled = false;
+    };
+
+    input.addEventListener("input", updatePreview);
+    updatePreview();
+
+    const submit = async () => {
+      const parts = computeParts();
+      if (parts.length < 2) return;
+      okBtn.disabled = true;
+      const ok = await this.plugin.splitZoteroTag(this.libraryScope, this.tagName, input.value);
+      if (ok && this.onDone) this.onDone();
+      this.close();
+    };
+
+    cancelBtn.addEventListener("click", () => this.close());
+    okBtn.addEventListener("click", () => void submit());
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        void submit();
+      }
+    });
+    const focusDelim = () => {
+      if (!input.isConnected) return;
+      input.focus();
+      try { input.select(); } catch (_err) {}
+    };
+    focusDelim();
+    setTimeout(focusDelim, 35);
+  }
+}
+
+class ConfirmDeleteTagModal extends Modal {
+  constructor(app, { plugin, libraryScope, tagName, itemCount, onDone }) {
+    super(app);
+    this.plugin = plugin;
+    this.libraryScope = libraryScope || "users/0";
+    this.tagName = String(tagName || "");
+    this.itemCount = Number(itemCount || 0);
+    this.onDone = onDone;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass("tzs-modal-compact");
+    if (this.modalEl) this.modalEl.addClass("tzs-prompt-modal-shell");
+    const libName = typeof this.plugin.getLibraryFriendlyName === "function"
+      ? this.plugin.getLibraryFriendlyName(this.libraryScope)
+      : (this.libraryScope === "users/0" ? "My Library" : this.libraryScope);
+    renderTzsModalHeader(this, "Delete Zotero Tag", "Delete Zotero Tag", `Tag: "${this.tagName}"`);
+
+    const bezel = contentEl.createDiv({ cls: "tzs-add-bezel tzs-prompt-bezel" });
+    bezel.createDiv({
+      cls: "tzs-muted tzs-prompt-desc",
+      text: `Permanently remove "${this.tagName}" from ${this.itemCount} item${this.itemCount === 1 ? "" : "s"} across ${libName}?`,
+    });
+
+    const bar = contentEl.createDiv({ cls: "tzs-prompt-footer" });
+    const cancelBtn = bar.createEl("button", { type: "button", cls: "tzs-btn", text: "Cancel" });
+    const delBtn = bar.createEl("button", { type: "button", cls: "tzs-btn mod-warning", text: "Delete Tag" });
+    cancelBtn.addEventListener("click", () => this.close());
+    delBtn.addEventListener("click", async () => {
+      delBtn.disabled = true;
+      const ok = await this.plugin.deleteZoteroTag(this.libraryScope, this.tagName);
+      if (ok && this.onDone) this.onDone();
+      this.close();
+    });
+    setTimeout(() => { if (delBtn.isConnected) delBtn.focus(); }, 35);
   }
 }
 
@@ -2995,12 +3273,24 @@ function buildLibraryTrees(libs, allRows) {
   return { libTrees, colLabelByKey };
 }
 
-function findTagKeyInSet(tagSet, rawTag) {
+function findTagKeyInSet(tagSet, rawTag, exactKnownTags) {
   if (!(tagSet instanceof Set) || !rawTag) return null;
-  const low = String(rawTag).trim().toLowerCase();
+  const target = String(rawTag).trim();
+  if (tagSet.has(target)) return target;
+  if (tagSet.has(rawTag)) return rawTag;
+  const low = target.toLowerCase();
   let found = null;
   tagSet.forEach((v) => {
-    if (!found && String(v).trim().toLowerCase() === low) found = v;
+    if (found) return;
+    const vTrim = String(v).trim();
+    if (vTrim === target) {
+      found = v;
+    } else if (vTrim.toLowerCase() === low) {
+      // Only fall back to case-insensitive match when v is not itself a distinct exact tag in the library
+      if (!exactKnownTags || !(exactKnownTags instanceof Set) || !exactKnownTags.has(vTrim)) {
+        found = v;
+      }
+    }
   });
   return found;
 }
@@ -3802,7 +4092,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
     for (let j = 0; j < ts.length; j++) allScopeTagNames.add(ts[j]);
   }
   const countRows = (tagMatchMode === "all" && bs.activeTags && bs.activeTags.size > 0)
-    ? core.filterLibraryRows(tagSourceRows, { tags: bs.activeTags, tagMatchMode: "all" })
+    ? core.filterLibraryRows(tagSourceRows, { tags: bs.activeTags, tagMatchMode: "all", tagCaseSensitive: true })
     : tagSourceRows;
   const tagCounts = new Map();
   allScopeTagNames.forEach((tk) => tagCounts.set(tk, 0));
@@ -3813,17 +4103,19 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
       tagCounts.set(tk, (tagCounts.get(tk) || 0) + 1);
     }
   }
-  tagColorMap.forEach((_info, coloredName) => {
-    if (!tagCounts.has(coloredName)) tagCounts.set(coloredName, 0);
+  tagColorMap.forEach((info, coloredLow) => {
+    const realName = (info && info.name) ? String(info.name) : coloredLow;
+    if (tagCounts.has(realName)) return;
+    let hasCaseMatch = false;
+    tagCounts.forEach((_cnt, k) => { if (k.toLowerCase() === coloredLow) hasCaseMatch = true; });
+    if (!hasCaseMatch) tagCounts.set(realName, 0);
   });
   bs.activeTags.forEach((activeTag) => {
     if (!tagCounts.has(activeTag)) {
-      const low = String(activeTag).toLowerCase();
-      let matched = false;
-      tagCounts.forEach((_cnt, k) => { if (k.toLowerCase() === low) matched = true; });
-      if (!matched) tagCounts.set(activeTag, 0);
+      tagCounts.set(activeTag, 0);
     }
   });
+  const knownExactTags = new Set(tagCounts.keys());
 
   const dHead = tagDrawer.createDiv({ cls: "tzs-tag-drawer-head" });
   const dLeft = dHead.createDiv({ cls: "tzs-tag-drawer-left" });
@@ -3836,8 +4128,9 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
     await plugin.saveSettings();
     onSelectChange();
   });
+  const dRight = dHead.createDiv({ cls: "tzs-tag-drawer-right" });
   if (bs.activeTags.size > 0) {
-    const clrTagsBtn = dHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn tzs-tag-clr-btn", text: "Clear" });
+    const clrTagsBtn = dRight.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn tzs-tag-clr-btn", text: "Clear" });
     setObsTip(clrTagsBtn, "Deselect all active tag filters");
     clrTagsBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -3846,20 +4139,36 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
       onSelectChange();
     });
   }
+  if (plugin.isLibraryScopeEditable(activeColorScope)) {
+    const addDrawerTagBtn = dRight.createEl("button", { type: "button", cls: "tzs-tag-drawer-add-btn" });
+    applyIcon(addDrawerTagBtn, "plus", "+");
+    setObsTip(addDrawerTagBtn, "Add tag to selected Zotero item(s)");
+    addDrawerTagBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const targetItem = typeof plugin.getActiveInspectorItem === "function" ? plugin.getActiveInspectorItem() : null;
+      if (!targetItem) {
+        new Notice("Select an item in Zotero Desk first to add a tag.");
+        return;
+      }
+      plugin.promptAddTag(targetItem.libraryScope, targetItem.key, addDrawerTagBtn, {
+        onRefresh: onSelectChange,
+      });
+    });
+  }
 
   let tagSearchEl = null;
   if (drawerOpen) {
     const listEl = tagDrawer.createDiv({ cls: "tzs-tag-drawer-list" });
     const tq = (bs.tagQuery || "").trim().toLowerCase();
     const matchingTags = Array.from(tagCounts.entries())
-      .filter(([name]) => !tq || name.toLowerCase().indexOf(tq) !== -1 || Boolean(findTagKeyInSet(bs.activeTags, name)) || tagColorMap.has(name.toLowerCase()))
+      .filter(([name]) => !tq || name.toLowerCase().indexOf(tq) !== -1 || Boolean(findTagKeyInSet(bs.activeTags, name, knownExactTags)) || tagColorMap.has(name.toLowerCase()))
       .sort((a, b) => {
         const aCol = tagColorMap.get(a[0].toLowerCase()) || null;
         const bCol = tagColorMap.get(b[0].toLowerCase()) || null;
         if (Boolean(aCol) !== Boolean(bCol)) return aCol ? -1 : 1;
         if (aCol && bCol && aCol.position !== bCol.position) return aCol.position - bCol.position;
-        const aSel = findTagKeyInSet(bs.activeTags, a[0]) ? 1 : 0;
-        const bSel = findTagKeyInSet(bs.activeTags, b[0]) ? 1 : 0;
+        const aSel = findTagKeyInSet(bs.activeTags, a[0], knownExactTags) ? 1 : 0;
+        const bSel = findTagKeyInSet(bs.activeTags, b[0], knownExactTags) ? 1 : 0;
         if (aSel !== bSel) return bSel - aSel;
         return (b[1] - a[1]) || a[0].localeCompare(b[0]);
       });
@@ -3870,7 +4179,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
     } else {
       for (let i = 0; i < sortedTags.length; i++) {
         const [tName, tCount] = sortedTags[i];
-        const existingKey = findTagKeyInSet(bs.activeTags, tName);
+        const existingKey = findTagKeyInSet(bs.activeTags, tName, knownExactTags);
         const colInfo = tagColorMap.get(tName.toLowerCase()) || null;
         const chip = listEl.createEl("button", {
           type: "button",
@@ -3882,12 +4191,31 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
         }
         chip.createSpan({ text: tName });
         const slotHint = colInfo && Number.isFinite(colInfo.position) ? ` · Key ${colInfo.position + 1}` : "";
-        setObsTip(chip, `${tName} (${tCount} item${tCount === 1 ? "" : "s"})${slotHint} · Click to toggle ${tagMatchMode === "any" ? "OR" : "AND"} filter · Right-click to manage`);
-        chip.addEventListener("click", () => {
-          if (existingKey) bs.activeTags.delete(existingKey);
+        setObsTip(chip, `${tName} (${tCount} item${tCount === 1 ? "" : "s"})${slotHint} · Click to filter · Double-click to rename · Right-click for options`);
+        chip.addEventListener("click", (ev) => {
+          if (ev && ev.detail > 1) return;
+          const curMatch = findTagKeyInSet(bs.activeTags, tName, knownExactTags);
+          chip.__preDblWasActive = Boolean(curMatch);
+          if (curMatch) bs.activeTags.delete(curMatch);
           else bs.activeTags.add(tName);
           bs.tableDisplayLimit = 100;
           onSelectChange();
+        });
+        chip.addEventListener("dblclick", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const preWasActive = Boolean(existingKey);
+          const curMatch = findTagKeyInSet(bs.activeTags, tName, knownExactTags);
+          if (preWasActive && !curMatch) {
+            bs.activeTags.add(tName);
+            onSelectChange();
+          } else if (!preWasActive && curMatch) {
+            bs.activeTags.delete(curMatch);
+            onSelectChange();
+          }
+          if (typeof plugin.openRenameTagModal === "function") {
+            plugin.openRenameTagModal(activeColorScope, tName, chip, onSelectChange);
+          }
         });
         chip.addEventListener("contextmenu", (ev) => {
           ev.preventDefault();
@@ -6765,39 +7093,79 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
   });
   if (tagSec.body) {
     if (tagCount > 0) {
-      const tRow = tagSec.body.createDiv({ cls: "tzs-meta-pills" });
+      const tRow = tagSec.body.createDiv({ cls: "tzs-meta-pills is-tag-chip-list" });
       const inspColorMap = typeof plugin.getTagColorMapForScope === "function"
         ? plugin.getTagColorMapForScope(selectedItem.libraryScope)
         : new Map();
+      const inspKnownTags = new Set(selectedItem.tags);
       for (let i = 0; i < selectedItem.tags.length; i++) {
         const tg = selectedItem.tags[i];
-        const isTagActive = Boolean(plugin.browserState && findTagKeyInSet(plugin.browserState.activeTags, tg));
-        const wrap = tRow.createSpan({ cls: "tzs-tag-chip-wrap" });
+        const isTagActive = Boolean(plugin.browserState && findTagKeyInSet(plugin.browserState.activeTags, tg, inspKnownTags));
+        const wrap = tRow.createSpan({
+          cls: "tzs-tag-chip tzs-drawer-tag-chip tzs-tag-chip-wrap" + (isTagActive ? " is-active" : "") + (canEditInspItem ? " has-rm" : ""),
+        });
         const tb = wrap.createEl("button", {
           type: "button",
-          cls: "tzs-tag-chip" + (isTagActive ? " is-active" : ""),
+          cls: "tzs-insp-tag-btn",
         });
         const tCol = inspColorMap.get(String(tg).toLowerCase());
         if (tCol && tCol.color) {
           const dot = tb.createSpan({ cls: "tzs-tag-color-dot" });
           dot.style.backgroundColor = tCol.color;
         }
-        tb.createSpan({ text: tg });
+        tb.createSpan({ cls: "tzs-insp-tag-lbl", text: tg });
         tb.setAttribute("aria-pressed", String(isTagActive));
-        setObsTip(tb, isTagActive ? "Active tag filter — click to remove" : "Click to filter Zotero Desk by tag");
-        tb.addEventListener("click", () => {
+        setObsTip(
+          tb,
+          (isTagActive ? `${tg} — Active tag filter (click to clear)` : `${tg} — Click to filter`) +
+            " · Double-click to rename · Right-click for options"
+        );
+        tb.addEventListener("click", (ev) => {
+          if (ev && ev.detail > 1) return;
           if (plugin.browserState) {
             if (!(plugin.browserState.activeTags instanceof Set)) plugin.browserState.activeTags = new Set();
-            const existing = findTagKeyInSet(plugin.browserState.activeTags, tg);
+            const existing = findTagKeyInSet(plugin.browserState.activeTags, tg, inspKnownTags);
             if (existing) plugin.browserState.activeTags.delete(existing);
             else plugin.browserState.activeTags.add(tg);
             plugin.browserState.tableDisplayLimit = 100;
             plugin.refreshWorkspaceViews();
           }
         });
+        tb.addEventListener("dblclick", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (plugin.browserState && plugin.browserState.activeTags instanceof Set) {
+            const curMatch = findTagKeyInSet(plugin.browserState.activeTags, tg, inspKnownTags);
+            if (isTagActive && !curMatch) {
+              plugin.browserState.activeTags.add(tg);
+              plugin.refreshWorkspaceViews();
+            } else if (!isTagActive && curMatch) {
+              plugin.browserState.activeTags.delete(curMatch);
+              plugin.refreshWorkspaceViews();
+            }
+          }
+          if (typeof plugin.openRenameTagModal === "function") {
+            plugin.openRenameTagModal(selectedItem.libraryScope, tg, wrap, () => plugin.refreshWorkspaceViews());
+          }
+        });
+        wrap.addEventListener("contextmenu", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof plugin.openTagDrawerContextMenu === "function") {
+            const scopeRows = typeof plugin.getSyncMatrixRows === "function" ? plugin.getSyncMatrixRows() : [];
+            plugin.openTagDrawerContextMenu(
+              ev,
+              tg,
+              selectedItem.libraryScope,
+              scopeRows,
+              () => plugin.refreshWorkspaceViews(),
+              { item: selectedItem, canEditItem: canEditInspItem }
+            );
+          }
+        });
         if (canEditInspItem) {
           const rmTagBtn = wrap.createEl("button", { type: "button", cls: "tzs-tag-chip-rm", text: "×" });
-          setObsTip(rmTagBtn, "Remove tag '" + tg + "' from item");
+          setObsTip(rmTagBtn, "Remove tag '" + tg + "' from this item");
           rmTagBtn.addEventListener("click", async (ev) => {
             ev.stopPropagation();
             const ok = await plugin.patchZoteroItemTags(selectedItem, { add: [], remove: [tg] });
@@ -7916,6 +8284,7 @@ class TaxonomyZoteroSyncView extends ItemView {
         virtualScope: bs.activeVirtualScope,
         tags: bs.activeTags,
         tagMatchMode: activeTagMatchMode,
+        tagCaseSensitive: true,
         query: this.queryText,
         searchScope: activeSearchScope,
         extraSearchTextForRow,
@@ -24030,7 +24399,15 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         }
       });
       const prev = this._zoteroTagColorsByScope.get(scope);
-      const changed = !prev || prev.size !== map.size;
+      let changed = !prev || prev.size !== map.size;
+      if (!changed && prev) {
+        map.forEach((val, key) => {
+          const pv = prev.get(key);
+          if (!pv || pv.color !== val.color || pv.position !== val.position || pv.name !== val.name) {
+            changed = true;
+          }
+        });
+      }
       this._zoteroTagColorsByScope.set(scope, map);
       if (changed) this.scheduleWorkspaceRefresh();
     }).catch(() => {});
@@ -24056,7 +24433,21 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     });
     if (wbRes && wbRes.ok) {
       if (this._zoteroTagColorsFetchTs) this._zoteroTagColorsFetchTs.set(scope, 0);
+      if (!this._zoteroTagColorsByScope) this._zoteroTagColorsByScope = new Map();
+      const curMap = new Map(this._zoteroTagColorsByScope.get(scope) || []);
+      const lowKey = String(tagName || "").toLowerCase();
+      if (colorHex) {
+        curMap.set(lowKey, {
+          name: String(tagName),
+          color: String(colorHex),
+          position: Number.isFinite(Number(position)) ? Number(position) : 0,
+        });
+      } else {
+        curMap.delete(lowKey);
+      }
+      this._zoteroTagColorsByScope.set(scope, curMap);
       this.ensureTagColorsLoaded(scope);
+      this.refreshWorkspaceViews();
       new Notice(colorHex ? `Assigned color to tag "${tagName}".` : `Cleared color on tag "${tagName}".`);
       return true;
     }
@@ -24091,12 +24482,101 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         }
       }
     }
+    if (this.browserState && this.browserState.activeTags instanceof Set) {
+      if (this.browserState.activeTags.has(cleanOld)) {
+        this.browserState.activeTags.delete(cleanOld);
+        this.browserState.activeTags.add(cleanNew);
+      }
+    }
     this.invalidateMatrixCache();
     this._unifiedHygieneCache = null;
     await this.saveIndexCache();
     this.refreshWorkspaceViews();
     new Notice(`Renamed tag "${cleanOld}" → "${cleanNew}".`);
     return true;
+  }
+
+  async splitZoteroTag(libraryScope, tagName, delimiter) {
+    const cleanTag = String(tagName || "").trim();
+    const delim = String(delimiter == null ? "" : delimiter);
+    if (!cleanTag || !delim) return false;
+    const seen = new Set();
+    const parts = [];
+    const rawParts = cleanTag.split(delim);
+    for (let i = 0; i < rawParts.length; i++) {
+      const p = rawParts[i].trim();
+      if (p && !seen.has(p)) {
+        seen.add(p);
+        parts.push(p);
+      }
+    }
+    if (parts.length < 2) {
+      new Notice(`Delimiter "${delim}" did not split "${cleanTag}" into multiple tags.`);
+      return false;
+    }
+    const scope = core.getLibraryScope(libraryScope || "users/0").apiPath;
+    if (!this.isLibraryScopeEditable(scope)) {
+      new Notice("Cannot split tags in a read-only group library.");
+      return false;
+    }
+    const rows = this.getSyncMatrixRows().filter(
+      (r) => r && r.libraryScope === scope && Array.isArray(r.tags) && r.tags.includes(cleanTag)
+    );
+    if (!rows.length) {
+      new Notice(`No items in ${scope} currently carry "${cleanTag}".`);
+      return false;
+    }
+    let patched = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const ok = await this.patchZoteroItemTags(rows[i], {
+        add: parts,
+        remove: parts.includes(cleanTag) ? [] : [cleanTag],
+      });
+      if (ok) patched++;
+    }
+    if (!patched) return false;
+    if (this.browserState && this.browserState.activeTags instanceof Set && this.browserState.activeTags.has(cleanTag)) {
+      this.browserState.activeTags.delete(cleanTag);
+    }
+    this.invalidateMatrixCache();
+    this._unifiedHygieneCache = null;
+    await this.saveIndexCache();
+    this.refreshWorkspaceViews();
+    new Notice(`Split "${cleanTag}" into ${parts.length} tags across ${patched} item${patched === 1 ? "" : "s"}.`);
+    return true;
+  }
+
+  getLibraryFriendlyName(libraryScope) {
+    const scope = core.getLibraryScope(libraryScope || "users/0").apiPath;
+    if (scope === "users/0") return "My Library";
+    const libs = typeof this.getIndexedLibraries === "function" ? this.getIndexedLibraries() : [];
+    const found = libs.find((l) => l && l.apiPath === scope);
+    return (found && (found.name || found.label)) || scope;
+  }
+
+  openRenameTagModal(libraryScope, tagName, srcEl, onRefresh) {
+    const scope = core.getLibraryScope(libraryScope || "users/0").apiPath;
+    if (!this.isLibraryScopeEditable(scope)) {
+      new Notice("Tags in this read-only group library cannot be renamed.");
+      return;
+    }
+    const libName = this.getLibraryFriendlyName(scope);
+    this.openModalInWindow(
+      new TextPromptModal(this.app, {
+        heading: "Rename Zotero Tag",
+        desc: `Renames "${tagName}" across all items in ${libName} (renaming to an existing tag merges them).`,
+        defaultValue: tagName,
+        placeholder: "Enter new tag name",
+        confirmLabel: "Rename Tag",
+        icon: "tag",
+        onSubmit: async (nextTag) => {
+          const ok = await this.renameZoteroTag(scope, tagName, nextTag);
+          if (ok && onRefresh) onRefresh();
+          return ok;
+        },
+      }),
+      srcEl || null
+    );
   }
 
   async deleteZoteroTag(libraryScope, tagName) {
@@ -24133,13 +24613,116 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     return true;
   }
 
-  openTagDrawerContextMenu(ev, tagName, libraryScope, scopeRows, onRefresh) {
+  openTagDrawerContextMenu(ev, tagName, libraryScope, scopeRows, onRefresh, extraOpts) {
     if (typeof Menu !== "function" || !tagName) return;
+    const opts = extraOpts && typeof extraOpts === "object" ? extraOpts : {};
     const menu = new Menu();
     const srcEl = (ev && (ev.currentTarget || ev.target)) || null;
-    const isEditable = this.isLibraryScopeEditable(libraryScope);
-    const taggedRows = (Array.isArray(scopeRows) ? scopeRows : []).filter(
-      (r) => Array.isArray(r.tags) && r.tags.some((t) => String(t).toLowerCase() === tagName.toLowerCase())
+    const scope = core.getLibraryScope(libraryScope || "users/0").apiPath;
+    const isEditable = this.isLibraryScopeEditable(scope);
+    const allScopeRows = (Array.isArray(scopeRows) && scopeRows.length ? scopeRows : this.getSyncMatrixRows()).filter(
+      (r) => !r.libraryScope || r.libraryScope === scope
+    );
+    const exactTaggedRows = allScopeRows.filter(
+      (r) => Array.isArray(r.tags) && r.tags.includes(tagName)
+    );
+    const taggedRows = exactTaggedRows.length
+      ? exactTaggedRows
+      : allScopeRows.filter((r) => Array.isArray(r.tags) && r.tags.some((t) => String(t).toLowerCase() === tagName.toLowerCase()));
+
+    menu.addItem((mi) => {
+      mi.setTitle(isEditable ? "Assign Color…" : "Assign Color (Read-only group)").setIcon("palette");
+      if (!isEditable) {
+        mi.setDisabled(true);
+        return;
+      }
+      mi.onClick(() => {
+        this.openModalInWindow(
+          new AssignTagColorModal(this.app, {
+            plugin: this,
+            libraryScope: scope,
+            tagName,
+            onDone: onRefresh,
+          }),
+          srcEl
+        );
+      });
+    });
+
+    menu.addItem((mi) => {
+      mi.setTitle(isEditable ? "Rename Tag…" : "Rename Tag (Read-only group)").setIcon("pencil");
+      if (!isEditable) {
+        mi.setDisabled(true);
+        return;
+      }
+      mi.onClick(() => this.openRenameTagModal(scope, tagName, srcEl, onRefresh));
+    });
+
+    menu.addItem((mi) => {
+      mi.setTitle(isEditable ? "Split…" : "Split (Read-only group)").setIcon("scissors");
+      if (!isEditable) {
+        mi.setDisabled(true);
+        return;
+      }
+      mi.onClick(() => {
+        this.openModalInWindow(
+          new SplitTagModal(this.app, {
+            plugin: this,
+            libraryScope: scope,
+            tagName,
+            itemCount: taggedRows.length,
+            onDone: onRefresh,
+          }),
+          srcEl
+        );
+      });
+    });
+
+    menu.addItem((mi) => {
+      mi.setTitle(isEditable ? "Delete Tag…" : "Delete Tag (Read-only group)").setIcon("trash-2");
+      if (!isEditable) {
+        mi.setDisabled(true);
+        return;
+      }
+      if (typeof mi.setWarning === "function") mi.setWarning(true);
+      mi.onClick(() => {
+        this.openModalInWindow(
+          new ConfirmDeleteTagModal(this.app, {
+            plugin: this,
+            libraryScope: scope,
+            tagName,
+            itemCount: taggedRows.length,
+            onDone: onRefresh,
+          }),
+          srcEl
+        );
+      });
+    });
+
+    if (opts.item && opts.canEditItem) {
+      menu.addSeparator();
+      menu.addItem((mi) =>
+        mi.setTitle("Remove Tag from This Item").setIcon("x").onClick(async () => {
+          const ok = await this.patchZoteroItemTags(opts.item, { add: [], remove: [tagName] });
+          if (ok) {
+            new Notice(`Removed tag "${tagName}" from item.`);
+            if (onRefresh) onRefresh();
+          }
+        })
+      );
+    }
+
+    menu.addSeparator();
+    const isFiltering = Boolean(this.browserState && this.browserState.activeTags instanceof Set && this.browserState.activeTags.has(tagName));
+    menu.addItem((mi) =>
+      mi.setTitle(isFiltering ? `Clear Filter "${tagName}"` : `Filter by "${tagName}" (${taggedRows.length})`).setIcon("filter").onClick(() => {
+        if (!this.browserState) return;
+        if (!(this.browserState.activeTags instanceof Set)) this.browserState.activeTags = new Set();
+        if (this.browserState.activeTags.has(tagName)) this.browserState.activeTags.delete(tagName);
+        else this.browserState.activeTags.add(tagName);
+        this.browserState.tableDisplayLimit = 100;
+        this.refreshWorkspaceViews();
+      })
     );
     menu.addItem((mi) =>
       mi.setTitle(`Copy Citekeys for "${tagName}" (${taggedRows.length})`).setIcon("copy").onClick(async () => {
@@ -24148,59 +24731,8 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         new Notice(`Copied ${taggedRows.length} citekey(s).`);
       })
     );
-    if (isEditable) {
-      menu.addSeparator();
-      menu.addItem((mi) => {
-        mi.setTitle("Assign Color (1–9) ▸").setIcon("palette");
-        const pop = (sub) => {
-          const pal = this.getActivePalette();
-          for (let i = 0; i < pal.length; i++) {
-            const sl = pal[i];
-            sub.addItem((smi) =>
-              smi.setTitle(`${sl.num}. ${sl.name}`).onClick(async () => {
-                await this.setZoteroTagColor(libraryScope, tagName, sl.hex, i);
-                if (onRefresh) onRefresh();
-              })
-            );
-          }
-          sub.addSeparator();
-          sub.addItem((smi) =>
-            smi.setTitle("Clear Assigned Color").onClick(async () => {
-              await this.setZoteroTagColor(libraryScope, tagName, "", null);
-              if (onRefresh) onRefresh();
-            })
-          );
-        };
-        if (typeof mi.setSubmenu === "function") pop(mi.setSubmenu());
-      });
-      menu.addItem((mi) =>
-        mi.setTitle("Rename Tag Across Library…").setIcon("pencil").onClick(() => {
-          this.openModalInWindow(
-            new TextPromptModal(this.app, {
-              heading: "Rename Zotero Tag",
-              desc: `Renames "${tagName}" across all items in ${libraryScope}.`,
-              initialValue: tagName,
-              confirmLabel: "Rename Tag",
-              onSubmit: async (nextTag) => {
-                const ok = await this.renameZoteroTag(libraryScope, tagName, nextTag);
-                if (ok && onRefresh) onRefresh();
-                return ok;
-              },
-            }),
-            srcEl
-          );
-        })
-      );
-      menu.addItem((mi) => {
-        mi.setTitle("Delete Tag Across Library…").setIcon("trash-2");
-        if (typeof mi.setWarning === "function") mi.setWarning(true);
-        mi.onClick(async () => {
-          const ok = await this.deleteZoteroTag(libraryScope, tagName);
-          if (ok && onRefresh) onRefresh();
-        });
-      });
-    }
-    this.showMenu(menu, ev, null);
+
+    this.showMenu(menu, ev, srcEl);
   }
 
   promptInsertCitationIntoNote(adapter, sourceEl) {
