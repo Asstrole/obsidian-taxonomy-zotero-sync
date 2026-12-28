@@ -93,8 +93,8 @@ const LIBRARY_COLUMNS = [
   { id: "year", label: "Year", tip: "Publication year (click to sort)", sortable: true, defaultPx: 54, minPx: 44, maxPx: 110 },
   { id: "files", label: "Type", menuLabel: "Type (PDF / EXCAL / MD)", tip: "Primary attachment or note type (click badge to open)", sortable: false, defaultPx: 62, minPx: 44, maxPx: 150 },
   { id: "annotationCount", label: "Anns", menuLabel: "Annotations (Anns)", tip: "Annotations — Total Zotero PDF highlights, underlines, sticky notes, and crops (click to sort)", sortable: true, defaultPx: 64, minPx: 52, maxPx: 110 },
-  { id: "status", label: "Status", tip: "Literature Note sync status — Synced, Delta (pending changes), or + Import (click pill to sync)", sortable: true, defaultPx: 118, minPx: 96, maxPx: 170 },
-  { id: "suite", label: "Suite", menuLabel: "Aporia Atelier Suite (Triage · VB · Audit)", tip: "Aporia Atelier Suite — Taxonomy Triage tier, Visual Book, and Citation Provenance status (click badge or ⋯ to run actions)", sortable: true, defaultPx: 122, minPx: 88, maxPx: 220 },
+  { id: "status", label: "Status", tip: "Literature Note sync status — Synced, Delta (pending changes), or + Import (click pill to sync)", sortable: true, defaultPx: 98, minPx: 78, maxPx: 160 },
+  { id: "suite", label: "Atelier", menuLabel: "Aporia Atelier (Triage · VB · Audit)", tip: "Aporia Atelier — Reading Tier (Full/Skim/Park), Visual Book (VB), and Citation Provenance status (click header to sort · click pill or ⋯ for actions)", sortable: true, defaultPx: 108, minPx: 84, maxPx: 210 },
   { id: "itemType", label: "Kind", menuLabel: "Item Type (Article, Book…)", tip: "Bibliographic item type (Article, Book, Thesis, Preprint…)", sortable: true, defaultPx: 86, minPx: 64, maxPx: 160 },
   { id: "dateAdded", label: "Added", menuLabel: "Date Added", tip: "Date item was added to Zotero (click to sort)", sortable: true, defaultPx: 92, minPx: 76, maxPx: 150 },
   { id: "dateModified", label: "Modified", menuLabel: "Date Modified", tip: "Date item was last modified in Zotero (click to sort)", sortable: true, defaultPx: 92, minPx: 76, maxPx: 150 },
@@ -9155,9 +9155,29 @@ class TaxonomyZoteroSyncView extends ItemView {
           });
         } else if (col.sortable) {
           th.addClass("tzs-th-sortable");
-          const arrow = sortBy === col.id ? (sortDir === "asc" ? " ▲" : " ▼") : "";
-          th.textContent = col.label + arrow;
-          if (sortBy === col.id) th.addClass("is-sorted");
+          if (col.id === "suite") {
+            const atWrap = th.createSpan({ cls: "tzs-th-atelier-wrap" });
+            const orbSpan = atWrap.createSpan({ cls: "tzs-th-atelier-orb" });
+            const rootThemeAttr = th.closest(".tzs-cc-root") && th.closest(".tzs-cc-root").dataset
+              ? th.closest(".tzs-cc-root").dataset.tzsTheme
+              : "";
+            const isLightTh = rootThemeAttr === "light" || (
+              rootThemeAttr !== "oled" &&
+              th.ownerDocument &&
+              th.ownerDocument.body &&
+              th.ownerDocument.body.classList.contains("theme-light")
+            );
+            bento.mountSvg(orbSpan, bento.renderAporiaAtelierEmblemSVG(isLightTh ? "light" : "dark", 12));
+            atWrap.createSpan({ cls: "tzs-th-atelier-lbl", text: col.label });
+            if (sortBy === col.id) {
+              atWrap.createSpan({ cls: "tzs-th-sort-arrow", text: sortDir === "asc" ? "▲" : "▼" });
+              th.addClass("is-sorted");
+            }
+          } else {
+            const arrow = sortBy === col.id ? (sortDir === "asc" ? " ▲" : " ▼") : "";
+            th.textContent = col.label + arrow;
+            if (sortBy === col.id) th.addClass("is-sorted");
+          }
           th.addEventListener("click", async () => {
             if (Date.now() < this._suppressSortUntil) return;
             if (isRecentView) bs.userSortedInRecent = true;
@@ -20161,6 +20181,12 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     const tierTags = ["triage-full-read", "triage-skim", "triage-parked", "#triage-tier-1", "#triage-tier-2", "#triage-tier-3", "triage-tier-1", "triage-tier-2", "triage-tier-3"];
     const zotNumTag = tierTag === "triage-full-read" ? "#triage-tier-1" : tierTag === "triage-skim" ? "#triage-tier-2" : tierTag === "triage-parked" ? "#triage-tier-3" : "";
     const addTags = [tierTag, zotNumTag].filter(Boolean);
+    const activeTierKey = pipeCore && typeof pipeCore.resolveFrontmatterKey === "function"
+      ? pipeCore.resolveFrontmatterKey("readingTier")
+      : "reading_tier";
+    const candidateTierKeys = pipeCore && typeof pipeCore.listFrontmatterCandidateKeys === "function"
+      ? pipeCore.listFrontmatterCandidateKeys("readingTier")
+      : [activeTierKey, "reading_tier", "aporia_reading_tier", "tpt_reading_tier"];
     let updated = 0;
     for (const row of targets) {
       try {
@@ -20168,8 +20194,11 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
           const nf = this.app.vault.getAbstractFileByPath(row.notePath);
           if (nf instanceof TFile && this.app.fileManager && typeof this.app.fileManager.processFrontMatter === "function") {
             await this.app.fileManager.processFrontMatter(nf, (fm) => {
-              if (tierLabel) fm.tpt_reading_tier = tierLabel;
-              else delete fm.tpt_reading_tier;
+              for (let k = 0; k < candidateTierKeys.length; k++) {
+                const ck = candidateTierKeys[k];
+                if (!tierLabel || ck !== activeTierKey) delete fm[ck];
+              }
+              if (tierLabel) fm[activeTierKey] = tierLabel;
             });
           }
         }
@@ -20185,8 +20214,12 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
           for (const at of addTags) curTags.push(at);
           row.tags = curTags;
         }
+        const nextFm = Object.assign({}, row.frontmatter || {});
+        for (let k = 0; k < candidateTierKeys.length; k++) delete nextFm[candidateTierKeys[k]];
+        if (tierLabel) nextFm[activeTierKey] = tierLabel;
+        row.frontmatter = nextFm;
         row.suiteSignals = core.extractRowSuiteSignals({
-          frontmatter: Object.assign({}, row.frontmatter || {}, { tpt_reading_tier: tierLabel || "" }),
+          frontmatter: nextFm,
           tags: row.tags || [],
           attachments: row.children || [],
           hasExcalidraw: Boolean(row.excalPath),
