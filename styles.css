@@ -2350,11 +2350,11 @@ body.theme-light .tzs-search-results {
 }
 
 /* Hide redundant Copy Z-Link pill/bar when Zotero Desk's write-back bar is active */
-.workspace-leaf-content:has(.tzs-writeback-bar) .agy-litnote-jumpbar .agy-jump-pill.is-zlink {
+.workspace-leaf-content.tzs-has-writeback-bar .agy-litnote-jumpbar .agy-jump-pill.is-zlink {
   display: none;
 }
 
-.workspace-leaf-content:has(.tzs-writeback-bar) .agy-litnote-jumpbar:not(:has(> :not(.is-zlink))) {
+.workspace-leaf-content.tzs-has-writeback-bar .agy-litnote-jumpbar.is-only-zlink {
   display: none;
 }
 
@@ -4096,6 +4096,7 @@ button.tzs-citekey-chip,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: background 85ms ease, border-color 85ms ease, color 85ms ease;
 }
 
 button.tzs-citekey-chip:hover,
@@ -4111,6 +4112,14 @@ body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-citekey-ch
   background: #fef2f2;
   border-color: rgba(185, 28, 28, 0.34);
   color: #991b1b;
+}
+
+body.theme-light .tzs-sidebar-pane button.tzs-citekey-chip:hover,
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-citekey-chip:hover,
+.tzs-cc-root[data-tzs-theme="light"] button.tzs-citekey-chip:hover {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #7f1d1d;
 }
 
 /* Sunken 4-Lamp Source Readiness Annunciator Well */
@@ -4152,6 +4161,7 @@ button.tzs-ready-lamp,
   box-shadow: none;
   cursor: pointer;
   min-width: 0;
+  transition: background 85ms ease, border-color 85ms ease, box-shadow 85ms ease, opacity 85ms ease;
 }
 
 body.theme-light .tzs-sidebar-pane button.tzs-ready-lamp,
@@ -4165,7 +4175,65 @@ body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-ready-lamp
 button.tzs-ready-lamp:hover,
 .tzs-sidebar-pane button.tzs-ready-lamp:hover,
 .tzs-cc-root button.tzs-ready-lamp:hover {
-  border-color: rgba(248, 113, 113, 0.58);
+  background: rgba(30, 41, 59, 0.96);
+  border-color: rgba(248, 113, 113, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+button.tzs-ready-lamp.is-violet:hover,
+.tzs-sidebar-pane button.tzs-ready-lamp.is-violet:hover,
+.tzs-cc-root button.tzs-ready-lamp.is-violet:hover {
+  background: rgba(109, 40, 217, 0.22);
+  border-color: rgba(167, 139, 250, 0.72);
+}
+
+button.tzs-ready-lamp.is-crimson-ok:hover,
+.tzs-sidebar-pane button.tzs-ready-lamp.is-crimson-ok:hover,
+.tzs-cc-root button.tzs-ready-lamp.is-crimson-ok:hover {
+  background: rgba(190, 18, 60, 0.22);
+  border-color: rgba(248, 113, 113, 0.75);
+}
+
+button.tzs-ready-lamp.is-emerald:hover,
+.tzs-sidebar-pane button.tzs-ready-lamp.is-emerald:hover,
+.tzs-cc-root button.tzs-ready-lamp.is-emerald:hover {
+  background: rgba(5, 150, 105, 0.22);
+  border-color: rgba(52, 211, 153, 0.72);
+}
+
+button.tzs-ready-lamp.is-amber:hover,
+button.tzs-ready-lamp.is-amber-quiet:hover,
+.tzs-sidebar-pane button.tzs-ready-lamp.is-amber:hover,
+.tzs-sidebar-pane button.tzs-ready-lamp.is-amber-quiet:hover {
+  background: rgba(217, 119, 6, 0.2);
+  border-color: rgba(251, 191, 36, 0.68);
+}
+
+button.tzs-ready-lamp.is-pink:hover,
+.tzs-sidebar-pane button.tzs-ready-lamp.is-pink:hover {
+  background: rgba(190, 24, 93, 0.22);
+  border-color: rgba(244, 114, 182, 0.72);
+}
+
+button.tzs-ready-lamp.is-sky:hover,
+.tzs-sidebar-pane button.tzs-ready-lamp.is-sky:hover {
+  background: rgba(2, 132, 199, 0.22);
+  border-color: rgba(56, 189, 248, 0.72);
+}
+
+button.tzs-ready-lamp.is-dim:hover,
+.tzs-sidebar-pane button.tzs-ready-lamp.is-dim:hover {
+  opacity: 0.96;
+  background: rgba(30, 41, 59, 0.92);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+body.theme-light .tzs-sidebar-pane button.tzs-ready-lamp:hover,
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-ready-lamp:hover,
+.tzs-cc-root[data-tzs-theme="light"] button.tzs-ready-lamp:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 .tzs-ready-lamp-top {
@@ -4296,6 +4364,7 @@ button.tzs-keypad-btn,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: background 85ms ease, border-color 85ms ease, color 85ms ease, box-shadow 85ms ease;
 }
 
 .tzs-keypad-ico {
@@ -4356,8 +4425,50 @@ button.tzs-keypad-btn.is-sync-synced,
 button.tzs-keypad-btn:hover,
 .tzs-sidebar-pane button.tzs-keypad-btn:hover,
 .tzs-cc-root button.tzs-keypad-btn:hover {
-  border-color: rgba(248, 113, 113, 0.65);
-  filter: brightness(1.08);
+  background: rgba(30, 41, 59, 0.96);
+  border-color: rgba(203, 213, 225, 0.55);
+  color: #f8fafc;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+button.tzs-keypad-btn.is-note:hover,
+.tzs-sidebar-pane button.tzs-keypad-btn.is-note:hover,
+.tzs-cc-root button.tzs-keypad-btn.is-note:hover {
+  background: rgba(37, 99, 235, 0.3);
+  border-color: rgba(147, 197, 253, 0.82);
+  color: #eff6ff;
+}
+
+button.tzs-keypad-btn.is-import:hover,
+.tzs-sidebar-pane button.tzs-keypad-btn.is-import:hover,
+.tzs-cc-root button.tzs-keypad-btn.is-import:hover {
+  background: rgba(124, 58, 237, 0.32);
+  border-color: rgba(196, 181, 253, 0.85);
+  color: #f5f3ff;
+}
+
+button.tzs-keypad-btn.is-pdf:hover,
+.tzs-sidebar-pane button.tzs-keypad-btn.is-pdf:hover,
+.tzs-cc-root button.tzs-keypad-btn.is-pdf:hover {
+  background: rgba(204, 41, 54, 0.34);
+  border-color: rgba(252, 165, 165, 0.85);
+  color: #fff1f2;
+}
+
+button.tzs-keypad-btn.is-sync-delta:hover,
+.tzs-sidebar-pane button.tzs-keypad-btn.is-sync-delta:hover,
+.tzs-cc-root button.tzs-keypad-btn.is-sync-delta:hover {
+  background: rgba(245, 158, 11, 0.3);
+  border-color: rgba(252, 211, 77, 0.85);
+  color: #fef3c7;
+}
+
+button.tzs-keypad-btn.is-sync-synced:hover,
+.tzs-sidebar-pane button.tzs-keypad-btn.is-sync-synced:hover,
+.tzs-cc-root button.tzs-keypad-btn.is-sync-synced:hover {
+  background: rgba(16, 185, 129, 0.26);
+  border-color: rgba(110, 231, 183, 0.82);
+  color: #ecfdf5;
 }
 
 body.theme-light .tzs-sidebar-pane button.tzs-keypad-btn,
@@ -4408,6 +4519,35 @@ body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-keypad-btn
   color: #065f46;
 }
 
+body.theme-light .tzs-sidebar-pane button.tzs-keypad-btn:hover,
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-keypad-btn:hover,
+.tzs-cc-root[data-tzs-theme="light"] button.tzs-keypad-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+body.theme-light .tzs-sidebar-pane button.tzs-keypad-btn.is-import:hover,
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-keypad-btn.is-import:hover {
+  background: #ede9fe;
+  border-color: #7c3aed;
+  color: #5b21b6;
+}
+
+body.theme-light .tzs-sidebar-pane button.tzs-keypad-btn.is-pdf:hover,
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-keypad-btn.is-pdf:hover {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+body.theme-light .tzs-sidebar-pane button.tzs-keypad-btn.is-note:hover,
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-keypad-btn.is-note:hover {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1e40af;
+}
+
 /* Docked Unified Header Wrapper & Inline Inspector Instrument Bar */
 .tzs-insp-head-wrap {
   padding: 5px 8px 3px;
@@ -4439,6 +4579,7 @@ body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-keypad-btn
   justify-content: center;
   cursor: pointer;
   box-shadow: none;
+  transition: background 85ms ease, border-color 85ms ease, color 85ms ease;
 }
 
 .tzs-sidebar-pane button.tzs-sent-icon-btn:not(.clickable-icon) svg {
@@ -4449,6 +4590,7 @@ body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-keypad-btn
 .tzs-sidebar-pane button.tzs-sent-icon-btn:not(.clickable-icon):hover {
   color: var(--text-normal);
   border-color: var(--tzs-accent);
+  background: var(--background-modifier-hover);
 }
 
 .tzs-cc-studio-head.is-inspector-bar {
@@ -5047,6 +5189,7 @@ body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) .tzs-sidenav-rail,
   cursor: pointer;
   flex-shrink: 0;
   color: var(--tzs-muted);
+  transition: background 85ms ease, border-color 85ms ease, color 85ms ease;
 }
 
 .tzs-sidenav-btn svg {
@@ -5242,6 +5385,7 @@ body.theme-light .tzs-sidebar-pane button.tzs-sidenav-btn.is-rail-fleet,
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  transition: background 85ms ease, border-color 85ms ease;
 }
 
 body.theme-light .tzs-sidebar-pane .tzs-zsec-head,
@@ -5253,6 +5397,7 @@ body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) .tzs-zsec-head,
 
 .tzs-zsec-head:hover {
   background: var(--background-modifier-hover);
+  border-color: rgba(148, 163, 184, 0.34);
 }
 
 .tzs-zsec-title-grp {
@@ -11415,11 +11560,7 @@ body.theme-light button.aa-guide-icon-btn:not(.clickable-icon):hover {
   flex-shrink: 0;
 }
 
-/* Reclaim redundant 40px tab-header strip when a Zotero Desk sidebar instrument is the sole tab in a sidedock split */
-.mod-right-split .workspace-tabs:has(.workspace-tab-header-container-inner > .workspace-tab-header:is([data-type="taxonomy-zotero-sync-sentinel"], [data-type="taxonomy-zotero-sync-inspector"], [data-type="taxonomy-zotero-sync-collections"], [data-type="taxonomy-zotero-sync-pdf-annotations"]):only-child) > .workspace-tab-header-container,
-.mod-left-split .workspace-tabs:has(.workspace-tab-header-container-inner > .workspace-tab-header:is([data-type="taxonomy-zotero-sync-sentinel"], [data-type="taxonomy-zotero-sync-inspector"], [data-type="taxonomy-zotero-sync-collections"], [data-type="taxonomy-zotero-sync-pdf-annotations"]):only-child) > .workspace-tab-header-container {
-  display: none;
-}
+/* Solo-tab header reclamation is unified via .workspace-tabs.aa-tabs-solo-aporia in APORIA_UNIFIED_HEADER_CSS */
 
 /* ── Organon Suite Doctor (F4) Header Button ────────────────────────────── */
 button.aa-doctor-icon-btn:not(.clickable-icon) {
@@ -14464,28 +14605,27 @@ body.theme-light .aa-uhead.is-sidebar button.aa-uhead-stack-btn:not(.clickable-i
 }
 
 /* Reclaim 40px empty Obsidian tab-header bar whenever ANY Aporia sidebar card is solo-stacked in its own split slot */
-body :is(.mod-right-split, .mod-left-split) .workspace-tabs:has(.workspace-tab-header-container-inner > .workspace-tab-header:is([data-type="taxonomy-zotero-sync-sentinel"], [data-type="taxonomy-zotero-sync-sentinel-sidebar"], [data-type="taxonomy-zotero-sync-inspector"], [data-type="taxonomy-zotero-sync-collections"], [data-type="taxonomy-zotero-sync-pdf-annotations"], [data-type="taxonomy-research-radar"], [data-type="tpt-research-radar"], [data-type="citation-provenance-audit"], [data-type="atelier-organon-view"]):only-child) > .workspace-tab-header-container {
+body :is(.mod-right-split, .mod-left-split) .workspace-tabs.aa-tabs-solo-aporia > .workspace-tab-header-container {
   display: none;
 }
 
-body :is(.mod-right-split, .mod-left-split) :is(.tzs-sent-head-card, .tzs-insp-head-card, .tzs-col-head-card, .cpa-header-card, .tpt-radar-head, .ao-header):has(> .aa-uhead.is-sidebar.is-sidebar-collapsed) {
+body :is(.mod-right-split, .mod-left-split) :is(.tzs-sent-head-card, .tzs-insp-head-card, .tzs-col-head-card, .cpa-header-card, .tpt-radar-head, .ao-header).aa-card-sidebar-collapsed {
   border-bottom: 1.5px solid color-mix(in srgb, var(--aa-uh-card-accent, var(--aa-uh-title-c, #a78bfa)) 54%, var(--background-modifier-border));
 }
 
-body :is(.mod-right-split, .mod-left-split) .workspace-leaf-content:has(.aa-uhead.is-sidebar.is-sidebar-collapsed) .view-content {
+body :is(.mod-right-split, .mod-left-split) .workspace-leaf-content.aa-leaf-sidebar-collapsed .view-content {
   padding-bottom: 5px;
   overflow: hidden;
   height: auto;
 }
 
-body :is(.mod-right-split, .mod-left-split) .workspace-leaf-content:has(.aa-uhead.is-sidebar.is-sidebar-collapsed) .view-content > :not(.aa-uhead):not(:has(.aa-uhead)),
-body :is(.mod-right-split, .mod-left-split) .workspace-leaf-content:has(.aa-uhead.is-sidebar.is-sidebar-collapsed) .view-content > :has(.aa-uhead) > :not(.aa-uhead):not(:has(.aa-uhead)),
-body :is(.mod-right-split, .mod-left-split) .workspace-leaf-content:has(.aa-uhead.is-sidebar.is-sidebar-collapsed) .view-content > :has(.aa-uhead) > :has(.aa-uhead) > :not(.aa-uhead):not(:has(.aa-uhead)) {
+body :is(.mod-right-split, .mod-left-split) .workspace-leaf-content.aa-leaf-sidebar-collapsed .view-content > :not(.aa-uhead):not(.aa-uhead-branch),
+body :is(.mod-right-split, .mod-left-split) .workspace-leaf-content.aa-leaf-sidebar-collapsed .view-content > .aa-uhead-branch > :not(.aa-uhead):not(.aa-uhead-branch),
+body :is(.mod-right-split, .mod-left-split) .workspace-leaf-content.aa-leaf-sidebar-collapsed .view-content > .aa-uhead-branch > .aa-uhead-branch > :not(.aa-uhead):not(.aa-uhead-branch) {
   display: none;
 }
 
-body :is(.mod-right-split, .mod-left-split) .workspace-tabs:has(> .workspace-tab-container > .workspace-leaf.mod-active > .workspace-leaf-content .aa-uhead.is-sidebar.is-sidebar-collapsed),
-body :is(.mod-right-split, .mod-left-split) .workspace-tabs:not(:has(> .workspace-tab-container > .workspace-leaf.mod-active)):has(> .workspace-tab-container > .workspace-leaf > .workspace-leaf-content .aa-uhead.is-sidebar.is-sidebar-collapsed) {
+body :is(.mod-right-split, .mod-left-split) .workspace-tabs.aa-tabs-sidebar-collapsed {
   flex: 0 0 var(--aa-collapsed-sidebar-h, 68px);
   height: var(--aa-collapsed-sidebar-h, 68px);
   max-height: var(--aa-collapsed-sidebar-h, 68px);
@@ -14494,9 +14634,7 @@ body :is(.mod-right-split, .mod-left-split) .workspace-tabs:not(:has(> .workspac
 }
 
 /* Bottom-most collapsed right-sidebar card clears Obsidian's floating .status-bar (~31px) so Row 2 (▸ twirl) is always visible */
-body:has(> .status-bar) .mod-right-split > .workspace-tabs:last-child:has(> .workspace-tab-container > .workspace-leaf.mod-active > .workspace-leaf-content .aa-uhead.is-sidebar.is-sidebar-collapsed),
-body:has(> .status-bar) .mod-right-split > .workspace-tabs:last-child:not(:has(> .workspace-tab-container > .workspace-leaf.mod-active)):has(> .workspace-tab-container > .workspace-leaf > .workspace-leaf-content .aa-uhead.is-sidebar.is-sidebar-collapsed),
-body:has(.app-container .status-bar) .mod-right-split > .workspace-tabs:last-child:has(> .workspace-tab-container > .workspace-leaf.mod-active > .workspace-leaf-content .aa-uhead.is-sidebar.is-sidebar-collapsed) {
+body .mod-right-split > .workspace-tabs.aa-tabs-sidebar-collapsed.aa-tabs-has-status-pad:last-child {
   min-height: 100px;
   padding-bottom: var(--aa-collapsed-status-pad, 34px);
   box-sizing: border-box;
@@ -14507,7 +14645,7 @@ body .aa-uhead.is-sidebar .aa-uhead-title.is-collapsed-expand-cue {
 }
 
 /* Multi-tab sidebar groups keep Obsidian's 40px tab strip visible, so enforce a 106px floor that never clips Row 2 (▸ twirl) */
-body :is(.mod-right-split, .mod-left-split) .workspace-tabs:not(:has(.workspace-tab-header-container-inner > .workspace-tab-header:only-child)):has(> .workspace-tab-container > .workspace-leaf.mod-active > .workspace-leaf-content .aa-uhead.is-sidebar.is-sidebar-collapsed) {
+body :is(.mod-right-split, .mod-left-split) .workspace-tabs.aa-tabs-sidebar-collapsed:not(.aa-tabs-solo-aporia) {
   flex: 0 0 var(--aa-collapsed-sidebar-h, 108px);
   height: var(--aa-collapsed-sidebar-h, 108px);
   max-height: var(--aa-collapsed-sidebar-h, 108px);
@@ -15336,40 +15474,40 @@ body .aa-floating-suite-dock.is-workspace-dock {
 :is(.modal, .vertical-tab-content, .tzs-cc-header, .qs-header, .tpt-cc-header, .tct-header, .tct-brand-bar, .el-header, .vfs-header, .tzs-sent-head-card, .tzs-insp-head-card, .tzs-col-head-card, .cpa-header-card, .tpt-radar-head, .ao-header) {
   --aa-uh-card-accent: #a78bfa;
 }
-:is(.modal, .vertical-tab-content, .tzs-cc-header, .tzs-insp-head-card, .tzs-col-head-card):has(.aa-uhead[data-aa-tone="desk"]),
-:is(.modal, .vertical-tab-content, .tzs-cc-header, .tzs-insp-head-card, .tzs-col-head-card):has(.aa-uhead[data-aa-tone="zotero"]) { --aa-uh-card-accent: #f87171; }
-:is(.modal, .vertical-tab-content, .tzs-sent-head-card):has(.aa-uhead[data-aa-tone="sentinel"]),
-:is(.modal, .vertical-tab-content):has(.aa-uhead[data-aa-tone="doctor"]) { --aa-uh-card-accent: #34d399; }
-:is(.modal, .vertical-tab-content):has(.aa-uhead[data-aa-tone="notetaker"]) { --aa-uh-card-accent: #f59e0b; }
-:is(.modal, .vertical-tab-content, .qs-header):has(.aa-uhead[data-aa-tone="qual"]) { --aa-uh-card-accent: #e879f9; }
-:is(.modal, .vertical-tab-content, .tpt-cc-header, .tpt-radar-head):has(.aa-uhead[data-aa-tone="triage"]),
-:is(.modal, .vertical-tab-content, .tpt-cc-header):has(.aa-uhead[data-aa-tone="cc"]),
-:is(.modal, .vertical-tab-content, .tpt-radar-head):has(.aa-uhead[data-aa-tone="radar"]) { --aa-uh-card-accent: #38bdf8; }
-:is(.modal, .vertical-tab-content, .tct-header, .tct-brand-bar):has(.aa-uhead[data-aa-tone="constellation"]),
-:is(.modal, .vertical-tab-content, .vfs-header):has(.aa-uhead[data-aa-tone="fleet"]) { --aa-uh-card-accent: #a78bfa; }
-:is(.modal, .vertical-tab-content, .el-header):has(.aa-uhead[data-aa-tone="loom"]) { --aa-uh-card-accent: #fb923c; }
-:is(.modal, .vertical-tab-content, .cpa-header-card):has(.aa-uhead[data-aa-tone="provenance"]),
-:is(.modal, .vertical-tab-content, .cpa-header-card):has(.aa-uhead[data-aa-tone="shield"]) { --aa-uh-card-accent: #fbbf24; }
-:is(.modal, .vertical-tab-content, .ao-header):has(.aa-uhead[data-aa-tone="organon"]) { --aa-uh-card-accent: #c084fc; }
+[data-aa-host-tone="desk"],
+[data-aa-host-tone="zotero"] { --aa-uh-card-accent: #f87171; }
+[data-aa-host-tone="sentinel"],
+[data-aa-host-tone="doctor"] { --aa-uh-card-accent: #34d399; }
+[data-aa-host-tone="notetaker"] { --aa-uh-card-accent: #f59e0b; }
+[data-aa-host-tone="qual"] { --aa-uh-card-accent: #e879f9; }
+[data-aa-host-tone="triage"],
+[data-aa-host-tone="cc"],
+[data-aa-host-tone="radar"] { --aa-uh-card-accent: #38bdf8; }
+[data-aa-host-tone="constellation"],
+[data-aa-host-tone="fleet"] { --aa-uh-card-accent: #a78bfa; }
+[data-aa-host-tone="loom"] { --aa-uh-card-accent: #fb923c; }
+[data-aa-host-tone="provenance"],
+[data-aa-host-tone="shield"] { --aa-uh-card-accent: #fbbf24; }
+[data-aa-host-tone="organon"] { --aa-uh-card-accent: #c084fc; }
 
-body :is(.tzs-cc-header, .qs-header, .tpt-cc-header, .tct-header, .tct-brand-bar, .el-header, .vfs-header, .tzs-sent-head-card, .tzs-insp-head-card, .tzs-col-head-card, .cpa-header-card, .tpt-radar-head, .ao-header):has(> .aa-uhead) {
+body :is(.tzs-cc-header, .qs-header, .tpt-cc-header, .tct-header, .tct-brand-bar, .el-header, .vfs-header, .tzs-sent-head-card, .tzs-insp-head-card, .tzs-col-head-card, .cpa-header-card, .tpt-radar-head, .ao-header).aa-uhead-host-card {
   border-color: color-mix(in srgb, var(--aa-uh-card-accent, #a78bfa) 24%, var(--background-modifier-border));
   background: linear-gradient(180deg, rgba(15, 23, 42, 0.58) 0%, rgba(9, 14, 26, 0.72) 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
 }
 
-body.theme-light :is(.tzs-cc-header, .qs-header, .tpt-cc-header, .tct-header, .tct-brand-bar, .el-header, .vfs-header, .tzs-sent-head-card, .tzs-insp-head-card, .tzs-col-head-card, .cpa-header-card, .tpt-radar-head, .ao-header):has(> .aa-uhead) {
+body.theme-light :is(.tzs-cc-header, .qs-header, .tpt-cc-header, .tct-header, .tct-brand-bar, .el-header, .vfs-header, .tzs-sent-head-card, .tzs-insp-head-card, .tzs-col-head-card, .cpa-header-card, .tpt-radar-head, .ao-header).aa-uhead-host-card {
   border-color: color-mix(in srgb, var(--aa-uh-card-accent, #6d28d9) 26%, #cbd5e1);
   background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
-body .modal:has(.aa-uhead) {
+body .modal.aa-modal-has-uhead {
   border: 1px solid color-mix(in srgb, var(--aa-uh-card-accent, #a78bfa) 32%, var(--background-modifier-border));
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.045);
 }
 
-body.theme-light .modal:has(.aa-uhead) {
+body.theme-light .modal.aa-modal-has-uhead {
   border-color: color-mix(in srgb, var(--aa-uh-card-accent, #6d28d9) 28%, #cbd5e1);
   box-shadow: 0 20px 52px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
@@ -15682,12 +15820,12 @@ body.theme-light .aa-cart-drawer-head {
 }
 
 /* Shared WCAG 2.1 AA :focus-visible Keyboard Focus Ring Across All Precision-Instrument Surfaces */
-body :is(.aa-uhead, .aa-floating-suite-popover, .aa-pipe-modal, .aa-cart-drawer, .aa-cart-lightbox-modal, .modal:has(.aa-uhead), .vertical-tab-content:has(.aa-uhead), .view-content:has(.aa-uhead), .tzs-cc-root, .tpt-cc-root, .qs-root, .tct-view-root, .el-root, .cpa-view, .ao-view-root, .vfs-matrix-root) :is(button, button:not(.clickable-icon), [role="button"], a, summary, input[type="checkbox"]):focus-visible {
+body :is(.aa-uhead, .aa-floating-suite-popover, .aa-pipe-modal, .aa-cart-drawer, .aa-cart-lightbox-modal, .aa-modal-has-uhead, .aa-vtc-has-uhead, .aa-vc-has-uhead, .tzs-cc-root, .tpt-cc-root, .qs-root, .tct-view-root, .el-root, .cpa-view, .ao-view-root, .vfs-matrix-root) :is(button, button:not(.clickable-icon), [role="button"], a, summary, input[type="checkbox"]):focus-visible {
   outline: 2px solid var(--aa-uh-card-accent, var(--aa-uh-title-c, #a78bfa));
   outline-offset: 2px;
 }
 
-body.theme-light :is(.aa-uhead, .aa-floating-suite-popover, .aa-pipe-modal, .aa-cart-drawer, .aa-cart-lightbox-modal, .modal:has(.aa-uhead), .vertical-tab-content:has(.aa-uhead), .view-content:has(.aa-uhead), .tzs-cc-root, .tpt-cc-root, .qs-root, .tct-view-root, .el-root, .cpa-view, .ao-view-root, .vfs-matrix-root) :is(button, button:not(.clickable-icon), [role="button"], a, summary, input[type="checkbox"]):focus-visible {
+body.theme-light :is(.aa-uhead, .aa-floating-suite-popover, .aa-pipe-modal, .aa-cart-drawer, .aa-cart-lightbox-modal, .aa-modal-has-uhead, .aa-vtc-has-uhead, .aa-vc-has-uhead, .tzs-cc-root, .tpt-cc-root, .qs-root, .tct-view-root, .el-root, .cpa-view, .ao-view-root, .vfs-matrix-root) :is(button, button:not(.clickable-icon), [role="button"], a, summary, input[type="checkbox"]):focus-visible {
   outline-color: var(--aa-uh-title-c, #5b21b6);
 }
 
@@ -16213,20 +16351,28 @@ body.theme-light .aa-cart-lightbox-stage {
 
 .tzs-lib-tabbar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 8px;
-  min-height: 30px;
+  min-height: 29px;
   padding: 3px 8px 0 8px;
-  background: #0b0d12;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgba(11, 16, 28, 0.72) 0%, rgba(7, 10, 19, 0.88) 100%);
+  border: 1px solid color-mix(in srgb, var(--tzs-accent, #cc2936) 16%, var(--tzs-border));
+  border-left: 2.5px solid color-mix(in srgb, var(--tzs-accent, #cc2936) 72%, transparent);
+  border-bottom: 1px solid var(--tzs-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
   flex-shrink: 0;
   user-select: none;
 }
 
+.tzs-cc-root[data-tzs-theme="oled"] .tzs-lib-tabbar {
+  background: linear-gradient(180deg, #090d16 0%, #05070d 100%);
+}
+
 .tzs-lib-tab-track {
   display: flex;
-  align-items: stretch;
+  align-items: flex-end;
   gap: 3px;
   min-width: 0;
   flex: 1 1 auto;
@@ -16244,33 +16390,36 @@ body.theme-light .aa-cart-lightbox-stage {
   align-items: center;
   gap: 5px;
   max-width: 210px;
-  min-height: 25px;
-  padding: 3px 9px 4px 8px;
+  min-height: 24px;
+  padding: 3px 9px 3.5px 8px;
+  margin-bottom: 0;
   border-radius: 6px 6px 0 0;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-bottom: none;
-  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid transparent;
+  border-bottom: 2.5px solid transparent;
+  background: transparent;
   color: var(--tzs-muted);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.15;
   cursor: pointer;
   flex: 0 0 auto;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background 95ms ease, color 95ms ease, border-color 95ms ease;
 }
 
 .tzs-lib-tab:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--tzs-text);
-  border-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgba(248, 113, 113, 0.35);
 }
 
 .tzs-lib-tab.is-active {
-  background: #141720;
+  background: var(--tzs-bg, #141720);
   color: #f8fafc;
   font-weight: 600;
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 2px 0 #e11d48;
+  border-color: var(--tzs-border, rgba(255, 255, 255, 0.12));
+  border-bottom: 2.5px solid var(--tzs-accent, #e11d48);
+  box-shadow: 0 -1px 4px rgba(0, 0, 0, 0.12);
 }
 
 .tzs-lib-tab-pin,
@@ -16352,12 +16501,13 @@ button.tzs-lib-tab-add {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 23px;
-  height: 22px;
-  min-height: 22px;
+  width: 22px;
+  height: 21px;
+  min-height: 21px;
   align-self: center;
   padding: 0;
   margin-left: 2px;
+  margin-bottom: 2px;
   border-radius: 5px;
   border: 1px dashed rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.02);
@@ -16365,6 +16515,7 @@ button.tzs-lib-tab-add {
   cursor: pointer;
   box-shadow: none;
   flex: 0 0 auto;
+  transition: background 85ms ease, border-color 85ms ease, color 85ms ease;
 }
 
 .tzs-cc-root button.tzs-lib-tab-add svg,
@@ -16415,20 +16566,25 @@ button.tzs-lib-tab-add:hover {
 /* Light theme overrides for Library Tabs Bar */
 body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) .tzs-lib-tabbar,
 .tzs-cc-root[data-tzs-theme="light"] .tzs-lib-tabbar {
-  background: #eef2f6;
-  border-bottom-color: rgba(15, 23, 42, 0.1);
+  background: linear-gradient(180deg, #f8fafc 0%, #eef2f6 100%);
+  border-color: rgba(185, 28, 28, 0.18);
+  border-left-color: rgba(185, 28, 28, 0.72);
+  border-bottom-color: #cbd5e1;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) .tzs-lib-tab,
 .tzs-cc-root[data-tzs-theme="light"] .tzs-lib-tab {
-  background: rgba(255, 255, 255, 0.55);
-  border-color: rgba(15, 23, 42, 0.09);
+  background: transparent;
+  border-color: transparent;
   color: #475569;
 }
 
 body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) .tzs-lib-tab:hover,
 .tzs-cc-root[data-tzs-theme="light"] .tzs-lib-tab:hover {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.75);
+  border-color: rgba(15, 23, 42, 0.09);
+  border-bottom-color: rgba(185, 28, 28, 0.35);
   color: #0f172a;
 }
 
@@ -16436,8 +16592,9 @@ body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) .tzs-lib-tab.is-activ
 .tzs-cc-root[data-tzs-theme="light"] .tzs-lib-tab.is-active {
   background: #ffffff;
   color: #0f172a;
-  border-color: rgba(15, 23, 42, 0.16);
-  box-shadow: inset 0 2px 0 #cc2936;
+  border-color: #cbd5e1;
+  border-bottom: 2.5px solid var(--tzs-accent, #cc2936);
+  box-shadow: 0 -1px 3px rgba(15, 23, 42, 0.05);
 }
 
 body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) .tzs-lib-tab-filter-pip,

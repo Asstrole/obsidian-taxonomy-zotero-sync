@@ -185,7 +185,12 @@ const DEFAULT_SETTINGS = {
 function setObsTip(el, text) {
   if (!el || !text) return;
   el.setAttribute("aria-label", String(text));
-  el.setAttribute("data-tooltip-position", "top");
+  if (!el.hasAttribute("data-tooltip-position")) {
+    el.setAttribute("data-tooltip-position", "top");
+  }
+  if (!el.hasAttribute("data-tooltip-delay")) {
+    el.setAttribute("data-tooltip-delay", "160");
+  }
 }
 
 function bindTzsAporiaClick(el, appRef, tipBase) {
@@ -3259,7 +3264,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
     bs.activeVirtualScope = null;
     bs.activeSavedSearchKey = null;
     bs.userSortedInRecent = false;
-    bs.tableDisplayLimit = 200;
+    bs.tableDisplayLimit = 100;
     applyCollapseOnNavigate(null);
     triggerSelectRefresh(allBtn);
   });
@@ -3315,7 +3320,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
         bs.activeVirtualScope = null;
         bs.activeSavedSearchKey = null;
         bs.userSortedInRecent = false;
-        bs.tableDisplayLimit = 200;
+        bs.tableDisplayLimit = 100;
         applyCollapseOnNavigate(hasKids && isExp ? nodeKey : parentByNodeKey.get(nodeKey));
         triggerSelectRefresh(row);
       });
@@ -3393,7 +3398,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
       bs.activeVirtualScope = null;
       bs.activeSavedSearchKey = null;
       bs.userSortedInRecent = false;
-      bs.tableDisplayLimit = 200;
+      bs.tableDisplayLimit = 100;
       applyCollapseOnNavigate(null);
       triggerSelectRefresh(lRow);
     });
@@ -3425,7 +3430,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
         bs.activeVirtualScope = "recently-read";
         bs.activeSavedSearchKey = null;
         bs.userSortedInRecent = false;
-        bs.tableDisplayLimit = 200;
+        bs.tableDisplayLimit = 100;
         applyCollapseOnNavigate(null);
         triggerSelectRefresh(rrRow);
       });
@@ -3484,7 +3489,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
           bs.activeVirtualScope = "saved-search";
           bs.activeSavedSearchKey = ss.key;
           bs.userSortedInRecent = false;
-          bs.tableDisplayLimit = 200;
+          bs.tableDisplayLimit = 100;
           applyCollapseOnNavigate(null);
           triggerSelectRefresh(ssRow);
           if (!Array.isArray(ss.topKeys) && typeof plugin.ensureSavedSearchKeys === "function") {
@@ -3521,7 +3526,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
           bs.activeVirtualScope = "publications";
           bs.activeSavedSearchKey = null;
           bs.userSortedInRecent = false;
-          bs.tableDisplayLimit = 200;
+          bs.tableDisplayLimit = 100;
           applyCollapseOnNavigate(null);
           triggerSelectRefresh(pubRow);
         });
@@ -3542,7 +3547,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
         bs.activeVirtualScope = "duplicates";
         bs.activeSavedSearchKey = null;
         bs.userSortedInRecent = false;
-        bs.tableDisplayLimit = 200;
+        bs.tableDisplayLimit = 100;
         applyCollapseOnNavigate(null);
         triggerSelectRefresh(dupRow);
       });
@@ -3562,7 +3567,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
         bs.activeVirtualScope = "unfiled";
         bs.activeSavedSearchKey = null;
         bs.userSortedInRecent = false;
-        bs.tableDisplayLimit = 200;
+        bs.tableDisplayLimit = 100;
         applyCollapseOnNavigate(null);
         triggerSelectRefresh(unfRow);
       });
@@ -3583,7 +3588,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
           bs.activeVirtualScope = "retracted";
           bs.activeSavedSearchKey = null;
           bs.userSortedInRecent = false;
-          bs.tableDisplayLimit = 200;
+          bs.tableDisplayLimit = 100;
           applyCollapseOnNavigate(null);
           triggerSelectRefresh(retRow);
         });
@@ -3605,7 +3610,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
         bs.activeVirtualScope = "trash";
         bs.activeSavedSearchKey = null;
         bs.userSortedInRecent = false;
-        bs.tableDisplayLimit = 200;
+        bs.tableDisplayLimit = 100;
         applyCollapseOnNavigate(null);
         triggerSelectRefresh(trRow);
       });
@@ -3680,7 +3685,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
         bs.activeCollectionKey = null;
         bs.activeSavedSearchKey = null;
         bs.userSortedInRecent = false;
-        bs.tableDisplayLimit = 200;
+        bs.tableDisplayLimit = 100;
         triggerSelectRefresh(bs.activeVirtualScope ? qRow : null);
       });
       qRow.addEventListener("contextmenu", (ev) => {
@@ -3837,7 +3842,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
     clrTagsBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
       bs.activeTags.clear();
-      bs.tableDisplayLimit = 200;
+      bs.tableDisplayLimit = 100;
       onSelectChange();
     });
   }
@@ -3881,7 +3886,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
         chip.addEventListener("click", () => {
           if (existingKey) bs.activeTags.delete(existingKey);
           else bs.activeTags.add(tName);
-          bs.tableDisplayLimit = 200;
+          bs.tableDisplayLimit = 100;
           onSelectChange();
         });
         chip.addEventListener("contextmenu", (ev) => {
@@ -3987,7 +3992,7 @@ function renderCollectionsTreeBody(plugin, hostEl, allRows, libs, libTrees, onSe
       menu.addSeparator();
       menu.addItem((mi) => mi.setTitle("Deselect All Tags").setIcon("x-circle").setDisabled(bs.activeTags.size === 0).onClick(() => {
         bs.activeTags.clear();
-        bs.tableDisplayLimit = 200;
+        bs.tableDisplayLimit = 100;
         onSelectChange();
       }));
       menu.addItem((mi) => mi.setTitle("Collapse Tags Pane").setIcon("chevron-down").onClick(async () => {
@@ -5599,9 +5604,10 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
       state.activeSection = sp.id;
       state.collapsedSections[sp.id] = false;
       state.pendingScrollToSection = sp.id;
+      const hadSubItem = Boolean(plugin.browserState && plugin.browserState.selectedSubItemKey !== null);
       if (plugin.browserState) plugin.browserState.selectedSubItemKey = null;
       onRefresh();
-      if (typeof plugin.refreshSyncViews === "function") plugin.refreshSyncViews();
+      if (hadSubItem && typeof plugin.refreshSyncViews === "function") plugin.refreshSyncViews();
     });
     railButtons.set(sp.id, rb);
   }
@@ -5621,9 +5627,10 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
       state.mode = "notes";
     }
     state.readingNote = null;
+    const hadSubItem = Boolean(plugin.browserState && plugin.browserState.selectedSubItemKey !== null);
     if (plugin.browserState) plugin.browserState.selectedSubItemKey = null;
     onRefresh();
-    if (typeof plugin.refreshSyncViews === "function") plugin.refreshSyncViews();
+    if (hadSubItem && typeof plugin.refreshSyncViews === "function") plugin.refreshSyncViews();
   });
   railButtons.set("notes", notesRailBtn);
 
@@ -6784,7 +6791,7 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
             const existing = findTagKeyInSet(plugin.browserState.activeTags, tg);
             if (existing) plugin.browserState.activeTags.delete(existing);
             else plugin.browserState.activeTags.add(tg);
-            plugin.browserState.tableDisplayLimit = 200;
+            plugin.browserState.tableDisplayLimit = 100;
             plugin.refreshWorkspaceViews();
           }
         });
@@ -6954,21 +6961,33 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     renderEmbeddedProvenanceDrawer(plugin, mainCol, state, onRefresh);
   }
 
-  // Scroll-spy keeps active rail icon synced while scrolling through sections
+  // Scroll-spy keeps active rail icon synced while scrolling through sections (rAF-throttled)
+  let scrollSpyRaf = 0;
   mainCol.addEventListener("scroll", () => {
     state.lastMainScrollTop = mainCol.scrollTop;
-    const secs = mainCol.querySelectorAll("[data-zsec]");
-    const topAnchor = mainCol.getBoundingClientRect().top + 36;
-    let activeId = "info";
-    for (let i = 0; i < secs.length; i++) {
-      if (secs[i].getBoundingClientRect().top <= topAnchor) {
-        activeId = secs[i].dataset.zsec || activeId;
-      } else {
-        break;
+    if (scrollSpyRaf) return;
+    const win = getSafeDoc(mainCol) && getSafeDoc(mainCol).defaultView;
+    const schedule = win && typeof win.requestAnimationFrame === "function"
+      ? win.requestAnimationFrame.bind(win)
+      : (fn) => setTimeout(fn, 16);
+    scrollSpyRaf = schedule(() => {
+      scrollSpyRaf = 0;
+      if (!mainCol.isConnected) return;
+      const secs = mainCol.querySelectorAll("[data-zsec]");
+      const topAnchor = mainCol.getBoundingClientRect().top + 36;
+      let activeId = "info";
+      for (let i = 0; i < secs.length; i++) {
+        if (secs[i].getBoundingClientRect().top <= topAnchor) {
+          activeId = secs[i].dataset.zsec || activeId;
+        } else {
+          break;
+        }
       }
-    }
-    state.activeSection = activeId;
-    syncRailActive(activeId);
+      if (state.activeSection !== activeId) {
+        state.activeSection = activeId;
+        syncRailActive(activeId);
+      }
+    });
   }, { passive: true });
 
   if (state.pendingScrollToSection) {
@@ -8045,7 +8064,7 @@ class TaxonomyZoteroSyncView extends ItemView {
       searchInput.value = "";
       searchClrBtn.addClass("is-hidden");
       searchWrap.removeClass("has-query", "has-smart-ops");
-      bs.tableDisplayLimit = 200;
+      bs.tableDisplayLimit = 100;
       this._pendingFocus = { role: "main-search", selStart: 0, selEnd: 0 };
       this.render();
     });
@@ -8205,7 +8224,7 @@ class TaxonomyZoteroSyncView extends ItemView {
           }
           this.queryText = nextQ;
           if (typeof this.plugin.snapshotActiveLibraryTab === "function") this.plugin.snapshotActiveLibraryTab(nextQ);
-          bs.tableDisplayLimit = 200;
+          bs.tableDisplayLimit = 100;
           const caret = nextQ.length;
           this._pendingFocus = { role: "main-search", selStart: caret, selEnd: caret };
           this.render();
@@ -10104,8 +10123,8 @@ class TaxonomyZoteroSyncView extends ItemView {
     if (filtered.length > shownCount) {
       const pager = centerPane.createDiv({ cls: "tzs-pager-bar" });
       pager.createSpan({ cls: "tzs-muted", text: "Showing " + shownCount + " of " + filtered.length + " items" });
-      const moreBtn = pager.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Load +200" });
-      moreBtn.addEventListener("click", () => { bs.tableDisplayLimit += 200; this.render(); });
+      const moreBtn = pager.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Load +100" });
+      moreBtn.addEventListener("click", () => { bs.tableDisplayLimit += 100; this.render(); });
       const allRowBtn = pager.createEl("button", { cls: "tzs-btn tzs-cc-mini-btn", text: "Show all" });
       allRowBtn.addEventListener("click", () => { bs.tableDisplayLimit = filtered.length; this.render(); });
     }
@@ -10127,7 +10146,7 @@ class TaxonomyZoteroSyncView extends ItemView {
       searchWrap.toggleClass("has-query", Boolean(this.queryText));
       searchWrap.toggleClass("has-smart-ops", core.parseZotero11QuickSearch(this.queryText).hasOperators);
       const pos = searchInput.selectionStart;
-      bs.tableDisplayLimit = 200;
+      bs.tableDisplayLimit = 100;
       clearTimeout(this._filterTimer);
       this._filterTimer = setTimeout(() => {
         this._pendingFocus = { role: "main-search", selStart: pos, selEnd: pos };
@@ -13186,7 +13205,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       annSubrowLimitByItem: new Map(),
       selectedItemId: null,
       selectedSubItemKey: null,
-      tableDisplayLimit: 200,
+      tableDisplayLimit: 100,
     };
 
     // Register views synchronously before awaiting disk I/O so restored/deferred leaves
@@ -21086,7 +21105,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       bs.activeCollectionKey = node.key;
       bs.activeVirtualScope = null;
       bs.userSortedInRecent = false;
-      bs.tableDisplayLimit = 200;
+      bs.tableDisplayLimit = 100;
       if (onRefresh) onRefresh();
     }));
     if (typeof this.openNewLibraryTab === "function") {
@@ -21817,30 +21836,54 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     docs.forEach((d) => {
       const bars = d.querySelectorAll(".tzs-writeback-bar");
       for (let i = 0; i < bars.length; i++) bars[i].remove();
+      const hosts = d.querySelectorAll(".tzs-has-writeback-bar");
+      for (let i = 0; i < hosts.length; i++) hosts[i].classList.remove("tzs-has-writeback-bar");
     });
   }
 
   refreshWriteBackBar() {
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!view || !view.file || !view.containerEl) return;
-    const existing = view.containerEl.querySelector(".tzs-writeback-bar");
+    const containerEl = view.containerEl;
+    const syncJumpbarOnlyZlink = () => {
+      if (!containerEl.isConnected) return;
+      const jbs = containerEl.querySelectorAll(".agy-litnote-jumpbar");
+      for (let i = 0; i < jbs.length; i++) {
+        const jb = jbs[i];
+        const kids = jb.children;
+        let onlyZlink = kids.length > 0;
+        for (let k = 0; k < kids.length; k++) {
+          if (!kids[k].classList.contains("is-zlink")) { onlyZlink = false; break; }
+        }
+        jb.classList.toggle("is-only-zlink", onlyZlink);
+      }
+    };
+    const existing = containerEl.querySelector(".tzs-writeback-bar");
     if (!this.settings.enableWriteBackBar) {
       if (existing) existing.remove();
+      containerEl.classList.remove("tzs-has-writeback-bar");
       return;
     }
     const fm = this.app.metadataCache.getFileCache(view.file)?.frontmatter;
     const zKey = fm && (fm["zotero-key"] || fm.zotero_key || fm.zoteroKey);
     if (!zKey) {
       if (existing) existing.remove();
+      containerEl.classList.remove("tzs-has-writeback-bar");
       return;
     }
     if (existing) existing.remove();
     const libPath = String(fm["zotero-library"] || (fm["zotero-group-id"] ? "groups/" + fm["zotero-group-id"] : "users/0"));
-    const header = view.containerEl.querySelector(".view-header");
-    if (!header || !header.parentElement) return;
+    const header = containerEl.querySelector(".view-header");
+    if (!header || !header.parentElement) {
+      containerEl.classList.remove("tzs-has-writeback-bar");
+      return;
+    }
 
     const bar = header.parentElement.createDiv({ cls: "tzs-writeback-bar" });
     header.parentElement.insertBefore(bar, header.nextSibling);
+    containerEl.classList.add("tzs-has-writeback-bar");
+    syncJumpbarOnlyZlink();
+    setTimeout(syncJumpbarOnlyZlink, 80);
     bar.createSpan({ cls: "tzs-wb-label", text: "Zotero · " + String(zKey).toUpperCase() });
     const selectUri = core.buildZoteroUri("select", libPath, zKey);
     const addWbIcon = (iconName, fallback, toneCls, tip, onClick) => {
@@ -24255,7 +24298,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     bs.activeTags = new Set(Array.isArray(tab.activeTags) ? tab.activeTags : []);
     bs.selectedItemId = tab.selectedItemId || null;
     bs.selectedSubItemKey = tab.selectedSubItemKey || null;
-    bs.tableDisplayLimit = 200;
+    bs.tableDisplayLimit = 100;
     if (this.settings && tab.searchScope) {
       this.settings.centerSearchScope = tab.searchScope;
     }
