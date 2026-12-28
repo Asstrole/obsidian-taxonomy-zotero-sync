@@ -794,7 +794,7 @@ function appendTzsCornerSeal(parent, theme, app, tipBase, inModal = false) {
   return seal;
 }
 
-function renderTzsModalHeader(modal, titleText, emblemLabel, subtitleText) {
+function renderTzsModalHeader(modal, titleText, emblemLabel, subtitleText, opts = {}) {
   const { contentEl } = modal;
   if (modal.titleEl && modal.titleEl.parentElement) {
     modal.titleEl.empty();
@@ -825,6 +825,33 @@ function renderTzsModalHeader(modal, titleText, emblemLabel, subtitleText) {
       compact: true,
       sourcePluginId: "taxonomy-zotero-sync",
       sourcePluginName: titleText,
+    });
+  }
+  if (!opts.hideHelp && !/Guide/i.test(String(titleText || "")) && typeof openStudioGuideModal === "function") {
+    const helpBtn = right.createEl("button", {
+      type: "button",
+      cls: "aa-guide-icon-btn is-compact",
+      attr: { "aria-label": `Open Zotero Desk Guide (${emblemLabel || titleText})` },
+    });
+    if (typeof mountGuideQuestionIcon === "function") mountGuideQuestionIcon(helpBtn, 13);
+    else helpBtn.textContent = "?";
+    setObsTip(helpBtn, `Open Zotero Desk Visual Guide (${emblemLabel || titleText})`);
+    const defaultTab =
+      opts.helpTab ||
+      (/Sentinel|Hygiene|Preprint|Chaser|APA/i.test(String(titleText || ""))
+        ? "sentinel-hygiene"
+        : /Template/i.test(String(titleText || ""))
+        ? "templates-sync"
+        : /E-Ink|Search/i.test(String(titleText || ""))
+        ? "eink-search"
+        : /Migrat|ZotLit|ZotFlow/i.test(String(titleText || ""))
+        ? "migration-shortcuts"
+        : "library-sync");
+    helpBtn.addEventListener("click", () => {
+      openStudioGuideModal(modal.app, opts.guideId || "zotero-desk", {
+        initialTab: defaultTab,
+        sourceEl: helpBtn,
+      });
     });
   }
   const tip = "Aporia Atelier · Scholarly Research Suite — " + (emblemLabel || titleText);
@@ -2793,6 +2820,22 @@ class MediaLightboxModal extends Modal {
         sourcePluginName: "Media Lightbox",
       });
     }
+    if (typeof openStudioGuideModal === "function") {
+      const lbHelpBtn = head.createEl("button", {
+        type: "button",
+        cls: "aa-guide-icon-btn is-compact",
+        attr: { "aria-label": "Open Zotero Desk PDF & Media Reader Guide" },
+      });
+      if (typeof mountGuideQuestionIcon === "function") mountGuideQuestionIcon(lbHelpBtn, 13);
+      else lbHelpBtn.textContent = "?";
+      setObsTip(lbHelpBtn, "Open Zotero Desk Visual Guide (PDF & Media Reader)");
+      lbHelpBtn.addEventListener("click", () => {
+        openStudioGuideModal(this.app, "zotero-desk", {
+          initialTab: "pdf-reader",
+          sourceEl: lbHelpBtn,
+        });
+      });
+    }
     appendTzsCornerSeal(head, lbTheme, this.app, "Aporia Atelier · Media Lightbox", true);
     this.stageEl = contentEl.createDiv({ cls: "tzs-lightbox-stage" });
     this.stageEl.createDiv({ cls: "tzs-muted", text: "Loading attachment…" });
@@ -3059,6 +3102,22 @@ class AnnotationSearchModal extends Modal {
         compact: true,
         sourcePluginId: "taxonomy-zotero-sync",
         sourcePluginName: "Library & Annotation Search",
+      });
+    }
+    if (typeof openStudioGuideModal === "function") {
+      const srchHelpBtn = head.createEl("button", {
+        type: "button",
+        cls: "aa-guide-icon-btn is-compact",
+        attr: { "aria-label": "Open Zotero Desk Annotation Search Loupe Guide" },
+      });
+      if (typeof mountGuideQuestionIcon === "function") mountGuideQuestionIcon(srchHelpBtn, 13);
+      else srchHelpBtn.textContent = "?";
+      setObsTip(srchHelpBtn, "Open Zotero Desk Visual Guide (Search Loupe & Shortcuts)");
+      srchHelpBtn.addEventListener("click", () => {
+        openStudioGuideModal(this.app, "zotero-desk", {
+          initialTab: "eink-search",
+          sourceEl: srchHelpBtn,
+        });
       });
     }
     appendTzsCornerSeal(head, srchTheme, this.app, "Aporia Atelier · Library & Annotation Search", true);

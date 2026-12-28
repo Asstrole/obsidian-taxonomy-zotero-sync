@@ -712,9 +712,17 @@ class TemplateStudioModal extends Modal {
     const anyActive = !this.draft.matchItemTypes || !this.draft.matchItemTypes.length;
     const anyChip = typeChips.createEl("button", {
       type: "button",
-      cls: "tzs-tpl-chip" + (anyActive ? " is-active" : ""),
-      text: "Any",
+      cls: "tzs-tpl-chip tzs-tpl-toggle-chip" + (anyActive ? " is-active" : " is-off"),
+      attr: {
+        "aria-pressed": anyActive ? "true" : "false",
+        "aria-label": anyActive
+          ? "Any Item Type: ON (matches all Zotero items)"
+          : "Any Item Type: OFF — click to clear filters and match all item types",
+        "data-tooltip-position": "top",
+      },
     });
+    anyChip.createSpan({ cls: "tzs-tpl-chip-led", text: anyActive ? "●" : "○", attr: { "aria-hidden": "true" } });
+    anyChip.createSpan({ text: "Any" });
     anyChip.addEventListener("click", () => {
       this.draft.matchItemTypes = [];
       this.rerender();
@@ -724,9 +732,17 @@ class TemplateStudioModal extends Modal {
       const isOn = (this.draft.matchItemTypes || []).includes(tc.id);
       const chip = typeChips.createEl("button", {
         type: "button",
-        cls: "tzs-tpl-chip" + (isOn ? " is-active" : ""),
-        text: tc.label,
+        cls: "tzs-tpl-chip tzs-tpl-toggle-chip" + (isOn ? " is-active" : " is-off"),
+        attr: {
+          "aria-pressed": isOn ? "true" : "false",
+          "aria-label": isOn
+            ? `${tc.label}: ON (matched by this template) — click to exclude`
+            : `${tc.label}: OFF (not matched) — click to include`,
+          "data-tooltip-position": "top",
+        },
       });
+      chip.createSpan({ cls: "tzs-tpl-chip-led", text: isOn ? "●" : "○", attr: { "aria-hidden": "true" } });
+      chip.createSpan({ text: tc.label });
       chip.addEventListener("click", () => {
         const list = Array.isArray(this.draft.matchItemTypes) ? this.draft.matchItemTypes.slice() : [];
         const idx = list.indexOf(tc.id);
@@ -791,15 +807,34 @@ class TemplateStudioModal extends Modal {
     const selectedSet = new Set(this.draft.frontmatter.fields || []);
     for (let i = 0; i < templateCore.ALL_FRONTMATTER_FIELDS.length; i++) {
       const f = templateCore.ALL_FRONTMATTER_FIELDS[i];
-      const lbl = fmGrid.createEl("label", { cls: "tzs-tpl-fm-item" });
+      const initOn = selectedSet.has(f.id) || Boolean(f.locked);
+      const lbl = fmGrid.createEl("label", {
+        cls: "tzs-tpl-fm-item" + (initOn ? " is-on" : " is-off") + (f.locked ? " is-locked" : ""),
+        attr: {
+          "aria-label": f.locked
+            ? `${f.label}: Locked ON (required for 2-way Zotero note identity)`
+            : initOn
+            ? `${f.label}: ON (included in frontmatter) — click to exclude`
+            : `${f.label}: OFF (excluded from frontmatter) — click to include`,
+          "data-tooltip-position": "top",
+        },
+      });
       const chk = lbl.createEl("input", { type: "checkbox" });
-      chk.checked = selectedSet.has(f.id) || Boolean(f.locked);
+      chk.checked = initOn;
       if (f.locked) chk.disabled = true;
       lbl.createSpan({ text: f.label });
       chk.addEventListener("change", () => {
         const list = (this.draft.frontmatter.fields || []).filter((x) => x !== f.id);
         if (chk.checked) list.push(f.id);
         this.draft.frontmatter.fields = list;
+        lbl.toggleClass("is-on", chk.checked);
+        lbl.toggleClass("is-off", !chk.checked);
+        lbl.setAttribute(
+          "aria-label",
+          chk.checked
+            ? `${f.label}: ON (included in frontmatter) — click to exclude`
+            : `${f.label}: OFF (excluded from frontmatter) — click to include`
+        );
         this.updateLivePreviewOnly();
       });
     }
@@ -874,6 +909,22 @@ class TemplateStudioModal extends Modal {
       bChk.checked = Boolean(b.enabled);
       bChk.addEventListener("change", () => {
         b.enabled = bChk.checked;
+        this.rerender();
+      });
+      const statePill = bHead.createEl("button", {
+        type: "button",
+        cls: "tzs-tpl-state-pill" + (b.enabled ? " is-on" : " is-off"),
+        text: b.enabled ? "● ON" : "○ OFF",
+        attr: {
+          "aria-pressed": b.enabled ? "true" : "false",
+          "aria-label": b.enabled
+            ? `${b.label}: ON (included in Literature Note) — click to exclude`
+            : `${b.label}: OFF (excluded from Literature Note) — click to include`,
+          "data-tooltip-position": "top",
+        },
+      });
+      statePill.addEventListener("click", () => {
+        b.enabled = !b.enabled;
         this.rerender();
       });
       bHead.createSpan({ cls: "tzs-tpl-block-name", text: b.label });
@@ -964,12 +1015,16 @@ class TemplateStudioModal extends Modal {
     escDetails.addEventListener("toggle", () => { this._escapeOpen = escDetails.open; });
     escDetails.createEl("summary", { cls: "tzs-tpl-section-title", text: "5. Power-User Custom .md Template (Escape Hatch)" });
     const escBody = escDetails.createDiv({ cls: "tzs-tpl-escape-body" });
-    const useChkLbl = escBody.createEl("label", { cls: "tzs-tpl-fm-item" });
+    const useChkLbl = escBody.createEl("label", {
+      cls: "tzs-tpl-fm-item" + (this.draft.customTemplateMode ? " is-on" : " is-off"),
+    });
     const useChk = useChkLbl.createEl("input", { type: "checkbox" });
     useChk.checked = Boolean(this.draft.customTemplateMode);
     useChkLbl.createSpan({ text: "Use custom Vault .md template file instead of visual blocks" });
     useChk.addEventListener("change", () => {
       this.draft.customTemplateMode = useChk.checked;
+      useChkLbl.toggleClass("is-on", useChk.checked);
+      useChkLbl.toggleClass("is-off", !useChk.checked);
       this.updateLivePreviewOnly();
     });
 
@@ -1053,11 +1108,30 @@ class TemplateStudioModal extends Modal {
   }
 
   addMiniCheck(parent, label, checked, onChange) {
-    const lbl = parent.createEl("label", { cls: "tzs-tpl-mini-check" });
+    const initOn = Boolean(checked);
+    const lbl = parent.createEl("label", {
+      cls: "tzs-tpl-mini-check" + (initOn ? " is-on" : " is-off"),
+      attr: {
+        "aria-label": initOn
+          ? `${label}: ON (included) — click to turn OFF`
+          : `${label}: OFF (excluded) — click to turn ON`,
+        "data-tooltip-position": "top",
+      },
+    });
     const c = lbl.createEl("input", { type: "checkbox" });
-    c.checked = Boolean(checked);
+    c.checked = initOn;
     lbl.createSpan({ text: label });
-    c.addEventListener("change", () => onChange(c.checked));
+    c.addEventListener("change", () => {
+      lbl.toggleClass("is-on", c.checked);
+      lbl.toggleClass("is-off", !c.checked);
+      lbl.setAttribute(
+        "aria-label",
+        c.checked
+          ? `${label}: ON (included) — click to turn OFF`
+          : `${label}: OFF (excluded) — click to turn ON`
+      );
+      onChange(c.checked);
+    });
   }
 
   renderRightPreview(right) {
