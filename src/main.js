@@ -10726,16 +10726,24 @@ class TaxonomyZoteroSyncView extends ItemView {
       const canvasHost = rBody.createDiv({ cls: "tzs-loupe-preview-host" + (sel.attachmentKey ? " is-clickable-loupe" : "") });
       canvasHost.createDiv({ cls: "tzs-muted", text: "Rendering PDF region via loadPdfJs()…" });
       if (sel.attachmentKey) {
-        setObsTip(canvasHost, "Click to open p. " + (sel.pageLabel || String(pdfPage)) + " at this exact passage in PDF Reader");
-        canvasHost.addEventListener("click", () => this.plugin.openPdfInReaderTab({
-          libraryScope: sel.libraryScope || "users/0",
-          attachmentKey: sel.attachmentKey,
-          parentKey: sel.parentKey || "",
-          title: sel.displayLabel || "PDF",
-          page: pdfPage,
-          annotationKey: sel.annotationKey || "",
-          targetPosition: sel.position || null,
-        }, "tab", canvasHost));
+        setObsTip(canvasHost, "Scroll wheel to zoom · Drag to pan · Click to open p. " + (sel.pageLabel || String(pdfPage)) + " in PDF Reader");
+        canvasHost.addEventListener("click", (ev) => {
+          if (canvasHost.dataset.tzsSuppressClick === "1") {
+            delete canvasHost.dataset.tzsSuppressClick;
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+          }
+          this.plugin.openPdfInReaderTab({
+            libraryScope: sel.libraryScope || "users/0",
+            attachmentKey: sel.attachmentKey,
+            parentKey: sel.parentKey || "",
+            title: sel.displayLabel || "PDF",
+            page: pdfPage,
+            annotationKey: sel.annotationKey || "",
+            targetPosition: sel.position || null,
+          }, "tab", canvasHost);
+        });
       }
       this.plugin.renderPdfCropInto(canvasHost, {
         libraryScope: sel.libraryScope,
@@ -21916,9 +21924,21 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
   async renderPdfCropInto(host, ref) {
     const doc = getSafeDoc(host);
     if (!doc) return;
+    if (typeof host._tzsLoupeWheelCleanup === "function") {
+      try { host._tzsLoupeWheelCleanup(); } catch (_err) {}
+      host._tzsLoupeWheelCleanup = null;
+    }
     const token = String(++this._pdfRenderSeq);
     host.dataset.tzsRenderToken = token;
     const isStale = () => !host.isConnected || host.dataset.tzsRenderToken !== token;
+    const accentHex = core.normalizeHex(ref && ref.color, "#cc2936");
+    const isDarkPreview = Boolean(this.shouldInvertVisualPreview(doc));
+    if (host.style && typeof host.style.setProperty === "function") {
+      host.style.setProperty("--tzs-loupe-accent", accentHex);
+    }
+    if (typeof host.toggleClass === "function") {
+      host.toggleClass("is-dark-surface", isDarkPreview);
+    }
     let page = null;
     try {
       const cacheKey = ref.vaultPath || ((ref.libraryScope || "users/0") + ":" + ref.attachmentKey);
@@ -21942,65 +21962,316 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         ? Math.max(1, Math.min(pdfDoc.numPages, posObj.pageIndex + 1))
         : Math.max(1, Math.min(pdfDoc.numPages, parseInt(ref.pageLabel, 10) || 1));
 
-      page = await pdfDoc.getPage(pageNum);
-      if (isStale()) return;
-      const viewport = page.getViewport({ scale: 1.5 });
-      const canvas = doc.createElement("canvas");
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
-      const ctx = canvas.getContext("2d");
-      await page.render({ canvasContext: ctx, viewport }).promise;
-      if (isStale()) return;
+      const rasterizeMasterAtScale = async (targetScale) => {
+        let p = null;
+        try {
+          p = await pdfDoc.getPage(pageNum);
+          if (isStale()) return null;
+          const vp = p.getViewport({ scale: targetScale });
+          const master = doc.createElement("canvas");
+          master.width = Math.round(vp.width);
+          master.height = Math.round(vp.height);
+          const mCtx = master.getContext("2d");
+          mCtx.fillStyle = "#ffffff";
+          mCtx.fillRect(0, 0, master.width, master.height);
+          await p.render({ canvasContext: mCtx, viewport: vp }).promise;
+          if (isStale()) return null;
 
-      let outputEl = canvas;
-      if (posObj && Array.isArray(posObj.rects) && posObj.rects.length) {
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        const hlRects = [];
-        for (let ri = 0; ri < posObj.rects.length; ri++) {
-          const r = posObj.rects[ri];
-          if (!Array.isArray(r) || r.length < 4) continue;
-          const pt1 = viewport.convertToViewportPoint(r[0], r[1]);
-          const pt2 = viewport.convertToViewportPoint(r[2], r[3]);
-          const rx1 = Math.min(pt1[0], pt2[0]);
-          const ry1 = Math.min(pt1[1], pt2[1]);
-          const rx2 = Math.max(pt1[0], pt2[0]);
-          const ry2 = Math.max(pt1[1], pt2[1]);
-          hlRects.push([rx1, ry1, rx2 - rx1, ry2 - ry1]);
-          if (rx1 < minX) minX = rx1;
-          if (ry1 < minY) minY = ry1;
-          if (rx2 > maxX) maxX = rx2;
-          if (ry2 > maxY) maxY = ry2;
-        }
-        if (hlRects.length > 0 && Number.isFinite(minX)) {
-          ctx.save();
-          ctx.fillStyle = core.normalizeHex(ref.color, "#FFD400");
-          ctx.globalAlpha = 0.22;
-          for (let ri = 0; ri < hlRects.length; ri++) {
-            const h = hlRects[ri];
-            ctx.fillRect(h[0], h[1], h[2], h[3]);
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          const hlRects = [];
+          if (posObj && Array.isArray(posObj.rects) && posObj.rects.length) {
+            for (let ri = 0; ri < posObj.rects.length; ri++) {
+              const r = posObj.rects[ri];
+              if (!Array.isArray(r) || r.length < 4) continue;
+              const pt1 = vp.convertToViewportPoint(r[0], r[1]);
+              const pt2 = vp.convertToViewportPoint(r[2], r[3]);
+              const rx1 = Math.min(pt1[0], pt2[0]);
+              const ry1 = Math.min(pt1[1], pt2[1]);
+              const rx2 = Math.max(pt1[0], pt2[0]);
+              const ry2 = Math.max(pt1[1], pt2[1]);
+              hlRects.push([rx1, ry1, rx2 - rx1, ry2 - ry1]);
+              if (rx1 < minX) minX = rx1;
+              if (ry1 < minY) minY = ry1;
+              if (rx2 > maxX) maxX = rx2;
+              if (ry2 > maxY) maxY = ry2;
+            }
           }
-          ctx.restore();
+          if (hlRects.length > 0 && Number.isFinite(minX)) {
+            mCtx.save();
+            mCtx.fillStyle = core.normalizeHex(ref.color, "#FFD400");
+            mCtx.globalAlpha = 0.22;
+            for (let ri = 0; ri < hlRects.length; ri++) {
+              const h = hlRects[ri];
+              mCtx.fillRect(h[0], h[1], h[2], h[3]);
+            }
+            mCtx.restore();
+          }
 
-          const padX = 56;
-          const padY = 48;
-          const rawSx = minX - padX;
-          const sx = minX < canvas.width * 0.25 ? 0 : Math.max(0, rawSx);
-          const sy = Math.max(0, minY - padY);
-          const sw = Math.min(canvas.width - sx, (maxX + padX) - sx);
-          const sh = Math.min(canvas.height - sy, (maxY + padY) - sy);
-          if (sw > 10 && sh > 10) {
-            const crop = doc.createElement("canvas");
-            crop.width = Math.round(sw);
-            crop.height = Math.round(sh);
-            crop.getContext("2d").drawImage(canvas, sx, sy, sw, sh, 0, 0, crop.width, crop.height);
-            outputEl = crop;
+          let baseSx = 0;
+          let baseSy = 0;
+          let baseSw = master.width;
+          let baseSh = Math.min(master.height, Math.round(master.width * 0.68));
+          if (hlRects.length > 0 && Number.isFinite(minX)) {
+            const padX = Math.round(56 * (targetScale / 1.5));
+            const padY = Math.round(48 * (targetScale / 1.5));
+            const rawSx = minX - padX;
+            baseSx = minX < master.width * 0.25 ? 0 : Math.max(0, rawSx);
+            baseSy = Math.max(0, minY - padY);
+            baseSw = Math.min(master.width - baseSx, (maxX + padX) - baseSx);
+            baseSh = Math.min(master.height - baseSy, (maxY + padY) - baseSy);
+            const minSh = Math.min(master.height, Math.round(baseSw * 0.22));
+            if (baseSh < minSh) {
+              const midY = (minY + maxY) / 2;
+              baseSh = minSh;
+              baseSy = Math.max(0, Math.min(master.height - baseSh, Math.round(midY - baseSh / 2)));
+            }
+          }
+          if (baseSw <= 10 || baseSh <= 10) {
+            baseSx = 0;
+            baseSy = 0;
+            baseSw = master.width;
+            baseSh = Math.min(master.height, Math.round(master.width * 0.68));
+          }
+          return {
+            scale: targetScale,
+            canvas: master,
+            baseSx,
+            baseSy,
+            baseSw,
+            baseSh,
+          };
+        } finally {
+          if (p && typeof p.cleanup === "function") {
+            try { p.cleanup(); } catch (_err) {}
           }
         }
-      }
+      };
+
+      let masterState = await rasterizeMasterAtScale(2.0);
+      if (!masterState || isStale()) return;
+
+      const outputEl = doc.createElement("canvas");
       outputEl.addClass("tzs-loupe-canvas");
-      if (this.shouldInvertVisualPreview(doc)) outputEl.addClass("is-dark-pdf");
+      if (isDarkPreview) outputEl.addClass("is-dark-pdf");
+
+      const zoomPill = doc.createElement("button");
+      zoomPill.type = "button";
+      zoomPill.className = "tzs-loupe-zoom-pill is-at-rest";
+      setObsTip(zoomPill, "Reset Loupe zoom & pan to 100%");
+
       host.empty();
       host.appendChild(outputEl);
+      host.appendChild(zoomPill);
+
+      const baseCenterX0 = masterState.baseSx + masterState.baseSw / 2;
+      const baseCenterY0 = masterState.baseSy + masterState.baseSh / 2;
+      let zoom = 1;
+      let centerX = baseCenterX0;
+      let centerY = baseCenterY0;
+      let hiDpiTimer = null;
+      let hiDpiInFlight = false;
+
+      const getCurrentBaseCenter = () => ({
+        x: masterState.baseSx + masterState.baseSw / 2,
+        y: masterState.baseSy + masterState.baseSh / 2,
+      });
+
+      const paintViewport = () => {
+        if (isStale()) return;
+        const win = doc.defaultView;
+        const dpr = Math.max(1, Math.min(3, (win && win.devicePixelRatio) || 1));
+        const hostW = Math.max(220, Math.round(host.clientWidth || 380));
+        const aspect = masterState.baseSh / masterState.baseSw;
+        const outW = Math.max(240, Math.round(hostW * dpr));
+        const outH = Math.max(60, Math.round(outW * aspect));
+        if (outputEl.width !== outW || outputEl.height !== outH) {
+          outputEl.width = outW;
+          outputEl.height = outH;
+        }
+        const rect = core.computeLoupeViewportRect({
+          pageW: masterState.canvas.width,
+          pageH: masterState.canvas.height,
+          baseSw: masterState.baseSw,
+          baseSh: masterState.baseSh,
+          zoom,
+          centerX,
+          centerY,
+        });
+        zoom = rect.zoom;
+        centerX = rect.centerX;
+        centerY = rect.centerY;
+
+        const oCtx = outputEl.getContext("2d");
+        oCtx.save();
+        oCtx.fillStyle = "#ffffff";
+        oCtx.fillRect(0, 0, outW, outH);
+        oCtx.imageSmoothingEnabled = true;
+        if ("imageSmoothingQuality" in oCtx) oCtx.imageSmoothingQuality = "high";
+        oCtx.drawImage(
+          masterState.canvas,
+          rect.sx,
+          rect.sy,
+          rect.sw,
+          rect.sh,
+          rect.dxNorm * outW,
+          rect.dyNorm * outH,
+          rect.dwNorm * outW,
+          rect.dhNorm * outH
+        );
+        oCtx.restore();
+
+        const baseCenter = getCurrentBaseCenter();
+        const isPanned = Math.hypot(centerX - baseCenter.x, centerY - baseCenter.y) > 4;
+        const isZoomed = Math.abs(zoom - 1) > 0.015;
+        if (typeof host.toggleClass === "function") {
+          host.toggleClass("is-loupe-zoomed", isZoomed || isPanned);
+        }
+        if (isZoomed || isPanned) {
+          zoomPill.removeClass("is-at-rest");
+          zoomPill.textContent = Math.round(zoom * 100) + "% ↺";
+        } else {
+          zoomPill.addClass("is-at-rest");
+          zoomPill.textContent = "100%";
+        }
+      };
+
+      const maybeUpgradeHiDpi = () => {
+        if (zoom <= 1.85 || masterState.scale >= 3.2 || hiDpiInFlight || isStale()) return;
+        clearTimeout(hiDpiTimer);
+        hiDpiTimer = setTimeout(async () => {
+          if (isStale() || masterState.scale >= 3.2 || hiDpiInFlight) return;
+          hiDpiInFlight = true;
+          try {
+            const hi = await rasterizeMasterAtScale(3.2);
+            if (!hi || isStale()) return;
+            const ratio = hi.scale / masterState.scale;
+            centerX *= ratio;
+            centerY *= ratio;
+            masterState = hi;
+            paintViewport();
+          } catch (_err) {
+            // Keep 2.0x master if high-DPI upgrade fails.
+          } finally {
+            hiDpiInFlight = false;
+          }
+        }, 140);
+      };
+
+      const resetViewport = (ev) => {
+        if (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        zoom = 1;
+        const bc = getCurrentBaseCenter();
+        centerX = bc.x;
+        centerY = bc.y;
+        paintViewport();
+      };
+
+      zoomPill.addEventListener("click", (ev) => {
+        host.dataset.tzsSuppressClick = "1";
+        resetViewport(ev);
+        setTimeout(() => { delete host.dataset.tzsSuppressClick; }, 0);
+      });
+
+      const onLoupeWheel = (ev) => {
+        if (isStale()) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const cRect = outputEl.getBoundingClientRect();
+        const u = cRect.width > 0 ? Math.max(0, Math.min(1, (ev.clientX - cRect.left) / cRect.width)) : 0.5;
+        const v = cRect.height > 0 ? Math.max(0, Math.min(1, (ev.clientY - cRect.top) / cRect.height)) : 0.5;
+        const cur = core.computeLoupeViewportRect({
+          pageW: masterState.canvas.width,
+          pageH: masterState.canvas.height,
+          baseSw: masterState.baseSw,
+          baseSh: masterState.baseSh,
+          zoom,
+          centerX,
+          centerY,
+        });
+        const focusX = cur.vx + u * cur.vw;
+        const focusY = cur.vy + v * cur.vh;
+        const rawDelta = ev.deltaMode === 1 ? ev.deltaY * 24 : ev.deltaMode === 2 ? ev.deltaY * 120 : ev.deltaY;
+        const nextZoom = Math.max(cur.minZoom, Math.min(cur.maxZoom, cur.zoom * Math.exp(-rawDelta * 0.0014)));
+        const aspect = masterState.baseSh / masterState.baseSw;
+        const nextVh = Math.min(masterState.canvas.height, masterState.baseSh / nextZoom);
+        const nextVw = nextVh / aspect;
+        zoom = nextZoom;
+        centerX = focusX + (0.5 - u) * nextVw;
+        centerY = focusY + (0.5 - v) * nextVh;
+        paintViewport();
+        maybeUpgradeHiDpi();
+      };
+      host.addEventListener("wheel", onLoupeWheel, { passive: false });
+      host._tzsLoupeWheelCleanup = () => {
+        try { host.removeEventListener("wheel", onLoupeWheel, { passive: false }); } catch (_err) {}
+      };
+
+      let dragActive = false;
+      let dragMoved = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let dragOrigCenterX = 0;
+      let dragOrigCenterY = 0;
+
+      outputEl.addEventListener("pointerdown", (ev) => {
+        if (ev.button === 1) {
+          host.dataset.tzsSuppressClick = "1";
+          resetViewport(ev);
+          setTimeout(() => { delete host.dataset.tzsSuppressClick; }, 50);
+          return;
+        }
+        if (ev.button !== 0) return;
+        dragActive = true;
+        dragMoved = false;
+        dragStartX = ev.clientX;
+        dragStartY = ev.clientY;
+        dragOrigCenterX = centerX;
+        dragOrigCenterY = centerY;
+        try { outputEl.setPointerCapture(ev.pointerId); } catch (_err) {}
+      });
+
+      outputEl.addEventListener("pointermove", (ev) => {
+        if (!dragActive) return;
+        const dx = ev.clientX - dragStartX;
+        const dy = ev.clientY - dragStartY;
+        if (!dragMoved && Math.hypot(dx, dy) > 4) {
+          dragMoved = true;
+          host.addClass("is-loupe-dragging");
+        }
+        if (!dragMoved) return;
+        const cRect = outputEl.getBoundingClientRect();
+        if (cRect.width <= 0 || cRect.height <= 0) return;
+        const cur = core.computeLoupeViewportRect({
+          pageW: masterState.canvas.width,
+          pageH: masterState.canvas.height,
+          baseSw: masterState.baseSw,
+          baseSh: masterState.baseSh,
+          zoom,
+          centerX: dragOrigCenterX,
+          centerY: dragOrigCenterY,
+        });
+        centerX = dragOrigCenterX - (dx / cRect.width) * cur.vw;
+        centerY = dragOrigCenterY - (dy / cRect.height) * cur.vh;
+        paintViewport();
+      });
+
+      const endDrag = (ev) => {
+        if (!dragActive) return;
+        dragActive = false;
+        host.removeClass("is-loupe-dragging");
+        try { outputEl.releasePointerCapture(ev.pointerId); } catch (_err) {}
+        if (dragMoved) {
+          host.dataset.tzsSuppressClick = "1";
+          setTimeout(() => { delete host.dataset.tzsSuppressClick; }, 120);
+        }
+      };
+      outputEl.addEventListener("pointerup", endDrag);
+      outputEl.addEventListener("pointercancel", endDrag);
+
+      paintViewport();
     } catch (_err) {
       if (!isStale()) {
         host.empty();

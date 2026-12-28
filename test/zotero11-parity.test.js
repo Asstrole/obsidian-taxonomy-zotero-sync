@@ -251,3 +251,56 @@ test("Zotero 11 Tag Parity — Exact-Case Tag Selection, Unified 20px Inspector 
   assert.match(mainSrc, /openRenameTagModal\(/);
   assert.match(mainSrc, /const realName = \(info && info\.name\) \? String\(info\.name\) : coloredLow;/);
 });
+
+test("Live PDF Hover-Crop Loupe — Optical Mousewheel Zoom, Isotropic Wide-Page Pullback, Cursor Focal Clamping & Zero-Invert Border", () => {
+  // 1. Default 1.0x crop matches exact baseSw x baseSh full-bleed
+  const r1 = core.computeLoupeViewportRect({
+    pageW: 1600,
+    pageH: 2200,
+    baseSw: 960,
+    baseSh: 320,
+    zoom: 1,
+    centerX: 480,
+    centerY: 700,
+  });
+  assert.equal(r1.zoom, 1);
+  assert.equal(Math.round(r1.sw), 960);
+  assert.equal(Math.round(r1.sh), 320);
+  assert.equal(r1.dxNorm, 0);
+  assert.equal(r1.dwNorm, 1);
+
+  // 2. Zooming IN (2.0x) halves the source aperture isotropically while clamping within page bounds
+  const rIn = core.computeLoupeViewportRect({
+    pageW: 1600,
+    pageH: 2200,
+    baseSw: 960,
+    baseSh: 320,
+    zoom: 2,
+    centerX: 80, // near left margin -> clamps to halfW = 240
+    centerY: 700,
+  });
+  assert.equal(Math.round(rIn.sw), 480);
+  assert.equal(Math.round(rIn.sh), 160);
+  assert.equal(Math.round(rIn.centerX), 240);
+  assert.equal(rIn.sx, 0);
+
+  // 3. Zooming OUT (0.5x) pulls back across the full page width and expands vertical context without aspect distortion
+  const rOut = core.computeLoupeViewportRect({
+    pageW: 1600,
+    pageH: 2200,
+    baseSw: 960,
+    baseSh: 320,
+    zoom: 0.5,
+    centerX: 480,
+    centerY: 700,
+  });
+  assert.equal(Math.round(rOut.sw), 1600);
+  assert.equal(Math.round(rOut.sh), 640);
+  assert.ok(rOut.dxNorm > 0 && rOut.dwNorm < 1, "centers full page horizontally when virtual aperture exceeds pageW");
+
+  // 4. CSS invariant: .tzs-loupe-canvas has border: none so filter: invert() never produces a white outline
+  const cssSrc = fs.readFileSync(path.join(__dirname, "../styles.css"), "utf8");
+  assert.match(cssSrc, /\.tzs-loupe-canvas\s*\{[^}]*border:\s*none;/);
+  assert.equal(/:has\(/.test(cssSrc), false, "styles.css must preserve zero :has() selectors");
+  assert.equal(/!important/i.test(cssSrc), false, "styles.css must preserve zero !important declarations");
+});

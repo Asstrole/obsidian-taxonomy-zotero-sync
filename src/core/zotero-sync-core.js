@@ -6608,6 +6608,73 @@
     return sorted.map((r, idx) => formatBibliographyEntry(r, st, idx + 1)).join("\n\n");
   }
 
+  function computeLoupeViewportRect(params) {
+    const p = params && typeof params === "object" ? params : {};
+    const pageW = Math.max(10, Number(p.pageW) || 1000);
+    const pageH = Math.max(10, Number(p.pageH) || 1400);
+    const baseSw = Math.max(10, Math.min(pageW, Number(p.baseSw) || pageW));
+    const baseSh = Math.max(10, Math.min(pageH, Number(p.baseSh) || Math.round(baseSw * 0.45)));
+    const aspect = baseSh / baseSw;
+    const minZoom = Math.max(0.38, Math.min(0.62, Math.min(baseSw / pageW, baseSh / pageH) * 0.72));
+    const maxZoom = 3.6;
+    const zoom = Math.max(minZoom, Math.min(maxZoom, Number(p.zoom) || 1));
+
+    const wantH = baseSh / zoom;
+    const vh = Math.min(pageH, wantH);
+    const vw = vh / aspect;
+
+    let centerX = Number.isFinite(Number(p.centerX)) ? Number(p.centerX) : pageW / 2;
+    let centerY = Number.isFinite(Number(p.centerY)) ? Number(p.centerY) : pageH / 2;
+
+    if (vw >= pageW) {
+      centerX = pageW / 2;
+    } else {
+      const halfW = vw / 2;
+      centerX = Math.max(halfW, Math.min(pageW - halfW, centerX));
+    }
+    if (vh >= pageH) {
+      centerY = pageH / 2;
+    } else {
+      const halfH = vh / 2;
+      centerY = Math.max(halfH, Math.min(pageH - halfH, centerY));
+    }
+
+    const vx = centerX - vw / 2;
+    const vy = centerY - vh / 2;
+
+    const sx = Math.max(0, vx);
+    const sy = Math.max(0, vy);
+    const sx2 = Math.min(pageW, vx + vw);
+    const sy2 = Math.min(pageH, vy + vh);
+    const sw = Math.max(1, sx2 - sx);
+    const sh = Math.max(1, sy2 - sy);
+
+    const dxNorm = (sx - vx) / vw;
+    const dyNorm = (sy - vy) / vh;
+    const dwNorm = sw / vw;
+    const dhNorm = sh / vh;
+
+    return {
+      zoom,
+      minZoom,
+      maxZoom,
+      centerX,
+      centerY,
+      vx,
+      vy,
+      vw,
+      vh,
+      sx,
+      sy,
+      sw,
+      sh,
+      dxNorm,
+      dyNorm,
+      dwNorm,
+      dhNorm,
+    };
+  }
+
   return {
     PLUGIN_ID,
     PLUGIN_NAME,
@@ -6764,5 +6831,6 @@
     formatInTextCitation,
     formatBibliographyEntry,
     formatBibliographyBatch,
+    computeLoupeViewportRect,
   };
 });
