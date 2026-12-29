@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.7] - 2026-12-29
+
+- **Universal 2-Compartment `[🛒]` Atelier Cart Drawer (`🎁 Colleague Share Kit` | `📸 Diagnostic Snaps`):** Upgraded the top-right `[🛒 N]` header cart across all 17 UI plugins into a dual-compartment visual workbench with strict egress isolation, emerald-cyan Share Kit pulse cues, inline SVG/snippet previews, `👁️ Visual Peek` lightbox, pure-JS `.zip` export (`00_SHARE_KIT_MANIFEST.md`), fail-closed `IRB Shield` path & schema blocking, standalone cold-start operation without `Taxonomy Triage`, and bidirectional `Command Center → Share Kit` sync. Added 1:1 `🎁 + Share Kit` staging buttons to `Zotero Desk` `Living Frontier` digest bars and OpenAlex result cards.
+
 ## [1.18.6] - 2026-12-29
 
 - Upgraded `Hygiene → Living Frontier` to 1:1 interactive parity with Zotero `Library Sentinel` (`v1.3.5`): added reconstructed inline `▾ Abstract` previews, `Peer-Reviewed Journals Only` / `Open-Access Only` / `14d–All Time` / `Newest · Most Cited · Relevance` filters, Zenodo duplicate & paratext suppression, `✓ In Library` matching, `🎯 Study Seeds` from active Command Center objectives, forward `🔗 Cited By` snowballing, auto-created `📥 _Frontier_Inbox` staging collection selector, single & batch `+ Import Selected (N)` Zotero intake (with automatic Open-Access PDF attachment via Local Write Bridge + Unpaywall fallback + APA 7 title normalization), `Save Digest Note (.md)`, and 1-click post-import `Select in Desk` / `+ Literature Note` / `Open PDF` / `🧠 Research Radar` handoffs.

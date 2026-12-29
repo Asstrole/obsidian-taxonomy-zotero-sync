@@ -33,6 +33,7 @@ const {
   finalizeSidebarCompanionPlacement,
   toggleOrPrepareRightSidebarCompanion,
   moveSidebarGroupToSplitIndex,
+  stageUniversalShareKitAssets,
   pipeCore,
 } = require("./ui/pipeline-guide-ui.js");
 
@@ -11634,16 +11635,20 @@ class TaxonomyZoteroSyncView extends ItemView {
         mimeType: "text/markdown",
         content: mdReport,
       };
-      const tpt = this.app && this.app.plugins && this.app.plugins.plugins && this.app.plugins.plugins["taxonomy-pdf-triage"];
-      const reg = typeof window !== "undefined" ? window.__researcherSuiteRegistry : null;
-      if (tpt && typeof tpt.stageAssetsInShareKit === "function") {
-        tpt.stageAssetsInShareKit([asset], { openShareKit: true });
-      } else if (reg && typeof reg.stageShareKitAssets === "function") {
-        reg.stageShareKitAssets([asset]);
-        new Notice("Staged Hygiene Audit report in Command Center Share Kit.");
+      if (typeof stageUniversalShareKitAssets === "function") {
+        void stageUniversalShareKitAssets(this.app, [asset], {
+          stageId: "l0",
+          sourceLabel: "Library Sentinel Hygiene",
+          sourceEl: shareKitBtn,
+        });
       } else {
-        void copyTextSafe(mdReport, getSafeDoc(shareKitBtn));
-        new Notice("Copied Hygiene Audit report (enable Taxonomy Triage for Command Center Share Kit).");
+        const tpt = this.app && this.app.plugins && this.app.plugins.plugins && this.app.plugins.plugins["taxonomy-pdf-triage"];
+        if (tpt && typeof tpt.stageAssetsInShareKit === "function") {
+          void tpt.stageAssetsInShareKit([asset], { openShareKit: true });
+        } else {
+          void copyTextSafe(mdReport, getSafeDoc(shareKitBtn));
+          new Notice("Copied Hygiene Audit report.");
+        }
       }
     });
 
@@ -12451,6 +12456,33 @@ class TaxonomyZoteroSyncView extends ItemView {
             await this.plugin.saveFrontierDigestVaultNote(md, hs.frontierQuery || hs.frontierCitesLabel || "Discovery", saveNoteBtn);
           });
 
+          const shareDigestBtn = destActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "🎁 + Share Kit" });
+          setObsTip(shareDigestBtn, "Stage this Living Frontier Digest (.md) into your 🛒 Colleague Share Kit");
+          shareDigestBtn.addEventListener("click", () => {
+            const topicLabel = hs.frontierQuery || hs.frontierCitesLabel || "Discovery";
+            const slug = String(topicLabel).replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 40) || "Discovery";
+            const dateISO = new Date().toISOString().slice(0, 10);
+            const md = hs.frontierMd || sentinel.formatFrontierDigestMD(hs.frontierResults, { title: "Living Frontier: " + topicLabel });
+            if (typeof stageUniversalShareKitAssets === "function") {
+              void stageUniversalShareKitAssets(
+                this.plugin.app,
+                [
+                  {
+                    id: `frontier_digest_${slug}_${dateISO}`,
+                    title: `Living Frontier Digest — ${topicLabel}`,
+                    fileName: `Living_Frontier_${slug}_${dateISO}.md`,
+                    ext: ".md",
+                    stageId: "l0",
+                    sourceLabel: "Living Frontier",
+                    content: md,
+                    tags: ["#living-frontier"],
+                  },
+                ],
+                { stageId: "l0", sourceLabel: "Living Frontier", sourceEl: shareDigestBtn }
+              );
+            }
+          });
+
           const rawMdBtn = destActs.createEl("button", {
             type: "button",
             cls: "tzs-btn tzs-cc-mini-btn" + (hs.frontierShowRawMd ? " is-primary" : ""),
@@ -12651,6 +12683,46 @@ class TaxonomyZoteroSyncView extends ItemView {
             cp.addEventListener("click", async () => {
               await copyTextSafe(r.doi, getSafeDoc(cp));
               this.plugin.showNotice("Copied DOI: " + r.doi, 2200, cp);
+            });
+          }
+
+          if (typeof stageUniversalShareKitAssets === "function") {
+            const skCardBtn = cActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "🎁 + Share Kit" });
+            setObsTip(skCardBtn, "Stage this OpenAlex Frontier Brief (.md) into your 🛒 Colleague Share Kit");
+            skCardBtn.addEventListener("click", () => {
+              const workTitle = r.proposedApaTitle || r.title || "Frontier Work";
+              const briefLines = [
+                "# " + workTitle,
+                "",
+                "- **Authors:** " + (r.authorsLabel || "Unknown"),
+                "- **Year:** " + (r.publicationDate || r.year || "n.d."),
+                "- **Venue:** " + (r.publicationTitle || "Preprint / Working Paper"),
+                r.doi ? "- **DOI:** https://doi.org/" + r.doi : "",
+                r.oaPdfUrl ? "- **Open-Access PDF:** " + r.oaPdfUrl : (r.url ? "- **URL:** " + r.url : ""),
+                "- **Citations (OpenAlex):** " + (r.citedByCount || 0),
+                "",
+                "## Abstract",
+                "",
+                r.abstractText || "_No abstract indexed on OpenAlex._",
+                "",
+              ].filter(Boolean);
+              const uidSlug = String(r.openAlexId || r.uid || "Brief").replace(/[^a-zA-Z0-9_-]+/g, "_");
+              void stageUniversalShareKitAssets(
+                this.plugin.app,
+                [
+                  {
+                    id: "frontier_" + uidSlug,
+                    title: "Frontier Brief: " + workTitle.slice(0, 64),
+                    fileName: "Frontier_" + uidSlug + ".md",
+                    ext: ".md",
+                    stageId: "l0",
+                    sourceLabel: "Living Frontier",
+                    content: briefLines.join("\n"),
+                    tags: ["#living-frontier"],
+                  },
+                ],
+                { stageId: "l0", sourceLabel: "Living Frontier", sourceEl: skCardBtn }
+              );
             });
           }
 
