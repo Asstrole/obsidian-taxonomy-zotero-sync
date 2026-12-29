@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.5] - 2026-12-29
+
+- Fixed `Zotero Desk` header folder chip reading `settings.literatureFolder` (`_Literature_Notes/`) so clicking the header path chip reveals and flash-highlights your configured Literature Notes folder directly in Obsidian's File Explorer.
+
 ## [1.18.4] - 2026-12-29
 
 - Added 3-mode `[‹] [›] [◧]` inline Inspector Icon Rail (open-left inline, split-right sliding Info Content into Right Sidebar while keeping the Icon Bar centered, and full auto-top Right-Sidebar dock), 3-tier rail icon grouping (`[built in]` → `[apps]` → `[sidebar apps]`), `Visual Preview` nested inside `Attachments`, compact header default, `.mod-top` frameless window-controls clearance, and suite-wide calibrated Aporia Violet scrollbars.

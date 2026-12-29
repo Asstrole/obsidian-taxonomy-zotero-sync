@@ -7890,7 +7890,10 @@ class TaxonomyZoteroSyncView extends ItemView {
       try { this._headerResizeObserver.disconnect(); } catch (_err) {}
       this._headerResizeObserver = null;
     }
-    const litFolderClean = normalizePath((this.plugin.settings && this.plugin.settings.literatureNotesFolder) || "LiteratureNotes");
+    const litFolderClean = normalizePath(
+      (this.plugin.settings && (this.plugin.settings.literatureFolder || this.plugin.settings.literatureNotesFolder)) ||
+        "_Literature_Notes"
+    );
     const head = root.createDiv({ cls: "tzs-cc-header" });
     const uhead = renderUnifiedHeader(head, this.app, {
       variant: "workspace",
