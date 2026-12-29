@@ -1002,10 +1002,32 @@ body :is(.mod-right-split, .mod-left-split).tzs-sidedock-vertical-rail > .worksp
   display: none;
 }
 
-body :is(.mod-right-split, .mod-left-split).tzs-sidedock-vertical-rail > .workspace-tabs.tzs-tabs-insp-rail-active {
+body :is(.mod-right-split, .mod-left-split).tzs-sidedock-vertical-rail > .workspace-tabs.tzs-tabs-insp-rail-active,
+body :is(.mod-right-split, .mod-left-split).tzs-sidedock-vertical-rail > .workspace-tabs.tzs-tabs-insp-rail-active.aa-tabs-sidebar-collapsed {
   flex: 1 1 100%;
   height: 100%;
   max-height: none;
+  min-height: 0;
+}
+
+body :is(.mod-right-split, .mod-left-split).tzs-sidedock-vertical-rail .workspace-leaf-content.aa-leaf-sidebar-collapsed > .view-content > .tzs-sidebar-pane.is-vertical-rail-collapsed {
+  display: flex;
+}
+
+.tzs-zsec-body > .tzs-zsec.is-nested-preview {
+  margin: 0 0 8px 0;
+  border-radius: 7px;
+  border: 1px solid var(--tzs-border);
+  background: rgba(15, 23, 42, 0.22);
+  overflow: hidden;
+}
+
+body.theme-light .tzs-zsec-body > .tzs-zsec.is-nested-preview {
+  background: rgba(241, 245, 249, 0.72);
+}
+
+.tzs-zsec-body > .tzs-zsec.is-nested-preview > .tzs-zsec-head {
+  padding: 4px 8px;
 }
 
 body :is(.mod-right-split, .mod-left-split).tzs-sidedock-vertical-rail .view-content {

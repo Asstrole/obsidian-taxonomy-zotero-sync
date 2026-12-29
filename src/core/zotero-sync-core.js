@@ -5312,9 +5312,38 @@
     return aTitle || clean(fallbackKey) || "Zotero PDF Reader";
   }
 
+  const ZOTERO_SIDEBAR_COMPANION_ORDER = [
+    "library-sentinel",
+    "atelier-organon",
+    "citation-provenance",
+    "research-radar",
+  ];
+
   function getInstalledSuiteCompanions(installedPluginsMap) {
     const map = installedPluginsMap && typeof installedPluginsMap === "object" ? installedPluginsMap : {};
     return SUITE_COMPANION_DEFS.filter((def) => Boolean(map[def.pluginId]));
+  }
+
+  function partitionInspectorRailCompanions(installedPluginsMapOrList) {
+    const list = Array.isArray(installedPluginsMapOrList)
+      ? installedPluginsMapOrList.filter((d) => d && typeof d === "object")
+      : getInstalledSuiteCompanions(installedPluginsMapOrList);
+    const sidebarIndex = new Map(ZOTERO_SIDEBAR_COMPANION_ORDER.map((t, idx) => [t, idx]));
+    const apps = [];
+    const sidebarCandidates = [];
+    for (let i = 0; i < list.length; i++) {
+      const def = list[i];
+      if (sidebarIndex.has(def.target)) {
+        sidebarCandidates.push(def);
+      } else {
+        apps.push(def);
+      }
+    }
+    sidebarCandidates.sort((a, b) => (sidebarIndex.get(a.target) || 0) - (sidebarIndex.get(b.target) || 0));
+    return {
+      apps,
+      sidebarApps: sidebarCandidates,
+    };
   }
 
   function computeShiftRangeIds(orderedIds, anchorId, targetId) {
@@ -6808,6 +6837,7 @@
     filterCollectionTreeNodes,
     SUITE_COMPANION_DEFS,
     getInstalledSuiteCompanions,
+    partitionInspectorRailCompanions,
     extractPdfAttachmentsForHygiene,
     computeUnifiedHygieneSummary,
     normalizeSentinelCohortItems,

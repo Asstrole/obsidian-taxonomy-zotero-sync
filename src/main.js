@@ -152,8 +152,8 @@ const DEFAULT_SETTINGS = {
   visibleColumns: Object.assign({}, DEFAULT_VISIBLE_COLUMNS),
   columnOrder: [],
   columnWidths: {},
-  bannerCollapsed: false,
-  compactMode: false,
+  bannerCollapsed: true,
+  compactMode: true,
   tableDensity: "comfortable", // "comfortable" | "dense"
   libraryLayoutMode: "table", // "table" | "cards"
   typeBadgeStyle: "muted", // "muted" | "tinted"
@@ -6057,8 +6057,6 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     renderBuiltinProvRailBtn();
   }
 
-  rail.createDiv({ cls: "tzs-sidenav-sep" });
-
   const notesRailBtn = rail.createEl("button", { type: "button", cls: "tzs-sidenav-btn is-rail-notes" });
   applyIcon(notesRailBtn, "sticky-note", "N");
   appendRailPip(notesRailBtn, totalItemNotes);
@@ -6079,13 +6077,14 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
   });
   railButtons.set("notes", notesRailBtn);
 
-  const installedCompanions = core.getInstalledSuiteCompanions(
+  const railGroups = core.partitionInspectorRailCompanions(
     plugin.app && plugin.app.plugins && plugin.app.plugins.plugins
   );
-  if (installedCompanions.length > 0) {
+  const appendInspectorRailCompanionGroup = (groupList) => {
+    if (!Array.isArray(groupList) || groupList.length === 0) return;
     rail.createDiv({ cls: "tzs-sidenav-sep" });
-    for (let i = 0; i < installedCompanions.length; i++) {
-      const comp = installedCompanions[i];
+    for (let i = 0; i < groupList.length; i++) {
+      const comp = groupList[i];
       const cb = rail.createEl("button", { type: "button", cls: "tzs-sidenav-btn " + comp.railCls });
       cb.dataset.suiteTarget = comp.target;
       cb.setAttribute("aria-label", comp.tip);
@@ -6093,7 +6092,9 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
       setObsTip(cb, comp.tip);
       cb.addEventListener("click", (ev) => plugin.openSuiteCompanion(comp.target, selectedItem, cb, ev));
     }
-  }
+  };
+  appendInspectorRailCompanionGroup(railGroups.apps);
+  appendInspectorRailCompanionGroup(railGroups.sidebarApps);
 
   // 1. Full-Pane Editable Rich-HTML Zotero Note Editor (works for Item Notes & All Notes while keeping rail pinned)
   if (readingNoteObj) {
@@ -6474,7 +6475,8 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     const isCollapsed = Object.prototype.hasOwnProperty.call(state.collapsedSections, id)
       ? Boolean(state.collapsedSections[id])
       : defaultCollapsed;
-    const sec = mainCol.createDiv({ cls: "tzs-zsec" });
+    const hostContainer = o.parentEl || mainCol;
+    const sec = hostContainer.createDiv({ cls: "tzs-zsec" + (o.extraCls ? " " + o.extraCls : "") });
     sec.dataset.zsec = id;
     const head = sec.createDiv({ cls: "tzs-zsec-head" });
     const titleGrp = head.createDiv({ cls: "tzs-zsec-title-grp" });
@@ -6979,44 +6981,6 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     }
   }
 
-  // Section 1.5: Visual Preview (SVG board, Visual Book PDF, Excalidraw, PDF page 1, or HTML snapshot)
-  if (!plugin.settings || plugin.settings.inspectorVisualPreview !== false) {
-    const previewTarget = plugin.pickInspectorVisualPreviewTarget(selectedItem, activeSubKey);
-    if (previewTarget) {
-      const prevDoc = getSafeDoc(mainCol);
-      const isInv = plugin.shouldInvertVisualPreview(prevDoc);
-      const prevSec = makeZoteroSection("preview", "Visual Preview", previewTarget.badgeLabel, {
-        onExtraBtn: (actsEl) => {
-          const dkBtn = actsEl.createEl("button", {
-            type: "button",
-            cls: "tzs-zsec-icon-btn tzs-preview-dark-toggle" + (isInv ? " is-dark-on" : ""),
-          });
-          applyIcon(dkBtn, isInv ? "moon" : "sun", isInv ? "☾" : "☀");
-          setObsTip(
-            dkBtn,
-            isInv
-              ? "Dark eye-comfort PDF preview ON — click for original bright white paper"
-              : "Original bright paper preview — click for dark eye-comfort PDF preview"
-          );
-          dkBtn.addEventListener("click", async (ev) => {
-            ev.stopPropagation();
-            const nextDark = !plugin.shouldInvertVisualPreview(getSafeDoc(dkBtn));
-            plugin.settings.visualPreviewTheme = nextDark ? "dark" : "original";
-            plugin.settings.darkPdfMode = nextDark;
-            plugin.settings.pdfReaderTheme = nextDark ? "dark" : "original";
-            await plugin.saveSettings();
-            plugin.syncAllPdfReaderThemes();
-            plugin.refreshWorkspaceViews();
-          });
-        },
-      });
-      if (prevSec.body) {
-        const box = prevSec.body.createDiv({ cls: "tzs-inspector-preview-box" });
-        plugin.renderVisualPreviewInto(box, previewTarget, { maxHeightPx: 250, clickable: true });
-      }
-    }
-  }
-
   // Section 2: Abstract
   const isEditingAbs = Boolean(canEditInspItem && state.editingAbstractItemId === selectedItem.id);
   const absSec = makeZoteroSection("abstract", "Abstract", "", {
@@ -7067,9 +7031,47 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     }
   }
 
-  // Section 3: Attachments (+ quick link to Notes pane)
+  // Section 3: Attachments (with independent collapsible Visual Preview as first item inside Attachments, matching Zotero 7–11)
   const attSec = makeZoteroSection("attachments", "Attachments", attChildren.length, {});
   if (attSec.body) {
+    if (!plugin.settings || plugin.settings.inspectorVisualPreview !== false) {
+      const previewTarget = plugin.pickInspectorVisualPreviewTarget(selectedItem, activeSubKey);
+      if (previewTarget) {
+        const prevDoc = getSafeDoc(mainCol);
+        const isInv = plugin.shouldInvertVisualPreview(prevDoc);
+        const prevSec = makeZoteroSection("preview", "Visual Preview", previewTarget.badgeLabel, {
+          parentEl: attSec.body,
+          extraCls: "is-nested-preview",
+          onExtraBtn: (actsEl) => {
+            const dkBtn = actsEl.createEl("button", {
+              type: "button",
+              cls: "tzs-zsec-icon-btn tzs-preview-dark-toggle" + (isInv ? " is-dark-on" : ""),
+            });
+            applyIcon(dkBtn, isInv ? "moon" : "sun", isInv ? "☾" : "☀");
+            setObsTip(
+              dkBtn,
+              isInv
+                ? "Dark eye-comfort PDF preview ON — click for original bright white paper"
+                : "Original bright paper preview — click for dark eye-comfort PDF preview"
+            );
+            dkBtn.addEventListener("click", async (ev) => {
+              ev.stopPropagation();
+              const nextDark = !plugin.shouldInvertVisualPreview(getSafeDoc(dkBtn));
+              plugin.settings.visualPreviewTheme = nextDark ? "dark" : "original";
+              plugin.settings.darkPdfMode = nextDark;
+              plugin.settings.pdfReaderTheme = nextDark ? "dark" : "original";
+              await plugin.saveSettings();
+              plugin.syncAllPdfReaderThemes();
+              plugin.refreshWorkspaceViews();
+            });
+          },
+        });
+        if (prevSec.body) {
+          const box = prevSec.body.createDiv({ cls: "tzs-inspector-preview-box" });
+          plugin.renderVisualPreviewInto(box, previewTarget, { maxHeightPx: 250, clickable: true });
+        }
+      }
+    }
     if (attChildren.length > 0) {
       const chWrap = attSec.body.createDiv({ cls: "tzs-inspector-children" });
       for (let i = 0; i < attChildren.length; i++) {
@@ -12542,8 +12544,6 @@ function populateCollapsedInspectorRailIcons(plugin, hostView, railEl, selectedI
     renderCollapsedBuiltinProvBtn();
   }
 
-  railEl.createDiv({ cls: sepCls });
-
   const notesBtn = railEl.createEl("button", { type: "button", cls: "tzs-sidenav-btn is-rail-notes" });
   applyIcon(notesBtn, "sticky-note", "N");
   appendPip(notesBtn, cTotalNotes);
@@ -12562,13 +12562,14 @@ function populateCollapsedInspectorRailIcons(plugin, hostView, railEl, selectedI
     })();
   });
 
-  const installedCompanions = core.getInstalledSuiteCompanions(
+  const collapsedGroups = core.partitionInspectorRailCompanions(
     plugin.app && plugin.app.plugins && plugin.app.plugins.plugins
   );
-  if (installedCompanions.length > 0) {
+  const appendCollapsedCompanionGroup = (groupList) => {
+    if (!Array.isArray(groupList) || groupList.length === 0) return;
     railEl.createDiv({ cls: sepCls });
-    for (let i = 0; i < installedCompanions.length; i++) {
-      const comp = installedCompanions[i];
+    for (let i = 0; i < groupList.length; i++) {
+      const comp = groupList[i];
       const cb = railEl.createEl("button", { type: "button", cls: "tzs-sidenav-btn " + comp.railCls });
       cb.dataset.suiteTarget = comp.target;
       cb.setAttribute("aria-label", comp.tip);
@@ -12579,7 +12580,9 @@ function populateCollapsedInspectorRailIcons(plugin, hostView, railEl, selectedI
         plugin.openSuiteCompanion(comp.target, selectedItem, cb, ev);
       });
     }
-  }
+  };
+  appendCollapsedCompanionGroup(collapsedGroups.apps);
+  appendCollapsedCompanionGroup(collapsedGroups.sidebarApps);
 }
 
 class ZoteroInspectorView extends ItemView {
@@ -12626,8 +12629,32 @@ class ZoteroInspectorView extends ItemView {
     };
   }
 
+  clearLegacyHeaderRollupState(tabsEl) {
+    const tEl = tabsEl || (this.containerEl && typeof this.containerEl.closest === "function" ? this.containerEl.closest(".workspace-tabs") : null);
+    if (tEl) {
+      tEl.classList.remove("aa-tabs-sidebar-collapsed", "aa-tabs-has-status-pad");
+      if (tEl.style && typeof tEl.style.removeProperty === "function") {
+        try { tEl.style.removeProperty("--aa-collapsed-sidebar-h"); } catch (_err) {}
+        try { tEl.style.removeProperty("--aa-collapsed-status-pad"); } catch (_err) {}
+      }
+    }
+    const lcEl = this.containerEl && (this.containerEl.classList && this.containerEl.classList.contains("workspace-leaf-content")
+      ? this.containerEl
+      : (typeof this.containerEl.closest === "function" ? this.containerEl.closest(".workspace-leaf-content") : null));
+    if (lcEl && lcEl.classList) {
+      lcEl.classList.remove("aa-leaf-sidebar-collapsed");
+    }
+    if (this.containerEl && typeof this.containerEl.querySelectorAll === "function") {
+      const colNodes = this.containerEl.querySelectorAll(".aa-card-sidebar-collapsed, .is-sidebar-collapsed");
+      for (let i = 0; i < colNodes.length; i++) {
+        colNodes[i].classList.remove("aa-card-sidebar-collapsed", "is-sidebar-collapsed");
+      }
+    }
+  }
+
   restoreDockedSplitChrome() {
     const { sideSplit, tabsEl } = this.getSideSplitContext();
+    this.clearLegacyHeaderRollupState(tabsEl);
     if (tabsEl) {
       tabsEl.classList.remove("tzs-tabs-insp-strip-collapsed", "tzs-tabs-insp-rail-active", "tzs-tabs-has-status-pad");
       if (tabsEl.style && typeof tabsEl.style.removeProperty === "function") {
@@ -12774,10 +12801,15 @@ class ZoteroInspectorView extends ItemView {
     container.empty();
 
     const splitCtx = this.getSideSplitContext();
+    this.clearLegacyHeaderRollupState(splitCtx.tabsEl);
     if (this.dockedCollapseMode === "rail" && splitCtx.sideSplit) {
       if (splitCtx.tabsEl) {
         splitCtx.tabsEl.classList.remove("tzs-tabs-insp-strip-collapsed");
         splitCtx.tabsEl.classList.add("tzs-tabs-insp-rail-active");
+        if (splitCtx.tabsEl.style && typeof splitCtx.tabsEl.style.removeProperty === "function") {
+          try { splitCtx.tabsEl.style.removeProperty("--tzs-insp-strip-h"); } catch (_err) {}
+          try { splitCtx.tabsEl.style.removeProperty("--tzs-insp-status-pad"); } catch (_err) {}
+        }
       }
       if (splitCtx.sideSplit.containerEl) {
         splitCtx.sideSplit.containerEl.classList.add("tzs-sidedock-vertical-rail");
@@ -12852,7 +12884,21 @@ class ZoteroInspectorView extends ItemView {
     const uhead = renderUnifiedHeader(headerCard, this.app, {
       variant: "sidebar",
       navView: this,
-      collapsible: !isHorizStrip,
+      collapsible: true,
+      customCollapsed: isHorizStrip,
+      customCollapseTip: "Collapse Zotero Inspector to Horizontal Icon Strip (Shift+Click for 44px Vertical Icon Rail)",
+      customExpandTip: "Expand Zotero Inspector (Shift+Click for 44px Vertical Icon Rail)",
+      onCustomCollapseToggle: (ev) => {
+        if (ev && ev.shiftKey) {
+          this.collapseToDockedRail(false);
+          return;
+        }
+        if (this.dockedCollapseMode === "strip") {
+          void this.expandFromDockedRail();
+        } else {
+          this.collapseToDockedRail(true);
+        }
+      },
       logoClass: "tzs-sent-logo-box",
       titleClass: "tzs-sent-title",
       subtitleClass: "tzs-sent-sub",

@@ -1083,6 +1083,28 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
       full.map((c) => c.stage),
       ["L0", "L1", "L1.5", "L2", "L2", "L3", "L3.5", "L4", "L5", "L5"]
     );
+
+    const partitioned = core.partitionInspectorRailCompanions(full);
+    assert.deepEqual(
+      partitioned.apps.map((c) => c.target),
+      [
+        "taxonomy-notetaker",
+        "qualitative-studio",
+        "command-center",
+        "taxonomy-constellation",
+        "evidence-loom",
+        "vault-fleet-sync",
+      ]
+    );
+    assert.deepEqual(
+      partitioned.sidebarApps.map((c) => c.target),
+      [
+        "library-sentinel",
+        "atelier-organon",
+        "citation-provenance",
+        "research-radar",
+      ]
+    );
     for (const def of full) {
       assert.equal(/Taxonomy PDF Triage/i.test(def.label + " " + def.tip), false);
       if (def.target === "command-center") {
