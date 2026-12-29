@@ -10642,127 +10642,9 @@ class TaxonomyZoteroSyncView extends ItemView {
         if (!this.inspectorState || typeof this.inspectorState !== "object") {
           this.inspectorState = getInspectorStateDefaults();
         }
-        const iState = this.inspectorState;
-        if (!iState.collapsedSections || typeof iState.collapsedSections !== "object") {
-          iState.collapsedSections = {};
-        }
-
-        const cChildren = selectedItem && Array.isArray(selectedItem.children) ? selectedItem.children : [];
-        const cAttCount = cChildren.filter((c) => c.subType !== "note").length;
-        const cAllNotes = this.plugin.getAllZoteroNotes();
-        const cItemNotes = selectedItem ? cAllNotes.filter((n) => n.parentItemId === selectedItem.id).length : 0;
-        const cVaultMdNotes = cChildren.filter((c) => c.subType === "vault" && c.badge && c.badge.kind === "md" && c.vaultPath).length;
-        const cTotalNotes = cItemNotes + cVaultMdNotes;
-        const cAllRows = selectedItem ? this.plugin.getSyncMatrixRows() : [];
-        const cRelatedCount = selectedItem ? core.resolveRelatedItems(selectedItem, cAllRows).length : 0;
-        const cColCount = selectedItem && Array.isArray(selectedItem.collectionNames) ? selectedItem.collectionNames.length : 0;
-        const cTagCount = selectedItem && Array.isArray(selectedItem.tags) ? selectedItem.tags.length : 0;
-
-        const appendCollapsedPip = (btn, n) => {
-          if (!n || n <= 0) return;
-          btn.createSpan({ cls: "tzs-rail-pip", text: n > 99 ? "99+" : String(n) });
-        };
-
-        rail.createDiv({ cls: "tzs-sidenav-sep" });
-
-        const collapsedSpecs = [
-          { id: "info", icon: "info", cls: "is-rail-info", tip: "Open Inspector → Info", count: 0 },
-          { id: "abstract", icon: "align-left", cls: "is-rail-abstract", tip: "Open Inspector → Abstract", count: 0 },
-          { id: "attachments", icon: "paperclip", cls: "is-rail-attachments", tip: "Open Inspector → Attachments (" + cAttCount + ")", count: cAttCount },
-          { id: "collections", icon: "library", cls: "is-rail-collections", tip: "Open Inspector → Libraries & Collections (" + cColCount + ")", count: cColCount },
-          { id: "tags", icon: "tag", cls: "is-rail-tags", tip: "Open Inspector → Tags (" + cTagCount + ")", count: cTagCount },
-          { id: "related", icon: "link-2", cls: "is-rail-related", tip: "Open Inspector → Related (" + cRelatedCount + ")", count: cRelatedCount },
-          { id: "annotations", icon: "highlighter", cls: "is-rail-annotations", tip: "Open Inspector → Annotations (" + itemAnns.length + ")", count: itemAnns.length },
-        ];
-
-        for (let i = 0; i < collapsedSpecs.length; i++) {
-          const sp = collapsedSpecs[i];
-          const rb = rail.createEl("button", { type: "button", cls: "tzs-sidenav-btn " + sp.cls });
-          applyIcon(rb, sp.icon, sp.tip[0]);
-          appendCollapsedPip(rb, sp.count);
-          setObsTip(rb, sp.tip);
-          if (iState.mode === "details" && iState.activeSection === sp.id) {
-            rb.addClass("is-active");
-          }
-          rb.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            destroyInspectorNoteEditor(this, this.plugin);
-            iState.mode = "details";
-            iState.readingNote = null;
-            iState.activeSection = sp.id;
-            iState.collapsedSections[sp.id] = false;
-            iState.pendingScrollToSection = sp.id;
-            const hadSub = Boolean(this.plugin.browserState && this.plugin.browserState.selectedSubItemKey !== null);
-            if (this.plugin.browserState) this.plugin.browserState.selectedSubItemKey = null;
-            void (async () => {
-              await expandRight();
-              if (hadSub && typeof this.plugin.refreshSyncViews === "function") this.plugin.refreshSyncViews();
-            })();
-          });
-        }
-
-        rail.createDiv({ cls: "tzs-sidenav-sep" });
-
-        const notesBtn = rail.createEl("button", { type: "button", cls: "tzs-sidenav-btn is-rail-notes" });
-        applyIcon(notesBtn, "sticky-note", "N");
-        appendCollapsedPip(notesBtn, cTotalNotes);
-        setObsTip(notesBtn, "Open Inspector → Notes (" + cTotalNotes + " item · " + cAllNotes.length + " library)");
-        if (iState.mode === "notes") notesBtn.addClass("is-active");
-        notesBtn.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          destroyInspectorNoteEditor(this, this.plugin);
-          iState.mode = "notes";
-          iState.readingNote = null;
-          const hadSub = Boolean(this.plugin.browserState && this.plugin.browserState.selectedSubItemKey !== null);
-          if (this.plugin.browserState) this.plugin.browserState.selectedSubItemKey = null;
-          void (async () => {
-            await expandRight();
-            if (hadSub && typeof this.plugin.refreshSyncViews === "function") this.plugin.refreshSyncViews();
-          })();
+        populateCollapsedInspectorRailIcons(this.plugin, this, rail, selectedItem, this.inspectorState, expandRight, {
+          horizontal: false,
         });
-
-        const installedCompanions = core.getInstalledSuiteCompanions(
-          this.plugin.app && this.plugin.app.plugins && this.plugin.app.plugins.plugins
-        );
-        if (installedCompanions.length > 0) {
-          rail.createDiv({ cls: "tzs-sidenav-sep" });
-          for (let i = 0; i < installedCompanions.length; i++) {
-            const comp = installedCompanions[i];
-            const cb = rail.createEl("button", { type: "button", cls: "tzs-sidenav-btn " + comp.railCls });
-            cb.dataset.suiteTarget = comp.target;
-            const useEmbeddedProv = comp.target === "citation-provenance" && ((this.plugin.settings && this.plugin.settings.embeddedProvenanceDrawer) || "top") !== "off";
-            if (useEmbeddedProv) {
-              const provTip = "Open Inspector → L4 Citation Provenance Drawer (Shift+Click for split pane)";
-              cb.setAttribute("aria-label", provTip);
-              applyIcon(cb, comp.icon, comp.label[0]);
-              setObsTip(cb, provTip);
-              cb.addEventListener("click", (ev) => {
-                ev.stopPropagation();
-                if (ev && ev.shiftKey) {
-                  this.plugin.openSuiteCompanion(comp.target, selectedItem, cb);
-                  return;
-                }
-                destroyInspectorNoteEditor(this, this.plugin);
-                iState.provDrawerOpen = true;
-                this.plugin.settings.embeddedProvenanceExpanded = true;
-                iState.mode = "details";
-                iState.readingNote = null;
-                iState.activeSection = "info";
-                iState.pendingScrollToSection = "info";
-                void expandRight();
-              });
-            } else {
-              cb.setAttribute("aria-label", comp.tip);
-              applyIcon(cb, comp.icon, comp.label[0]);
-              setObsTip(cb, comp.tip);
-              cb.addEventListener("click", (ev) => {
-                ev.stopPropagation();
-                this.plugin.openSuiteCompanion(comp.target, selectedItem, cb);
-              });
-            }
-          }
-        }
-
         rail.addEventListener("click", () => { void expandRight(); });
       } else {
         const drawer = threePane.createDiv({ cls: "tzs-cc-studio-pane tzs-right-pane" });
@@ -12518,11 +12400,138 @@ class ZoteroCollectionsView extends ItemView {
   }
 }
 
+function populateCollapsedInspectorRailIcons(plugin, hostView, railEl, selectedItem, iState, expandFn, opts) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const isHoriz = Boolean(o.horizontal);
+  if (!iState.collapsedSections || typeof iState.collapsedSections !== "object") {
+    iState.collapsedSections = {};
+  }
+  const itemAnns = selectedItem ? plugin.getAnnotationsForItem(selectedItem.libraryScope, selectedItem.key) : [];
+  const cChildren = selectedItem && Array.isArray(selectedItem.children) ? selectedItem.children : [];
+  const cAttCount = cChildren.filter((c) => c.subType !== "note").length;
+  const cAllNotes = plugin.getAllZoteroNotes();
+  const cItemNotes = selectedItem ? cAllNotes.filter((n) => n.parentItemId === selectedItem.id).length : 0;
+  const cVaultMdNotes = cChildren.filter((c) => c.subType === "vault" && c.badge && c.badge.kind === "md" && c.vaultPath).length;
+  const cTotalNotes = cItemNotes + cVaultMdNotes;
+  const cAllRows = selectedItem ? plugin.getSyncMatrixRows() : [];
+  const cRelatedCount = selectedItem ? core.resolveRelatedItems(selectedItem, cAllRows).length : 0;
+  const cColCount = selectedItem && Array.isArray(selectedItem.collectionNames) ? selectedItem.collectionNames.length : 0;
+  const cTagCount = selectedItem && Array.isArray(selectedItem.tags) ? selectedItem.tags.length : 0;
+
+  const appendPip = (btn, n) => {
+    if (!n || n <= 0) return;
+    btn.createSpan({ cls: "tzs-rail-pip", text: n > 99 ? "99+" : String(n) });
+  };
+  const sepCls = isHoriz ? "tzs-insp-horiz-sep" : "tzs-sidenav-sep";
+  if (!isHoriz) {
+    railEl.createDiv({ cls: sepCls });
+  }
+
+  const collapsedSpecs = [
+    { id: "info", icon: "info", cls: "is-rail-info", tip: "Open Inspector → Info", count: 0 },
+    { id: "abstract", icon: "align-left", cls: "is-rail-abstract", tip: "Open Inspector → Abstract", count: 0 },
+    { id: "attachments", icon: "paperclip", cls: "is-rail-attachments", tip: "Open Inspector → Attachments (" + cAttCount + ")", count: cAttCount },
+    { id: "collections", icon: "library", cls: "is-rail-collections", tip: "Open Inspector → Libraries & Collections (" + cColCount + ")", count: cColCount },
+    { id: "tags", icon: "tag", cls: "is-rail-tags", tip: "Open Inspector → Tags (" + cTagCount + ")", count: cTagCount },
+    { id: "related", icon: "link-2", cls: "is-rail-related", tip: "Open Inspector → Related (" + cRelatedCount + ")", count: cRelatedCount },
+    { id: "annotations", icon: "highlighter", cls: "is-rail-annotations", tip: "Open Inspector → Annotations (" + itemAnns.length + ")", count: itemAnns.length },
+  ];
+
+  for (let i = 0; i < collapsedSpecs.length; i++) {
+    const sp = collapsedSpecs[i];
+    const rb = railEl.createEl("button", { type: "button", cls: "tzs-sidenav-btn " + sp.cls });
+    applyIcon(rb, sp.icon, sp.tip[0]);
+    appendPip(rb, sp.count);
+    setObsTip(rb, sp.tip);
+    if (iState.mode === "details" && iState.activeSection === sp.id) {
+      rb.addClass("is-active");
+    }
+    rb.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      destroyInspectorNoteEditor(hostView, plugin);
+      iState.mode = "details";
+      iState.readingNote = null;
+      iState.activeSection = sp.id;
+      iState.collapsedSections[sp.id] = false;
+      iState.pendingScrollToSection = sp.id;
+      const hadSub = Boolean(plugin.browserState && plugin.browserState.selectedSubItemKey !== null);
+      if (plugin.browserState) plugin.browserState.selectedSubItemKey = null;
+      void (async () => {
+        await expandFn();
+        if (hadSub && typeof plugin.refreshSyncViews === "function") plugin.refreshSyncViews();
+      })();
+    });
+  }
+
+  railEl.createDiv({ cls: sepCls });
+
+  const notesBtn = railEl.createEl("button", { type: "button", cls: "tzs-sidenav-btn is-rail-notes" });
+  applyIcon(notesBtn, "sticky-note", "N");
+  appendPip(notesBtn, cTotalNotes);
+  setObsTip(notesBtn, "Open Inspector → Notes (" + cTotalNotes + " item · " + cAllNotes.length + " library)");
+  if (iState.mode === "notes") notesBtn.addClass("is-active");
+  notesBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    destroyInspectorNoteEditor(hostView, plugin);
+    iState.mode = "notes";
+    iState.readingNote = null;
+    const hadSub = Boolean(plugin.browserState && plugin.browserState.selectedSubItemKey !== null);
+    if (plugin.browserState) plugin.browserState.selectedSubItemKey = null;
+    void (async () => {
+      await expandFn();
+      if (hadSub && typeof plugin.refreshSyncViews === "function") plugin.refreshSyncViews();
+    })();
+  });
+
+  const installedCompanions = core.getInstalledSuiteCompanions(
+    plugin.app && plugin.app.plugins && plugin.app.plugins.plugins
+  );
+  if (installedCompanions.length > 0) {
+    railEl.createDiv({ cls: sepCls });
+    for (let i = 0; i < installedCompanions.length; i++) {
+      const comp = installedCompanions[i];
+      const cb = railEl.createEl("button", { type: "button", cls: "tzs-sidenav-btn " + comp.railCls });
+      cb.dataset.suiteTarget = comp.target;
+      const useEmbeddedProv = comp.target === "citation-provenance" && ((plugin.settings && plugin.settings.embeddedProvenanceDrawer) || "top") !== "off";
+      if (useEmbeddedProv) {
+        const provTip = "Open Inspector → L4 Citation Provenance Drawer (Shift+Click for split pane)";
+        cb.setAttribute("aria-label", provTip);
+        applyIcon(cb, comp.icon, comp.label[0]);
+        setObsTip(cb, provTip);
+        cb.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (ev && ev.shiftKey) {
+            plugin.openSuiteCompanion(comp.target, selectedItem, cb);
+            return;
+          }
+          destroyInspectorNoteEditor(hostView, plugin);
+          iState.provDrawerOpen = true;
+          plugin.settings.embeddedProvenanceExpanded = true;
+          iState.mode = "details";
+          iState.readingNote = null;
+          iState.activeSection = "info";
+          iState.pendingScrollToSection = "info";
+          void expandFn();
+        });
+      } else {
+        cb.setAttribute("aria-label", comp.tip);
+        applyIcon(cb, comp.icon, comp.label[0]);
+        setObsTip(cb, comp.tip);
+        cb.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          plugin.openSuiteCompanion(comp.target, selectedItem, cb);
+        });
+      }
+    }
+  }
+}
+
 class ZoteroInspectorView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
     this.inspectorState = getInspectorStateDefaults();
+    this.dockedCollapseMode = ""; // "" | "rail" (44px vertical sidebar rail) | "strip" (stacked horizontal icon strip)
   }
 
   getViewType() {
@@ -12537,12 +12546,94 @@ class ZoteroInspectorView extends ItemView {
     return "book-open";
   }
 
+  getSideSplitContext() {
+    const ws = this.app && this.app.workspace;
+    if (!ws || !this.leaf || typeof this.leaf.getRoot !== "function") {
+      return { sideSplit: null, isRight: false, isLeft: false, isSoloGroup: true, tabsEl: null };
+    }
+    const root = this.leaf.getRoot();
+    const isRight = Boolean(ws.rightSplit && root === ws.rightSplit);
+    const isLeft = Boolean(ws.leftSplit && root === ws.leftSplit);
+    const sideSplit = isRight ? ws.rightSplit : (isLeft ? ws.leftSplit : null);
+    const groups = sideSplit && Array.isArray(sideSplit.children)
+      ? sideSplit.children.filter((g) => g && (!g.containerEl || g.containerEl.style.display !== "none"))
+      : [];
+    const tabsEl = this.containerEl && typeof this.containerEl.closest === "function"
+      ? this.containerEl.closest(".workspace-tabs")
+      : null;
+    return {
+      sideSplit,
+      isRight,
+      isLeft,
+      isSoloGroup: groups.length <= 1,
+      tabsEl,
+    };
+  }
+
+  restoreDockedSplitChrome() {
+    const { sideSplit, tabsEl } = this.getSideSplitContext();
+    if (tabsEl) {
+      tabsEl.classList.remove("tzs-tabs-insp-strip-collapsed", "tzs-tabs-insp-rail-active");
+    }
+    const ws = this.app && this.app.workspace;
+    for (const sp of [sideSplit, ws && ws.rightSplit, ws && ws.leftSplit]) {
+      if (sp && sp.containerEl && sp.containerEl.classList.contains("tzs-sidedock-vertical-rail")) {
+        sp.containerEl.classList.remove("tzs-sidedock-vertical-rail");
+        const saved = Math.max(240, Number(this.plugin && this.plugin.settings && this.plugin.settings.savedRightSidebarPx) || Number(this._savedSplitPx) || 296);
+        if (typeof sp.setSize === "function" && Number(sp.size || 0) < 96) {
+          try { sp.setSize(saved); } catch (_err) {}
+        }
+      }
+    }
+  }
+
+  async expandFromDockedRail() {
+    this.dockedCollapseMode = "";
+    this.restoreDockedSplitChrome();
+    this.render();
+  }
+
+  collapseToDockedRail(forceFullVerticalRail) {
+    const ctx = this.getSideSplitContext();
+    if (ctx.sideSplit && (ctx.isSoloGroup || forceFullVerticalRail)) {
+      const curSize = Number(ctx.sideSplit.size) || (ctx.sideSplit.containerEl ? ctx.sideSplit.containerEl.getBoundingClientRect().width : 0);
+      if (curSize > 96) {
+        this._savedSplitPx = Math.round(curSize);
+        if (this.plugin && this.plugin.settings) {
+          this.plugin.settings.savedRightSidebarPx = this._savedSplitPx;
+          void this.plugin.saveSettings();
+        }
+      }
+      this.dockedCollapseMode = "rail";
+    } else {
+      this.dockedCollapseMode = "strip";
+    }
+    this.render();
+  }
+
   async onOpen() {
+    if (this.app && this.app.workspace && typeof this.app.workspace.on === "function") {
+      this.registerEvent(
+        this.app.workspace.on("active-leaf-change", (activeLeaf) => {
+          if (this.dockedCollapseMode === "rail" && activeLeaf && activeLeaf !== this.leaf) {
+            const { tabsEl } = this.getSideSplitContext();
+            const activeTabsEl = activeLeaf.containerEl && typeof activeLeaf.containerEl.closest === "function"
+              ? activeLeaf.containerEl.closest(".workspace-tabs")
+              : null;
+            if (tabsEl && activeTabsEl === tabsEl) {
+              void this.expandFromDockedRail();
+            }
+          }
+        })
+      );
+    }
     this.render();
     this.plugin.refreshSyncViews();
   }
 
   async onClose() {
+    this.dockedCollapseMode = "";
+    this.restoreDockedSplitChrome();
     destroyInspectorNoteEditor(this, this.plugin);
     setTimeout(() => {
       if (this.plugin && !this.plugin._unloaded) this.plugin.refreshSyncViews();
@@ -12564,6 +12655,7 @@ class ZoteroInspectorView extends ItemView {
 
     const resolved = resolveInspectorReadingNote(this.plugin, selectedItem, this.inspectorState);
     if (
+      !this.dockedCollapseMode &&
       resolved.readingNoteObj &&
       this._activeNoteEditor &&
       this._activeNoteId === resolved.readingNoteObj.id &&
@@ -12587,9 +12679,60 @@ class ZoteroInspectorView extends ItemView {
     destroyInspectorNoteEditor(this, this.plugin);
     container.empty();
 
+    const splitCtx = this.getSideSplitContext();
+    if (this.dockedCollapseMode === "rail" && splitCtx.sideSplit) {
+      if (splitCtx.tabsEl) {
+        splitCtx.tabsEl.classList.remove("tzs-tabs-insp-strip-collapsed");
+        splitCtx.tabsEl.classList.add("tzs-tabs-insp-rail-active");
+      }
+      if (splitCtx.sideSplit.containerEl) {
+        splitCtx.sideSplit.containerEl.classList.add("tzs-sidedock-vertical-rail");
+      }
+      if (typeof splitCtx.sideSplit.setSize === "function" && Number(splitCtx.sideSplit.size || 0) !== 44) {
+        try { splitCtx.sideSplit.setSize(44); } catch (_err) {}
+      }
+      const railPane = container.createDiv({
+        cls: "tzs-sidebar-pane is-vertical-rail-collapsed" + (this.plugin.settings.typeBadgeStyle !== "tinted" ? " is-muted-type-badges" : ""),
+      });
+      const vRail = railPane.createDiv({ cls: "tzs-cc-collapsed-drawer is-inspector-icon-rail is-docked-sidedock-rail" });
+      const chevChar = splitCtx.isLeft ? "›" : "‹";
+      const expBtn = vRail.createEl("button", { type: "button", cls: "tzs-cc-drawer-expand-btn", text: chevChar });
+      setObsTip(expBtn, "Expand Zotero Inspector Sidebar");
+      expBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void this.expandFromDockedRail();
+      });
+      populateCollapsedInspectorRailIcons(
+        this.plugin,
+        this,
+        vRail,
+        selectedItem,
+        this.inspectorState,
+        () => this.expandFromDockedRail(),
+        { horizontal: false }
+      );
+      vRail.addEventListener("click", () => {
+        void this.expandFromDockedRail();
+      });
+      return;
+    }
+
+    // Not in 44px vertical rail mode -> ensure split width is normal
+    if (splitCtx.sideSplit && splitCtx.sideSplit.containerEl && splitCtx.sideSplit.containerEl.classList.contains("tzs-sidedock-vertical-rail")) {
+      this.restoreDockedSplitChrome();
+    }
+
+    const isHorizStrip = this.dockedCollapseMode === "strip";
+    if (splitCtx.tabsEl) {
+      splitCtx.tabsEl.classList.remove("tzs-tabs-insp-rail-active");
+      splitCtx.tabsEl.classList.toggle("tzs-tabs-insp-strip-collapsed", isHorizStrip);
+    }
+
     const doc = getSafeDoc(container);
     const effTheme = this.plugin.getEffectiveTheme ? this.plugin.getEffectiveTheme(doc) : "dark";
-    const pane = container.createDiv({ cls: "tzs-sidebar-pane" + (this.plugin.settings.typeBadgeStyle !== "tinted" ? " is-muted-type-badges" : "") });
+    const pane = container.createDiv({
+      cls: "tzs-sidebar-pane" + (isHorizStrip ? " is-horiz-strip-collapsed" : "") + (this.plugin.settings.typeBadgeStyle !== "tinted" ? " is-muted-type-badges" : ""),
+    });
 
     // Unified Crimson L0 Sidebar Header (1:1 parity with Library Sentinel & Citation Provenance)
     const headerWrap = pane.createDiv({ cls: "tzs-insp-head-wrap" });
@@ -12616,10 +12759,40 @@ class ZoteroInspectorView extends ItemView {
       },
     });
     const acts = uhead.rightEl;
+
+    const railToggleBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tzs-sent-icon-btn tzs-insp-rail-toggle-btn" + (isHorizStrip ? " is-active" : ""),
+      text: isHorizStrip ? "▾" : (splitCtx.isLeft ? "‹" : "›"),
+    });
+    const railTip = isHorizStrip
+      ? "Expand Zotero Inspector (or Shift+Click for 44px Full-Sidebar Vertical Rail)"
+      : splitCtx.isSoloGroup
+      ? "Collapse Sidebar to 44px Inspector Icon Rail"
+      : "Collapse Inspector to Icon Strip (Shift+Click for 44px Full-Sidebar Vertical Rail)";
+    railToggleBtn.setAttribute("aria-label", railTip);
+    setObsTip(railToggleBtn, railTip);
+    railToggleBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (ev && ev.shiftKey) {
+        this.collapseToDockedRail(true);
+        return;
+      }
+      if (isHorizStrip) {
+        void this.expandFromDockedRail();
+      } else {
+        this.collapseToDockedRail(false);
+      }
+    });
+
     const inlineBtn = acts.createEl("button", { type: "button", cls: "tzs-sent-icon-btn" });
     applyIcon(inlineBtn, "panel-right", "R");
     setObsTip(inlineBtn, "Move Zotero Inspector back inside Zotero Desk tab (Inline)");
-    inlineBtn.addEventListener("click", () => this.plugin.undockInspectorToInline());
+    inlineBtn.addEventListener("click", () => {
+      this.dockedCollapseMode = "";
+      this.restoreDockedSplitChrome();
+      this.plugin.undockInspectorToInline();
+    });
 
     appendSuiteDoctorButton(acts, this.app, {
       compact: true,
@@ -12636,6 +12809,20 @@ class ZoteroInspectorView extends ItemView {
     const aaOrb = acts.createEl("button", { type: "button", cls: "tzs-aa-mark is-icon-only" });
     bento.mountSvg(aaOrb, bento.renderAporiaAtelierEmblemSVG(effTheme, 16));
     bindTzsAporiaClick(aaOrb, this.app, "Aporia Atelier · Zotero Inspector");
+
+    if (isHorizStrip) {
+      const hStrip = pane.createDiv({ cls: "tzs-insp-horiz-icon-strip" });
+      populateCollapsedInspectorRailIcons(
+        this.plugin,
+        this,
+        hStrip,
+        selectedItem,
+        this.inspectorState,
+        () => this.expandFromDockedRail(),
+        { horizontal: true }
+      );
+      return;
+    }
 
     const body = pane.createDiv({ cls: "tzs-sidebar-body tzs-inspector-host" });
     renderItemInspectorBody(this.plugin, body, selectedItem, this.inspectorState, () => this.render(), this);
