@@ -929,20 +929,24 @@ body.theme-light .tzs-cc-collapsed-drawer.is-inspector-icon-rail,
   background: #f1f5f9;
 }
 
-/* Right-Sidebar Smart Adaptive Inspector Collapse (44px Solo Vertical Rail + Stacked Horizontal Icon Strip) */
-body :is(.mod-right-split, .mod-left-split) .workspace-tabs.tzs-tabs-insp-strip-collapsed {
-  flex: 0 0 112px;
-  height: 112px;
-  max-height: 112px;
-  min-height: 104px;
+/* Right-Sidebar Inspector Collapse (Default Click = 44px Vertical Rail · Shift+Click = Unclipped Stacked Horizontal Icon Strip) */
+body :is(.mod-right-split, .mod-left-split) .workspace-tabs.tzs-tabs-insp-strip-collapsed:not(#tzs-never) {
+  flex: 0 0 var(--tzs-insp-strip-h, 118px);
+  height: var(--tzs-insp-strip-h, 118px);
+  max-height: var(--tzs-insp-strip-h, 118px);
+  min-height: 112px;
   overflow: hidden;
 }
 
-body .mod-right-split > .workspace-tabs.tzs-tabs-insp-strip-collapsed:last-child {
-  flex: 0 0 138px;
-  height: 138px;
-  max-height: 138px;
-  padding-bottom: 26px;
+body :is(.mod-right-split, .mod-left-split) .workspace-tabs.tzs-tabs-insp-strip-collapsed:not(.aa-tabs-solo-aporia):not(#tzs-never) {
+  flex: 0 0 var(--tzs-insp-strip-h, 158px);
+  height: var(--tzs-insp-strip-h, 158px);
+  max-height: var(--tzs-insp-strip-h, 158px);
+  min-height: 150px;
+}
+
+body .mod-right-split > .workspace-tabs.tzs-tabs-insp-strip-collapsed.tzs-tabs-has-status-pad:last-child:not(#tzs-never) {
+  padding-bottom: var(--tzs-insp-status-pad, 32px);
   box-sizing: border-box;
 }
 
@@ -5540,6 +5544,9 @@ body.theme-light .tzs-sidebar-pane button.tzs-sidenav-btn.is-active,
 .tzs-sidenav-btn.is-rail-organon,
 .tzs-sidebar-pane button.tzs-sidenav-btn.is-rail-organon,
 .tzs-cc-root button.tzs-sidenav-btn.is-rail-organon { color: #c084fc; }
+.tzs-sidenav-btn.is-rail-prov-builtin,
+.tzs-sidebar-pane button.tzs-sidenav-btn.is-rail-prov-builtin,
+.tzs-cc-root button.tzs-sidenav-btn.is-rail-prov-builtin { color: #fcd34d; }
 .tzs-sidenav-btn.is-rail-shield,
 .tzs-sidebar-pane button.tzs-sidenav-btn.is-rail-shield,
 .tzs-cc-root button.tzs-sidenav-btn.is-rail-shield { color: #fbbf24; }
@@ -5595,6 +5602,9 @@ body.theme-light .tzs-sidebar-pane button.tzs-sidenav-btn.is-rail-qual,
 body.theme-light .tzs-sidenav-btn.is-rail-organon,
 body.theme-light .tzs-sidebar-pane button.tzs-sidenav-btn.is-rail-organon,
 .tzs-cc-root[data-tzs-theme="light"] button.tzs-sidenav-btn.is-rail-organon { color: #7e22ce; }
+body.theme-light .tzs-sidenav-btn.is-rail-prov-builtin,
+body.theme-light .tzs-sidebar-pane button.tzs-sidenav-btn.is-rail-prov-builtin,
+.tzs-cc-root[data-tzs-theme="light"] button.tzs-sidenav-btn.is-rail-prov-builtin { color: #d97706; }
 body.theme-light .tzs-sidenav-btn.is-rail-shield,
 body.theme-light .tzs-sidebar-pane button.tzs-sidenav-btn.is-rail-shield,
 .tzs-cc-root[data-tzs-theme="light"] button.tzs-sidenav-btn.is-rail-shield { color: #b45309; }
@@ -15403,7 +15413,9 @@ body .mod-right-split > .workspace-tabs.aa-tabs-sidebar-collapsed.aa-tabs-has-st
   box-sizing: border-box;
 }
 
-body .aa-uhead.is-sidebar .aa-uhead-title.is-collapsed-expand-cue {
+body .aa-uhead.is-sidebar .aa-uhead-title.is-collapsed-expand-cue,
+body :is(.mod-right-split, .mod-left-split) .aa-uhead.is-sidebar.is-sidebar-collapsed,
+body :is(.mod-right-split, .mod-left-split) .aa-uhead.is-sidebar .aa-uhead-bento {
   cursor: pointer;
 }
 
