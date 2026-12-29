@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.2] - 2026-12-29
+
+- Universal `obsidian://aporia-atelier` cross-platform deep-link protocol bridge from Zotero Desktop (`target=zotero-desk` & `open-lit-note` with item-key/citekey selection) and synced `pipeline-guide-ui.js` v8.
+
 ## [1.18.1] - 2026-12-28
 
 - Zero-`:has()` 427x hover optimization, 160 ms fast tooltips, optical mousewheel-zoom darkroom PDF Loupe, unified 20px Zotero Tag Editor parity, 2-tier Aporia Orbs & unified L0-L5 Orb menu, `[?]` modal parity, and Emerald `●` ON / `○` OFF Template Studio toggles.
