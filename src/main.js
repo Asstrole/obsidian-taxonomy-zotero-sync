@@ -11561,8 +11561,24 @@ class TaxonomyZoteroSyncView extends ItemView {
         batchCancelled: false,
         frontierQuery: "",
         frontierDays: 30,
+        frontierSort: "date",
+        frontierPeerReviewedOnly: false,
+        frontierOaOnly: false,
+        frontierCitesWorkId: "",
+        frontierCitesLabel: "",
+        frontierStudyTag: "",
+        frontierTargetMode: "inbox",
+        frontierAttachOaPdf: true,
+        frontierApplyApa7: true,
         frontierLoading: false,
+        frontierImportingUid: "",
+        frontierBatchImporting: false,
         frontierResults: [],
+        frontierSelectedUids: new Set(),
+        frontierExpandedAbstracts: new Set(),
+        frontierImportedByUid: new Map(),
+        frontierShowRawMd: false,
+        frontierMd: "",
         frontierError: "",
         chaserInput: "",
         chaserParsed: null,
@@ -12057,82 +12073,599 @@ class TaxonomyZoteroSyncView extends ItemView {
       }
 
       if (hs.category === "frontier") {
-        const panel = listHost.createDiv({ cls: "tzs-card tzs-hygiene-card" });
-        panel.createDiv({ cls: "tzs-hygiene-title", text: "OpenAlex Living Literature Frontier (Opt-In)" });
-        panel.createDiv({ cls: "tzs-muted", text: "Zero background calls — OpenAlex is queried strictly when you click Search Recent Arrivals." });
-        const fRow = panel.createDiv({ cls: "tzs-btn-row tzs-mt-sm" });
-        const qIn = fRow.createEl("input", { type: "text", cls: "tzs-input", attr: { placeholder: "Topic or construct (e.g. digital art provenance authenticity)..." } });
-        qIn.value = hs.frontierQuery || "";
-        qIn.addEventListener("input", () => { hs.frontierQuery = qIn.value; });
-        const daysSel = fRow.createEl("select", { cls: "tzs-select" });
-        for (const d of [14, 30, 90, 180]) {
-          const opt = daysSel.createEl("option", { value: String(d), text: "Last " + d + " days" });
-          if (hs.frontierDays === d) opt.selected = true;
-        }
-        daysSel.addEventListener("change", () => { hs.frontierDays = Number(daysSel.value) || 30; });
-        const runBtn = fRow.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: hs.frontierLoading ? "Searching..." : "Search Recent Arrivals" });
-        runBtn.disabled = hs.frontierLoading;
-        runBtn.addEventListener("click", async () => {
+        if (!(hs.frontierSelectedUids instanceof Set)) hs.frontierSelectedUids = new Set();
+        if (!(hs.frontierExpandedAbstracts instanceof Set)) hs.frontierExpandedAbstracts = new Set();
+        if (!(hs.frontierImportedByUid instanceof Map)) hs.frontierImportedByUid = new Map();
+        if (!hs.frontierSort) hs.frontierSort = "date";
+        if (!hs.frontierTargetMode) hs.frontierTargetMode = "inbox";
+        if (hs.frontierAttachOaPdf === undefined) hs.frontierAttachOaPdf = true;
+        if (hs.frontierApplyApa7 === undefined) hs.frontierApplyApa7 = true;
+
+        const targetLibScope = (this.plugin.browserState && this.plugin.browserState.libraryFilter && this.plugin.browserState.libraryFilter !== "all" && this.plugin.isLibraryScopeEditable(this.plugin.browserState.libraryFilter))
+          ? this.plugin.browserState.libraryFilter
+          : "users/0";
+        const activeColKey = (this.plugin.browserState && this.plugin.browserState.collectionFilter)
+          ? String(this.plugin.browserState.collectionFilter).trim()
+          : "";
+        const editableCols = (this.plugin.getAllIndexedCollections() || [])
+          .filter((c) => c && c.libraryScope === targetLibScope && c.key);
+        const studySeeds = typeof this.plugin.getActiveStudyFrontierSeeds === "function"
+          ? this.plugin.getActiveStudyFrontierSeeds()
+          : [];
+        const selectedSeedRow = typeof this.plugin.getActiveInspectorItem === "function"
+          ? this.plugin.getActiveInspectorItem()
+          : null;
+        const canImportToZotero = Boolean(
+          this.plugin.settings?.enableWriteBackRequests !== false &&
+          (this.plugin.zoteroWriteBridgeOnline || (this.plugin.getApiKey() && this.plugin.resolveWebApiScope(targetLibScope)))
+        );
+
+        const executeFrontierLookup = async (srcEl) => {
           const term = String(hs.frontierQuery || "").trim();
-          if (!term) {
-            this.plugin.showNotice("Enter a topic query first.", 2200, runBtn);
+          if (!term && !hs.frontierCitesWorkId) {
+            this.plugin.showNotice("Enter a topic query, click a Study Seed, or pick Cited By Selected Paper first.", 2500, srcEl);
             return;
           }
           hs.frontierLoading = true;
           hs.frontierError = "";
           renderList();
           try {
-            const url = sentinel.buildOpenAlexFrontierUrl(term, { days: hs.frontierDays, perPage: 15 });
+            const mailto = String((this.plugin.settings && this.plugin.settings.sentinelMailto) || "").trim();
+            const extraProperNouns = String((this.plugin.settings && this.plugin.settings.sentinelExtraProperNouns) || "");
+            const url = sentinel.buildOpenAlexFrontierUrl(term, {
+              days: hs.frontierDays,
+              sort: hs.frontierSort,
+              peerReviewedOnly: Boolean(hs.frontierPeerReviewedOnly),
+              oaOnly: Boolean(hs.frontierOaOnly),
+              citesWorkId: hs.frontierCitesWorkId || "",
+              perPage: 25,
+              mailto,
+            });
             const res = await requestUrl({ url, method: "GET", headers: { Accept: "application/json" } });
             const raw = res.json || JSON.parse(res.text || "{}");
-            const works = Array.isArray(raw.results) ? raw.results : [];
-            hs.frontierResults = works.map((w) => ({
-              title: w.display_name || w.title || "Untitled",
-              year: w.publication_year || "",
-              date: w.publication_date || "",
-              doi: sentinel.normalizeDoi ? sentinel.normalizeDoi(w.doi) : (w.doi || ""),
-              venue: (w.primary_location && w.primary_location.source && w.primary_location.source.display_name) || "",
-              authors: Array.isArray(w.authorships) ? w.authorships.slice(0, 4).map((a) => a.author && a.author.display_name).filter(Boolean).join(", ") : "",
-              oaUrl: (w.open_access && w.open_access.oa_url) || "",
-            }));
+            const rawWorks = Array.isArray(raw.results) ? raw.results : [];
+            const latestRows = this.plugin.getSyncMatrixRows();
+            const normalized = typeof sentinel.normalizeFrontierResults === "function"
+              ? sentinel.normalizeFrontierResults(rawWorks, {
+                  libraryItems: latestRows,
+                  extraProperNouns,
+                  deduplicate: true,
+                  hideBareIssues: true,
+                })
+              : rawWorks;
+            hs.frontierResults = normalized;
+            hs.frontierSelectedUids = new Set();
+            hs.frontierExpandedAbstracts = new Set();
+            const queryDesc = [
+              term,
+              hs.frontierCitesWorkId ? ("cites:" + (hs.frontierCitesLabel || hs.frontierCitesWorkId)) : "",
+            ].filter(Boolean).join(" · ");
+            hs.frontierMd = sentinel.formatFrontierDigestMD(normalized, {
+              title: "Living Frontier: " + (queryDesc || "Discovery"),
+              query: queryDesc,
+            });
           } catch (err) {
             hs.frontierError = "OpenAlex lookup failed: " + String((err && err.message) || err);
           } finally {
             hs.frontierLoading = false;
             renderList();
           }
+        };
+
+        const runForwardChaseFromRow = async (seedRow, srcEl) => {
+          if (!seedRow) return;
+          hs.frontierLoading = true;
+          hs.frontierError = "";
+          renderList();
+          try {
+            const resolved = await this.plugin.resolveOpenAlexWorkForRow(seedRow);
+            if (!resolved || !resolved.openAlexId) {
+              hs.frontierLoading = false;
+              hs.frontierError = "Could not match \"" + (seedRow.title || "selected item") + "\" to an OpenAlex Work ID.";
+              renderList();
+              return;
+            }
+            hs.frontierCitesWorkId = resolved.openAlexId;
+            const firstAuthor = seedRow.creators ? String(seedRow.creators).split(/[;,]/)[0].trim() : "";
+            hs.frontierCitesLabel = [firstAuthor || resolved.title.slice(0, 24), seedRow.year ? ("(" + seedRow.year + ")") : ""].filter(Boolean).join(" ");
+            if (hs.frontierDays === 14 || hs.frontierDays === 30) hs.frontierDays = 365;
+            await executeFrontierLookup(srcEl);
+          } catch (err) {
+            hs.frontierLoading = false;
+            hs.frontierError = "OpenAlex Cited-By lookup failed: " + String((err && err.message) || err);
+            renderList();
+          }
+        };
+
+        const importOneCandidate = async (cand, quietBatch) => {
+          if (!cand) return null;
+          if (!quietBatch) {
+            hs.frontierImportingUid = cand.uid;
+            renderList();
+          }
+          try {
+            const rec = await this.plugin.importFrontierCandidateToZotero(cand, {
+              libraryScope: targetLibScope,
+              targetMode: hs.frontierTargetMode || "inbox",
+              activeCollectionKey: activeColKey,
+              attachOaPdf: Boolean(hs.frontierAttachOaPdf),
+              applyApa7Title: Boolean(hs.frontierApplyApa7),
+              studyTag: hs.frontierStudyTag || "",
+              quiet: Boolean(quietBatch),
+            });
+            if (rec && rec.key) {
+              hs.frontierImportedByUid.set(cand.uid, rec);
+              hs.frontierSelectedUids.delete(cand.uid);
+              return rec;
+            }
+          } finally {
+            if (!quietBatch) {
+              hs.frontierImportingUid = "";
+              renderList();
+            }
+          }
+          return null;
+        };
+
+        const panel = listHost.createDiv({ cls: "tzs-card tzs-hygiene-card tzs-frontier-panel" });
+        panel.createDiv({ cls: "tzs-hygiene-title", text: "OpenAlex Living Literature Frontier — Interactive Discovery & _Frontier_Inbox Staging" });
+        panel.createDiv({
+          cls: "tzs-muted",
+          text: "Opt-in OpenAlex discovery — preview reconstructed abstracts, suppress repository noise, and import straight into _Frontier_Inbox with Open-Access PDFs and APA 7 sentence-case titles.",
         });
+
+        // 1. Active Study Objective Seeds & Forward Cited-By Snowballing
+        if (studySeeds.length > 0 || selectedSeedRow || hs.frontierCitesWorkId) {
+          const seedRow = panel.createDiv({ cls: "tzs-frontier-seed-row" });
+          if (studySeeds.length > 0) {
+            seedRow.createSpan({ cls: "tzs-frontier-kicker", text: "STUDY SEEDS:" });
+            for (let si = 0; si < studySeeds.length; si++) {
+              const sd = studySeeds[si];
+              const isSeedOn = String(hs.frontierQuery || "").trim().toLowerCase() === sd.query.toLowerCase();
+              const sBtn = seedRow.createEl("button", {
+                type: "button",
+                cls: "tzs-frontier-seed-pill" + (isSeedOn ? " is-active" : ""),
+                text: "🎯 " + sd.label,
+              });
+              setObsTip(sBtn, "Query OpenAlex for study objective: " + sd.query);
+              sBtn.addEventListener("click", () => {
+                hs.frontierQuery = sd.query;
+                hs.frontierStudyTag = sd.studyTag || "";
+                void executeFrontierLookup(sBtn);
+              });
+            }
+          }
+          if (selectedSeedRow && (selectedSeedRow.doi || selectedSeedRow.title)) {
+            const leadAuthor = selectedSeedRow.creators ? String(selectedSeedRow.creators).split(/[;,]/)[0].trim() : "";
+            const shortSeedLbl = [leadAuthor || String(selectedSeedRow.title || "").slice(0, 22), selectedSeedRow.year ? ("(" + selectedSeedRow.year + ")") : ""].filter(Boolean).join(" ");
+            const fwBtn = seedRow.createEl("button", {
+              type: "button",
+              cls: "tzs-frontier-seed-pill is-forward",
+              text: "🔗 Cited By: " + shortSeedLbl,
+            });
+            setObsTip(fwBtn, "Forward Citation Chase — find OpenAlex works citing \"" + (selectedSeedRow.title || shortSeedLbl) + "\"");
+            fwBtn.addEventListener("click", () => void runForwardChaseFromRow(selectedSeedRow, fwBtn));
+          }
+          if (hs.frontierCitesWorkId) {
+            const clrCite = seedRow.createEl("button", {
+              type: "button",
+              cls: "tzs-frontier-cites-chip",
+              text: "Citing: " + (hs.frontierCitesLabel || hs.frontierCitesWorkId) + " ✕",
+            });
+            setObsTip(clrCite, "Click to clear forward Cited-By filter");
+            clrCite.addEventListener("click", () => {
+              hs.frontierCitesWorkId = "";
+              hs.frontierCitesLabel = "";
+              if (String(hs.frontierQuery || "").trim()) void executeFrontierLookup(clrCite);
+              else renderList();
+            });
+          }
+        }
+
+        // 2. Query Input + Window + Sort + Search
+        const fRow = panel.createDiv({ cls: "tzs-btn-row tzs-mt-sm tzs-frontier-query-row" });
+        const qIn = fRow.createEl("input", {
+          type: "text",
+          cls: "tzs-input",
+          attr: {
+            placeholder: hs.frontierCitesWorkId
+              ? "Optional keyword filter within citing papers..."
+              : "Topic or construct (e.g. digital art provenance authenticity)...",
+          },
+        });
+        qIn.value = hs.frontierQuery || "";
+        qIn.addEventListener("input", () => { hs.frontierQuery = qIn.value; });
+        qIn.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            void executeFrontierLookup(qIn);
+          }
+        });
+
+        const daysSel = fRow.createEl("select", { cls: "tzs-select" });
+        for (const [dVal, dLbl] of [[14, "Last 14 days"], [30, "Last 30 days"], [90, "Last 90 days"], [365, "Last 1 year"], [0, "All time"]]) {
+          const opt = daysSel.createEl("option", { value: String(dVal), text: dLbl });
+          if (Number(hs.frontierDays) === dVal) opt.selected = true;
+        }
+        daysSel.addEventListener("change", () => {
+          hs.frontierDays = Number(daysSel.value);
+          if (hs.frontierResults.length > 0 || hs.frontierCitesWorkId) void executeFrontierLookup(daysSel);
+        });
+
+        const sortSel = fRow.createEl("select", { cls: "tzs-select" });
+        for (const [sVal, sLbl] of [["date", "Sort: Newest"], ["cited", "Sort: Most Cited"], ["relevance", "Sort: Relevance"]]) {
+          const opt = sortSel.createEl("option", { value: sVal, text: sLbl });
+          if (hs.frontierSort === sVal) opt.selected = true;
+        }
+        sortSel.addEventListener("change", () => {
+          hs.frontierSort = sortSel.value || "date";
+          if (hs.frontierResults.length > 0 || hs.frontierCitesWorkId) void executeFrontierLookup(sortSel);
+        });
+
+        const runBtn = fRow.createEl("button", {
+          type: "button",
+          cls: "tzs-btn is-primary",
+          text: hs.frontierLoading ? "Searching..." : "Fetch Frontier",
+        });
+        runBtn.disabled = hs.frontierLoading;
+        runBtn.addEventListener("click", () => void executeFrontierLookup(runBtn));
+
+        // Signal Filter Pills
+        const filterRow = panel.createDiv({ cls: "tzs-btn-row tzs-mt-sm" });
+        const prBtn = filterRow.createEl("button", {
+          type: "button",
+          cls: "tzs-btn tzs-cc-mini-btn" + (hs.frontierPeerReviewedOnly ? " is-primary" : ""),
+          text: (hs.frontierPeerReviewedOnly ? "✓ " : "") + "Peer-Reviewed Journals Only",
+        });
+        setObsTip(prBtn, "Exclude Zenodo/repository uploads, preprints, and non-journal records");
+        prBtn.addEventListener("click", () => {
+          hs.frontierPeerReviewedOnly = !hs.frontierPeerReviewedOnly;
+          if (String(hs.frontierQuery || "").trim() || hs.frontierCitesWorkId) void executeFrontierLookup(prBtn);
+          else renderList();
+        });
+
+        const oaBtn = filterRow.createEl("button", {
+          type: "button",
+          cls: "tzs-btn tzs-cc-mini-btn" + (hs.frontierOaOnly ? " is-primary" : ""),
+          text: (hs.frontierOaOnly ? "✓ " : "") + "Open-Access Only",
+        });
+        setObsTip(oaBtn, "Only return Open-Access works");
+        oaBtn.addEventListener("click", () => {
+          hs.frontierOaOnly = !hs.frontierOaOnly;
+          if (String(hs.frontierQuery || "").trim() || hs.frontierCitesWorkId) void executeFrontierLookup(oaBtn);
+          else renderList();
+        });
+
+        // 3. Target Collection Destination & Batch Import Bar
         if (hs.frontierResults.length > 0) {
-          const cpMd = fRow.createEl("button", { type: "button", cls: "tzs-btn", text: "Copy Digest (.md)" });
+          const destBox = panel.createDiv({ cls: "tzs-frontier-dest-bar tzs-mt-sm" });
+          const destTop = destBox.createDiv({ cls: "tzs-btn-row" });
+          destTop.createSpan({ cls: "tzs-frontier-kicker", text: "IMPORT TO:" });
+          const targetSel = destTop.createEl("select", { cls: "tzs-select" });
+          const optInbox = targetSel.createEl("option", { value: "inbox", text: "📥 _Frontier_Inbox (auto-create)" });
+          if (hs.frontierTargetMode === "inbox") optInbox.selected = true;
+          if (activeColKey) {
+            const actColObj = editableCols.find((c) => String(c.key).toUpperCase() === activeColKey.toUpperCase());
+            const optActive = targetSel.createEl("option", {
+              value: "active",
+              text: "📂 Active Collection (" + ((actColObj && actColObj.name) || activeColKey) + ")",
+            });
+            if (hs.frontierTargetMode === "active") optActive.selected = true;
+          }
+          const optRoot = targetSel.createEl("option", { value: "root", text: "📚 My Library (root)" });
+          if (hs.frontierTargetMode === "root") optRoot.selected = true;
+          for (let ci = 0; ci < editableCols.length; ci++) {
+            const col = editableCols[ci];
+            if (String(col.name || "").toLowerCase() === "_frontier_inbox") continue;
+            const val = "col:" + col.key;
+            const optC = targetSel.createEl("option", { value: val, text: "📁 " + (col.pathLabel || col.name) });
+            if (hs.frontierTargetMode === val) optC.selected = true;
+          }
+          targetSel.addEventListener("change", () => {
+            hs.frontierTargetMode = targetSel.value || "inbox";
+          });
+
+          const oaLbl = destTop.createEl("label", { cls: "tzs-frontier-check-lbl" });
+          const oaCb = oaLbl.createEl("input", { type: "checkbox" });
+          oaCb.checked = Boolean(hs.frontierAttachOaPdf);
+          oaCb.addEventListener("change", () => { hs.frontierAttachOaPdf = oaCb.checked; });
+          oaLbl.appendText(" Attach OA PDF");
+
+          const apaLbl = destTop.createEl("label", { cls: "tzs-frontier-check-lbl" });
+          const apaCb = apaLbl.createEl("input", { type: "checkbox" });
+          apaCb.checked = Boolean(hs.frontierApplyApa7);
+          apaCb.addEventListener("change", () => {
+            hs.frontierApplyApa7 = apaCb.checked;
+            renderList();
+          });
+          apaLbl.appendText(" Auto-clean APA 7 title");
+
+          const importableUids = hs.frontierResults
+            .filter((c) => c && !c.existingItem && !hs.frontierImportedByUid.has(c.uid))
+            .map((c) => c.uid);
+          const selCount = importableUids.filter((u) => hs.frontierSelectedUids.has(u)).length;
+
+          const destActs = destBox.createDiv({ cls: "tzs-btn-row" });
+          if (canImportToZotero && importableUids.length > 0) {
+            const allSel = selCount === importableUids.length && selCount > 0;
+            const selAllBtn = destActs.createEl("button", {
+              type: "button",
+              cls: "tzs-btn tzs-cc-mini-btn",
+              text: allSel ? "Clear Selection" : "Select All New (" + importableUids.length + ")",
+            });
+            selAllBtn.addEventListener("click", () => {
+              hs.frontierSelectedUids = allSel ? new Set() : new Set(importableUids);
+              renderList();
+            });
+
+            const batchBtn = destActs.createEl("button", {
+              type: "button",
+              cls: "tzs-btn tzs-cc-mini-btn is-primary",
+              text: hs.frontierBatchImporting ? "Importing..." : "+ Import Selected (" + selCount + ")",
+            });
+            batchBtn.disabled = selCount === 0 || hs.frontierBatchImporting;
+            batchBtn.addEventListener("click", async () => {
+              const targets = hs.frontierResults.filter(
+                (c) => c && hs.frontierSelectedUids.has(c.uid) && !c.existingItem && !hs.frontierImportedByUid.has(c.uid)
+              );
+              if (!targets.length) return;
+              hs.frontierBatchImporting = true;
+              renderList();
+              let importedCount = 0;
+              let pdfCount = 0;
+              let lastDest = "_Frontier_Inbox";
+              try {
+                for (let ti = 0; ti < targets.length; ti++) {
+                  const rec = await importOneCandidate(targets[ti], true);
+                  if (rec) {
+                    importedCount++;
+                    if (rec.attachedPdf) pdfCount++;
+                    if (rec.collectionName) lastDest = rec.collectionName;
+                  }
+                }
+                await this.plugin.syncNow({ quiet: true });
+                this.plugin.invalidateMatrixCache();
+                this.plugin.refreshWorkspaceViews();
+                this.plugin.showNotice(
+                  "Imported " + importedCount + " frontier work(s) into " + lastDest + (pdfCount ? " (" + pdfCount + " OA PDF attached)." : "."),
+                  3200,
+                  batchBtn
+                );
+              } finally {
+                hs.frontierBatchImporting = false;
+                renderList();
+              }
+            });
+          }
+
+          const cpMd = destActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Copy Digest (.md)" });
           cpMd.addEventListener("click", async () => {
-            const md = sentinel.formatFrontierDigestMD(hs.frontierResults, { title: "Living Frontier: " + (hs.frontierQuery || "Topic") });
+            const md = hs.frontierMd || sentinel.formatFrontierDigestMD(hs.frontierResults, { title: "Living Frontier: " + (hs.frontierQuery || "Topic") });
             await copyTextSafe(md, getSafeDoc(cpMd));
             this.plugin.showNotice("Copied Living Frontier Markdown digest.", 2500, cpMd);
           });
+
+          const saveNoteBtn = destActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Save Digest Note (.md)" });
+          saveNoteBtn.addEventListener("click", async () => {
+            const md = hs.frontierMd || sentinel.formatFrontierDigestMD(hs.frontierResults, { title: "Living Frontier: " + (hs.frontierQuery || "Topic") });
+            await this.plugin.saveFrontierDigestVaultNote(md, hs.frontierQuery || hs.frontierCitesLabel || "Discovery", saveNoteBtn);
+          });
+
+          const rawMdBtn = destActs.createEl("button", {
+            type: "button",
+            cls: "tzs-btn tzs-cc-mini-btn" + (hs.frontierShowRawMd ? " is-primary" : ""),
+            text: hs.frontierShowRawMd ? "▴ Hide .md" : "▾ Raw .md",
+          });
+          rawMdBtn.addEventListener("click", () => {
+            hs.frontierShowRawMd = !hs.frontierShowRawMd;
+            renderList();
+          });
+
+          if (hs.frontierShowRawMd && hs.frontierMd) {
+            panel.createEl("pre", { cls: "tzs-frontier-pre", text: hs.frontierMd });
+          }
         }
+
         if (hs.frontierError) panel.createDiv({ cls: "tzs-muted", text: hs.frontierError });
+
+        const latestMatrixRows = this.plugin.getSyncMatrixRows();
         for (let i = 0; i < hs.frontierResults.length; i++) {
           const r = hs.frontierResults[i];
-          const card = listHost.createDiv({ cls: "tzs-card tzs-hygiene-card is-compact-hygiene-card" });
+          if (!r) continue;
+          const importedRec = hs.frontierImportedByUid.get(r.uid) || null;
+          const existingRec = r.existingItem || null;
+          const isOwned = Boolean(importedRec || existingRec);
+          const isChecked = hs.frontierSelectedUids.has(r.uid);
+          const isAbsOpen = hs.frontierExpandedAbstracts.has(r.uid);
+          const displayTitle = hs.frontierApplyApa7 ? (r.proposedApaTitle || r.title) : r.title;
+
+          const card = listHost.createDiv({ cls: "tzs-card tzs-hygiene-card tzs-frontier-card" + (isOwned ? " is-owned" : "") });
           const cHead = card.createDiv({ cls: "tzs-hygiene-card-head" });
-          cHead.createSpan({ cls: "tzs-cc-cell-pill is-ok", text: r.date || String(r.year || "New") });
-          cHead.createSpan({ cls: "tzs-hygiene-meta", text: [r.authors, r.venue].filter(Boolean).join(" · ") });
-          if (r.doi) {
-            if (this.plugin.zoteroWriteBridgeOnline) {
-              const addB = cHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn is-primary", text: "+ Add to Zotero" });
-              addB.addEventListener("click", async () => {
-                addB.disabled = true;
-                await this.plugin.addItemByIdentifier("users/0", r.doi, "");
-                addB.textContent = "✓ Added";
+
+          if (!isOwned && canImportToZotero) {
+            const cb = cHead.createEl("input", { type: "checkbox", cls: "tzs-frontier-cb" });
+            cb.checked = isChecked;
+            cb.addEventListener("change", () => {
+              if (cb.checked) hs.frontierSelectedUids.add(r.uid);
+              else hs.frontierSelectedUids.delete(r.uid);
+              renderList();
+            });
+          }
+
+          if (importedRec) {
+            cHead.createSpan({
+              cls: "tzs-cc-cell-pill is-ok",
+              text: "✓ Imported → " + (importedRec.collectionName || "Zotero") + (importedRec.attachedPdf ? " · PDF" : ""),
+            });
+          } else if (existingRec) {
+            cHead.createSpan({
+              cls: "tzs-cc-cell-pill is-ok",
+              text: "✓ In Library" + (existingRec.citekey ? " (@" + existingRec.citekey + ")" : ""),
+            });
+          }
+
+          cHead.createSpan({
+            cls: "tzs-cc-cell-pill " + (r.isJournalArticle ? "is-cyan" : "is-warn"),
+            text: r.isJournalArticle ? "Journal" : (r.isPreprintOrRepo ? "Preprint / Repo" : "Work"),
+          });
+
+          if (r.oaPdfUrl) {
+            cHead.createSpan({ cls: "tzs-cc-cell-pill is-ok", text: "OA PDF Ready" });
+          } else if (r.isOa) {
+            cHead.createSpan({ cls: "tzs-cc-cell-pill", text: "OA Web" });
+          } else {
+            cHead.createSpan({ cls: "tzs-cc-cell-pill", text: "Metadata" + (r.abstractText ? " + Abstract" : "") });
+          }
+
+          if (r.citedByCount > 0) {
+            cHead.createSpan({ cls: "tzs-cc-cell-pill", text: "★ " + r.citedByCount + " cite" + (r.citedByCount === 1 ? "" : "s") });
+          }
+          if (hs.frontierApplyApa7 && r.titleChanged) {
+            cHead.createSpan({ cls: "tzs-cc-cell-pill", text: "APA 7 cleaned" });
+          }
+
+          card.createDiv({ cls: "tzs-hygiene-title tzs-frontier-title", text: displayTitle });
+          const metaParts = [
+            r.authorsLabel || r.authors,
+            r.publicationDate || r.date || r.year,
+            r.publicationTitle || r.venue,
+            [r.volume, r.issue ? ("(" + r.issue + ")") : "", r.pages ? (": " + r.pages) : ""].filter(Boolean).join(""),
+          ].filter(Boolean);
+          if (metaParts.length) {
+            card.createDiv({ cls: "tzs-hygiene-meta tzs-frontier-meta", text: metaParts.join(" · ") });
+          }
+
+          if (isAbsOpen && r.abstractText) {
+            card.createDiv({ cls: "tzs-frontier-abstract", text: r.abstractText });
+          }
+
+          const cActs = card.createDiv({ cls: "tzs-btn-row tzs-mt-xs" });
+          if (!isOwned) {
+            if (canImportToZotero) {
+              const isImpThis = hs.frontierImportingUid === r.uid;
+              const addB = cActs.createEl("button", {
+                type: "button",
+                cls: "tzs-btn tzs-cc-mini-btn is-primary",
+                text: isImpThis ? "Importing..." : "+ Import to Zotero",
+              });
+              addB.disabled = isImpThis || hs.frontierBatchImporting;
+              addB.addEventListener("click", () => void importOneCandidate(r, false));
+            }
+          } else {
+            const targetKey = String((importedRec && importedRec.key) || (existingRec && existingRec.key) || "").toUpperCase();
+            const targetScope = String((importedRec && importedRec.libraryScope) || (existingRec && existingRec.libraryScope) || targetLibScope);
+            const matchedRow = latestMatrixRows.find(
+              (row) => row && String(row.key || "").toUpperCase() === targetKey && String(row.libraryScope || "users/0") === targetScope
+            ) || null;
+
+            if (targetKey) {
+              const selDeskBtn = cActs.createEl("button", {
+                type: "button",
+                cls: "tzs-btn tzs-cc-mini-btn is-primary",
+                text: "Select in Desk",
+              });
+              selDeskBtn.addEventListener("click", () => {
+                if (this.plugin.browserState) {
+                  this.plugin.browserState.selectedItemId = targetScope + ":" + targetKey;
+                }
+                this.activeTab = "sync";
+                this.render();
+              });
+
+              const litNoteBtn = cActs.createEl("button", {
+                type: "button",
+                cls: "tzs-btn tzs-cc-mini-btn",
+                text: matchedRow && matchedRow.notePath ? "Open Note" : "+ Literature Note",
+              });
+              litNoteBtn.addEventListener("click", async () => {
+                if (matchedRow && matchedRow.notePath) {
+                  const nf = this.plugin.app.vault.getAbstractFileByPath(matchedRow.notePath);
+                  if (nf instanceof TFile) {
+                    await this.plugin.openFileInObsidianPane(nf, "tab", litNoteBtn);
+                    return;
+                  }
+                }
+                await this.plugin.syncItem(targetScope, targetKey, { revealInDesk: true });
+                this.plugin.refreshWorkspaceViews();
+              });
+
+              if (matchedRow && matchedRow.primaryPdf && typeof this.plugin.openPdfInReaderTab === "function") {
+                const openPdfBtn = cActs.createEl("button", {
+                  type: "button",
+                  cls: "tzs-btn tzs-cc-mini-btn",
+                  text: "Open PDF",
+                });
+                openPdfBtn.addEventListener("click", () => {
+                  this.plugin.openPdfInReaderTab({
+                    libraryScope: targetScope,
+                    attachmentKey: matchedRow.primaryPdf.key,
+                    parentKey: targetKey,
+                    filename: matchedRow.primaryPdf.filename,
+                    title: matchedRow.title,
+                  }, "tab");
+                });
+              }
+
+              const radarBtn = cActs.createEl("button", {
+                type: "button",
+                cls: "tzs-btn tzs-cc-mini-btn",
+                text: "🧠 Research Radar",
+              });
+              radarBtn.addEventListener("click", (ev) => {
+                this.plugin.openSuiteCompanion("research-radar", matchedRow || existingRec, radarBtn, ev);
               });
             }
-            const cp = cHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Copy DOI" });
+          }
+
+          if (r.abstractText) {
+            const absBtn = cActs.createEl("button", {
+              type: "button",
+              cls: "tzs-btn tzs-cc-mini-btn",
+              text: isAbsOpen ? "▴ Hide Abstract" : "▾ Abstract",
+            });
+            absBtn.addEventListener("click", () => {
+              if (isAbsOpen) hs.frontierExpandedAbstracts.delete(r.uid);
+              else hs.frontierExpandedAbstracts.add(r.uid);
+              renderList();
+            });
+          }
+
+          if (r.openAlexId && r.citedByCount > 0) {
+            const citeByBtn = cActs.createEl("button", {
+              type: "button",
+              cls: "tzs-btn tzs-cc-mini-btn",
+              text: "🔗 Cited By (" + r.citedByCount + ")",
+            });
+            setObsTip(citeByBtn, "Snowball forward: fetch OpenAlex papers citing this work");
+            citeByBtn.addEventListener("click", () => {
+              hs.frontierCitesWorkId = r.openAlexId;
+              hs.frontierCitesLabel = ((r.authorsLabel || "").split(",")[0] || displayTitle.slice(0, 22)) + (r.year ? (" (" + r.year + ")") : "");
+              hs.frontierQuery = "";
+              if (hs.frontierDays === 14 || hs.frontierDays === 30) hs.frontierDays = 365;
+              void executeFrontierLookup(citeByBtn);
+            });
+          }
+
+          if (r.doi) {
+            const cp = cActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Copy DOI" });
             cp.addEventListener("click", async () => {
               await copyTextSafe(r.doi, getSafeDoc(cp));
               this.plugin.showNotice("Copied DOI: " + r.doi, 2200, cp);
             });
           }
-          card.createDiv({ cls: "tzs-hygiene-title", text: r.title });
+
+          const extUrl = r.oaPdfUrl || r.oaLandingUrl || r.url || (r.doi ? "https://doi.org/" + r.doi : "");
+          if (extUrl) {
+            const webBtn = cActs.createEl("button", {
+              type: "button",
+              cls: "tzs-btn tzs-cc-mini-btn",
+              text: r.oaPdfUrl ? "↗ OA PDF" : "↗ Web",
+            });
+            setObsTip(webBtn, extUrl);
+            webBtn.addEventListener("click", () => {
+              window.open(extUrl, "_blank", "noopener");
+            });
+          }
         }
         return;
       }
@@ -13943,6 +14476,9 @@ class LibrarySentinelSidebarView extends ItemView {
     const footRow = pulseCard.createDiv({ cls: "tzs-sent-actions tzs-sent-foot-acts" });
     const fullBtn = footRow.createEl("button", { type: "button", cls: "tzs-sent-btn is-accent", text: "↗ Open 9-Tab Hygiene" });
     fullBtn.addEventListener("click", () => this.plugin.openCommandCenter("hygiene"));
+    const frontBtn = footRow.createEl("button", { type: "button", cls: "tzs-sent-btn", text: "🧭 Living Frontier" });
+    setObsTip(frontBtn, "Discover OpenAlex frontier works, preview abstracts, and import into _Frontier_Inbox");
+    frontBtn.addEventListener("click", () => this.plugin.openCommandCenter("hygiene", "frontier", frontBtn));
     const chaseBtn = footRow.createEl("button", { type: "button", cls: "tzs-sent-btn", text: "🔎 Citation Chaser" });
     chaseBtn.addEventListener("click", () => this.plugin.openCommandCenter("hygiene", "chaser"));
     const demoAuditBtn = footRow.createEl("button", {
@@ -25334,6 +25870,207 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     this.refreshWorkspaceViews();
     new Notice(`Imported ${wbRes.count || 1} item(s) into Zotero.`);
     return wbRes;
+  }
+
+  getActiveStudyFrontierSeeds() {
+    try {
+      if (typeof sentinel.extractFrontierSeedsFromObjectives !== "function") return [];
+      const tpt = this.app && this.app.plugins && this.app.plugins.plugins && this.app.plugins.plugins["taxonomy-pdf-triage"];
+      if (!tpt || typeof tpt.getCommandCenterWorkspaceState !== "function") return [];
+      const ws = tpt.getCommandCenterWorkspaceState() || {};
+      return sentinel.extractFrontierSeedsFromObjectives(ws.objectives || []);
+    } catch (_err) {
+      return [];
+    }
+  }
+
+  async resolveOpenAlexWorkForRow(seedRow) {
+    if (!seedRow || typeof sentinel.buildOpenAlexResolveWorkUrl !== "function") return null;
+    const mailto = String((this.settings && this.settings.sentinelMailto) || "").trim();
+    const url = sentinel.buildOpenAlexResolveWorkUrl(seedRow, { mailto });
+    if (!url) return null;
+    const res = await requestUrl({ url, method: "GET", headers: { Accept: "application/json" } });
+    const json = res.json || JSON.parse(res.text || "{}");
+    const w = Array.isArray(json.results) ? (json.results[0] || null) : json;
+    if (!w || typeof w !== "object") return null;
+    const openAlexId = sentinel.normalizeOpenAlexWorkId(w.id);
+    if (!openAlexId) return null;
+    return {
+      openAlexId,
+      title: String(w.display_name || w.title || seedRow.title || "").trim(),
+      citedByCount: typeof w.cited_by_count === "number" ? w.cited_by_count : 0,
+    };
+  }
+
+  async ensureFrontierCollectionKey(libraryScope, inboxName) {
+    const scope = core.getLibraryScope(libraryScope || "users/0").apiPath;
+    const targetName = String(inboxName || "_Frontier_Inbox").trim() || "_Frontier_Inbox";
+    const targetLow = targetName.toLowerCase();
+    const existing = (this.getAllIndexedCollections() || []).find(
+      (c) => c && c.libraryScope === scope && String(c.name || "").trim().toLowerCase() === targetLow
+    );
+    if (existing && existing.key) {
+      return { key: String(existing.key).toUpperCase(), name: existing.name || targetName };
+    }
+    let created = null;
+    if (this.zoteroWriteBridgeOnline) {
+      const wbRes = await this.callLocalWriteBridge({
+        action: "create-collection",
+        libraryScope: scope,
+        name: targetName,
+      });
+      if (wbRes && wbRes.ok && wbRes.key) {
+        created = wbRes.collection || {
+          key: wbRes.key,
+          version: wbRes.version || 0,
+          data: { key: wbRes.key, version: wbRes.version || 0, name: targetName, parentCollection: false },
+        };
+      }
+    }
+    const webScope = this.resolveWebApiScope(scope);
+    if (!created && this.getApiKey() && webScope) {
+      const url = core.buildWebApiUrl(webScope, "collections", null);
+      const res = await httpRequest({
+        url,
+        method: "POST",
+        headers: core.getWebHeaders(this.getApiKey()),
+        contentType: "application/json",
+        body: JSON.stringify([{ name: targetName, parentCollection: false }]),
+      });
+      if (res.status >= 200 && res.status < 300 && res.json && res.json.successful && res.json.successful["0"]) {
+        created = res.json.successful["0"];
+      }
+    }
+    if (!created) return { key: "", name: "" };
+    const cKey = String((created.data && created.data.key) || created.key || "").toUpperCase();
+    const lib = this.getIndexedLibraries().find((l) => l.apiPath === scope || (webScope && l.apiPath === webScope));
+    if (lib) {
+      if (!Array.isArray(lib.collections)) lib.collections = [];
+      lib.collections.push(created);
+    }
+    return { key: cKey, name: targetName };
+  }
+
+  async importFrontierCandidateToZotero(cand, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const scope = core.getLibraryScope(o.libraryScope || "users/0").apiPath;
+    if (!cand || !this.isLibraryScopeEditable(scope)) return null;
+
+    let colKey = "";
+    let colName = "My Library";
+    const mode = String(o.targetMode || "inbox");
+    if (mode === "inbox") {
+      const inbox = await this.ensureFrontierCollectionKey(scope, "_Frontier_Inbox");
+      if (inbox && inbox.key) {
+        colKey = inbox.key;
+        colName = inbox.name || "_Frontier_Inbox";
+      }
+    } else if (mode === "active" && o.activeCollectionKey) {
+      colKey = String(o.activeCollectionKey).toUpperCase();
+      const hit = (this.getAllIndexedCollections() || []).find((c) => c && c.libraryScope === scope && String(c.key).toUpperCase() === colKey);
+      colName = (hit && hit.name) || colKey;
+    } else if (mode.indexOf("col:") === 0) {
+      colKey = String(mode.slice(4)).toUpperCase();
+      const hit = (this.getAllIndexedCollections() || []).find((c) => c && c.libraryScope === scope && String(c.key).toUpperCase() === colKey);
+      colName = (hit && hit.name) || colKey;
+    }
+
+    const extraTags = [];
+    if (o.studyTag) extraTags.push(String(o.studyTag));
+    const plan = sentinel.planZoteroImportItem(cand, {
+      via: "living-frontier",
+      applyApa7Title: Boolean(o.applyApa7Title),
+      extraProperNouns: String((this.settings && this.settings.sentinelExtraProperNouns) || ""),
+      extraTags,
+      linkDcRelation: false,
+    });
+
+    const created = await this.createBibliographicItem(scope, {
+      itemType: plan.itemType,
+      fields: plan.fields,
+      creators: plan.creators,
+      collections: colKey ? [colKey] : [],
+      tags: plan.tags,
+    });
+    if (!created) return null;
+    const itemKey = String((created.data && created.data.key) || created.key || "").toUpperCase();
+
+    let oaPdfUrl = plan.oaPdfUrl || "";
+    let oaSource = plan.oaSource || "OpenAlex";
+    if (o.attachOaPdf !== false && !oaPdfUrl && plan.fields && plan.fields.DOI) {
+      const mailto = String((this.settings && this.settings.sentinelMailto) || "").trim();
+      const upUrl = mailto ? sentinel.buildUnpaywallLookupUrl(plan.fields.DOI, mailto) : "";
+      if (upUrl) {
+        try {
+          const upRes = await requestUrl({ url: upUrl, method: "GET", headers: { Accept: "application/json" } });
+          const upJson = upRes.json || JSON.parse(upRes.text || "{}");
+          const foundPdf = sentinel.extractUnpaywallPdfUrl(upJson);
+          if (foundPdf) {
+            oaPdfUrl = foundPdf;
+            oaSource = "Unpaywall";
+          }
+        } catch (_err) {}
+      }
+    }
+
+    let attachedPdf = false;
+    if (o.attachOaPdf !== false && /^https:\/\//i.test(oaPdfUrl) && this.zoteroWriteBridgeOnline && itemKey) {
+      try {
+        const attRes = await this.callLocalWriteBridge({
+          action: "attach-file",
+          libraryScope: scope,
+          parentKey: itemKey,
+          sourceUrl: oaPdfUrl,
+          title: "Open-Access PDF (" + oaSource + ")",
+          contentType: "application/pdf",
+        });
+        attachedPdf = Boolean(attRes && attRes.ok);
+      } catch (_err) {}
+    }
+
+    if (!o.quiet) {
+      await this.syncNow({ quiet: true });
+      this.invalidateMatrixCache();
+      this._unifiedHygieneCache = null;
+      this.refreshWorkspaceViews();
+    }
+
+    return {
+      key: itemKey,
+      libraryScope: scope,
+      collectionKey: colKey,
+      collectionName: colName,
+      attachedPdf,
+    };
+  }
+
+  async saveFrontierDigestVaultNote(markdownText, label, srcEl) {
+    const md = String(markdownText || "").trim();
+    if (!md) return null;
+    const baseFolder = String((this.settings && this.settings.literatureFolder) || "_Literature_Notes")
+      .replace(/^\/+|\/+$/g, "") || "_Literature_Notes";
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const cleanSlug = String(label || "Frontier")
+      .replace(/[^A-Za-z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 36) || "Frontier";
+    if (!this.app.vault.getAbstractFileByPath(baseFolder)) {
+      try { await this.app.vault.createFolder(baseFolder); } catch (_err) {}
+    }
+    let relPath = `${baseFolder}/Frontier_Digest_${dateStamp}_${cleanSlug}.md`;
+    const existing = this.app.vault.getAbstractFileByPath(relPath);
+    let fileObj = null;
+    if (existing instanceof TFile) {
+      await this.app.vault.modify(existing, md + "\n");
+      fileObj = existing;
+    } else {
+      fileObj = await this.app.vault.create(relPath, md + "\n");
+    }
+    if (fileObj) {
+      await this.openFileInObsidianPane(fileObj, "tab", srcEl);
+      this.showNotice("Saved Living Frontier Digest to " + relPath, 2800, srcEl);
+    }
+    return fileObj;
   }
 
   openAddToLibraryModal(opts) {

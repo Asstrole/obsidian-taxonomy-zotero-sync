@@ -218,7 +218,7 @@ test("buildOpenAlexFrontierUrl and formatFrontierDigestMD produce valid Markdown
 });
 
 test("Citation Chaser helpers parse refs, build bare lookup URLs, normalize candidates, and plan imports", () => {
-  assert.equal(sentinel.CORE_VERSION, "1.1.0");
+  assert.equal(sentinel.CORE_VERSION, "1.2.0");
 
   const parsedDoi = sentinel.parseSelectedReferenceText(
     "[14] Newman, G. E., & Bloom, P. (2012). Art and authen-\nticity: The importance of originals in judgments of value. doi:10.1037/a0026035."
@@ -332,4 +332,69 @@ test("W2-FA-51: APA 7 sentence-case preserves Unicode accented initials, LaTeX m
   const accentedCaps = sentinel.toApa7SentenceCase("ÜBER DIE ÄSTHETIK: EIN BEITRAG");
   assert.ok(accentedCaps.issues.includes("all-caps"));
   assert.equal(accentedCaps.proposed, "Über die ästhetik: Ein beitrag");
+});
+
+test("Living Frontier v1.2 helpers reconstruct abstracts, filter/deduplicate OpenAlex noise, match library items, and seed queries", () => {
+  const abs = sentinel.reconstructOpenAlexAbstract({
+    "Abstract:": [0],
+    Perceived: [1],
+    authenticity: [2, 7],
+    shapes: [3],
+    collector: [4],
+    valuation: [5],
+    and: [6],
+    judgments: [8],
+  });
+  assert.equal(abs, "Perceived authenticity shapes collector valuation and authenticity judgments");
+
+  const filteredUrl = sentinel.buildOpenAlexFrontierUrl("NFT authenticity", {
+    days: 90,
+    peerReviewedOnly: true,
+    oaOnly: true,
+    citesWorkId: "https://openalex.org/W2123456789",
+    sort: "cited",
+    perPage: 25,
+  });
+  assert.match(filteredUrl, /primary_location\.source\.type:journal/);
+  assert.match(filteredUrl, /is_oa:true/);
+  assert.match(filteredUrl, /cites:W2123456789/);
+  assert.match(filteredUrl, /sort=cited_by_count:desc/);
+
+  const normalized = sentinel.normalizeFrontierResults(
+    [
+      {
+        id: "https://openalex.org/W1001",
+        display_name: "A Library on a Piece of Paper: Folding and Signed Spurts",
+        type: "preprint",
+        publication_year: 2026,
+        doi: "https://doi.org/10.5281/zenodo.25584798",
+        cited_by_count: 0,
+        authorships: [{ author: { display_name: "Larry Brunken" } }],
+        primary_location: { source: { display_name: "Zenodo", type: "repository" } },
+      },
+      {
+        id: "https://openalex.org/W1002",
+        display_name: "A Library on a Piece of Paper: folding and signed spurts",
+        type: "preprint",
+        publication_year: 2026,
+        doi: "https://doi.org/10.5281/zenodo.25584855",
+        cited_by_count: 2,
+        authorships: [{ author: { display_name: "Larry Brunken" } }],
+        primary_location: { source: { display_name: "Zenodo", type: "repository" } },
+        best_oa_location: { pdf_url: "https://zenodo.org/records/25584855/files/paper.pdf" },
+      },
+      {
+        id: "https://openalex.org/W1003",
+        display_name: "JOURNAL OF HUMANITIES AND SOCIAL STUDIES",
+        type: "article",
+        publication_year: 2026,
+        doi: "https://doi.org/10.48047/jhss",
+        authorships: [],
+        primary_location: { source: { display_name: "Journal of Humanities and Social Studies", type: "journal" } },
+      },
+    ],
+    { libraryItems: [] }
+  );
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0].openAlexId, "W1002");
 });

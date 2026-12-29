@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.6] - 2026-12-29
+
+- Upgraded `Hygiene → Living Frontier` to 1:1 interactive parity with Zotero `Library Sentinel` (`v1.3.5`): added reconstructed inline `▾ Abstract` previews, `Peer-Reviewed Journals Only` / `Open-Access Only` / `14d–All Time` / `Newest · Most Cited · Relevance` filters, Zenodo duplicate & paratext suppression, `✓ In Library` matching, `🎯 Study Seeds` from active Command Center objectives, forward `🔗 Cited By` snowballing, auto-created `📥 _Frontier_Inbox` staging collection selector, single & batch `+ Import Selected (N)` Zotero intake (with automatic Open-Access PDF attachment via Local Write Bridge + Unpaywall fallback + APA 7 title normalization), `Save Digest Note (.md)`, and 1-click post-import `Select in Desk` / `+ Literature Note` / `Open PDF` / `🧠 Research Radar` handoffs.
+
 ## [1.18.5] - 2026-12-29
 
 - Fixed `Zotero Desk` header folder chip reading `settings.literatureFolder` (`_Literature_Notes/`) so clicking the header path chip reveals and flash-highlights your configured Literature Notes folder directly in Obsidian's File Explorer.

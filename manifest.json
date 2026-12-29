@@ -1,7 +1,7 @@
 {
   "id": "taxonomy-zotero-sync",
   "name": "Zotero Desk",
-  "version": "1.18.5",
+  "version": "1.18.6",
   "minAppVersion": "1.5.0",
   "description": "Direct Zotero 7–11 Local HTTP API sync with anti-overwrite literature notes, 9-slot color taxonomy mapping, instant annotation search, PDF hover loupe, dual-PDF dialectical pairs, and E-Ink PDF import.",
   "author": "Asstrole",

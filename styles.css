@@ -9044,6 +9044,164 @@ body.theme-light .tzs-prov-lamp.is-bad .tzs-prov-lamp-val { color: #b91c1c; }
   border-radius: 3px;
 }
 
+/* ── Living Frontier Interactive Discovery Workspace ─────────────────────── */
+
+.tzs-frontier-panel,
+.tzs-frontier-card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.tzs-frontier-card.is-owned {
+  border-left: 2.5px solid rgba(16, 185, 129, 0.78);
+}
+
+.tzs-frontier-kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tzs-muted, var(--text-muted));
+}
+
+.tzs-frontier-seed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--tzs-border, var(--background-modifier-border));
+  background: rgba(15, 23, 42, 0.22);
+}
+
+body.theme-light .tzs-frontier-seed-row {
+  background: rgba(241, 245, 249, 0.85);
+}
+
+button.tzs-frontier-seed-pill:not(.clickable-icon) {
+  appearance: none;
+  padding: 2.5px 8px;
+  height: auto;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 184, 166, 0.42);
+  background: rgba(20, 184, 166, 0.11);
+  color: var(--tzs-text, var(--text-normal));
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  max-width: 260px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: none;
+}
+
+button.tzs-frontier-seed-pill:not(.clickable-icon):hover,
+button.tzs-frontier-seed-pill.is-active:not(.clickable-icon) {
+  border-color: rgba(20, 184, 166, 0.85);
+  background: rgba(20, 184, 166, 0.22);
+}
+
+button.tzs-frontier-seed-pill.is-forward:not(.clickable-icon) {
+  border-color: rgba(139, 92, 246, 0.48);
+  background: rgba(124, 58, 237, 0.13);
+}
+
+button.tzs-frontier-seed-pill.is-forward:not(.clickable-icon):hover {
+  border-color: rgba(167, 139, 250, 0.86);
+  background: rgba(124, 58, 237, 0.24);
+}
+
+button.tzs-frontier-cites-chip:not(.clickable-icon) {
+  appearance: none;
+  padding: 2.5px 9px;
+  height: auto;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--tzs-text, var(--text-normal));
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.tzs-frontier-dest-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(20, 184, 166, 0.28);
+  background: rgba(15, 23, 42, 0.24);
+}
+
+body.theme-light .tzs-frontier-dest-bar {
+  background: rgba(241, 245, 249, 0.9);
+}
+
+.tzs-frontier-check-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--tzs-text, var(--text-normal));
+  cursor: pointer;
+}
+
+.tzs-frontier-cb {
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tzs-frontier-title {
+  font-size: 12.8px;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+
+.tzs-frontier-meta {
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.tzs-frontier-abstract {
+  margin-top: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--tzs-border, var(--background-modifier-border));
+  border-left: 2.5px solid rgba(139, 92, 246, 0.72);
+  background: rgba(15, 23, 42, 0.26);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--tzs-text, var(--text-normal));
+  overflow-wrap: anywhere;
+}
+
+body.theme-light .tzs-frontier-abstract {
+  background: rgba(248, 250, 252, 0.95);
+}
+
+.tzs-frontier-pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--tzs-border, var(--background-modifier-border));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+  overflow-x: hidden;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .tzs-hygiene-upgrade-box {
   display: flex;
   flex-direction: column;
