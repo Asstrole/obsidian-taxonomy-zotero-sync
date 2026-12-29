@@ -1,6 +1,6 @@
 {
   "name": "obsidian-taxonomy-zotero-sync",
-  "version": "1.18.2",
+  "version": "1.18.3",
   "description": "Direct Zotero 7–11 Local HTTP API sync with anti-overwrite literature notes, 9-slot color taxonomy mapping, instant annotation search, PDF hover loupe, dual-PDF dialectical pairs, and E-Ink PDF import.",
   "main": "main.js",
   "repository": {

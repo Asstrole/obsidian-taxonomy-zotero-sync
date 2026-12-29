@@ -1039,7 +1039,7 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
   });
 
   it("1.10.3 SUITE_COMPANION_DEFS and getInstalledSuiteCompanions filter cleanly in monotonic L0..L5 stage order with Taxonomy Triage naming", () => {
-    assert.equal(core.PLUGIN_VERSION, "1.18.2");
+    assert.equal(core.PLUGIN_VERSION, "1.18.3");
     assert.equal(core.SUITE_COMPANION_DEFS.length, 10);
     assert.deepEqual(core.getInstalledSuiteCompanions(null), []);
     assert.deepEqual(core.getInstalledSuiteCompanions({}), []);
