@@ -6707,26 +6707,110 @@
   function computeInlineInspectorTriState(currentState, action) {
     const collapsed = Boolean(currentState && currentState.collapsed);
     const expandSide = currentState && currentState.expandSide === "right" ? "right" : "left";
+    const splitRight = Boolean(currentState && currentState.splitRight);
+    const fullDocked = Boolean(currentState && currentState.fullDocked);
     const act = String(action || "").trim().toLowerCase();
+
     if (act === "left") {
-      if (!collapsed && expandSide === "left") {
-        return { collapsed: true, expandSide: "left", activeSide: "" };
+      if (!collapsed && !splitRight && !fullDocked) {
+        return {
+          mode: "collapsed",
+          collapsed: true,
+          expandSide: "left",
+          splitRight: false,
+          fullDocked: false,
+          activeSide: "",
+        };
       }
-      return { collapsed: false, expandSide: "left", activeSide: "left" };
+      return {
+        mode: "inline-left",
+        collapsed: false,
+        expandSide: "left",
+        splitRight: false,
+        fullDocked: false,
+        activeSide: "left",
+      };
     }
+
     if (act === "right") {
-      if (!collapsed && expandSide === "right") {
-        return { collapsed: true, expandSide: "right", activeSide: "" };
+      if (splitRight && !fullDocked) {
+        return {
+          mode: "collapsed",
+          collapsed: true,
+          expandSide: "right",
+          splitRight: false,
+          fullDocked: false,
+          activeSide: "",
+        };
       }
-      return { collapsed: false, expandSide: "right", activeSide: "right" };
+      return {
+        mode: "split-right",
+        collapsed: true,
+        expandSide: "right",
+        splitRight: true,
+        fullDocked: false,
+        activeSide: "right",
+      };
     }
+
+    if (act === "dock") {
+      return {
+        mode: "full-docked",
+        collapsed: true,
+        expandSide,
+        splitRight: false,
+        fullDocked: true,
+        activeSide: "dock",
+      };
+    }
+
     if (act === "expand") {
-      return { collapsed: false, expandSide, activeSide: expandSide };
+      if (expandSide === "right") {
+        return {
+          mode: "split-right",
+          collapsed: true,
+          expandSide: "right",
+          splitRight: true,
+          fullDocked: false,
+          activeSide: "right",
+        };
+      }
+      return {
+        mode: "inline-left",
+        collapsed: false,
+        expandSide: "left",
+        splitRight: false,
+        fullDocked: false,
+        activeSide: "left",
+      };
     }
+
     if (act === "collapse") {
-      return { collapsed: true, expandSide, activeSide: "" };
+      return {
+        mode: "collapsed",
+        collapsed: true,
+        expandSide,
+        splitRight: false,
+        fullDocked: false,
+        activeSide: "",
+      };
     }
-    return { collapsed, expandSide, activeSide: collapsed ? "" : expandSide };
+
+    const activeSide = fullDocked
+      ? "dock"
+      : splitRight
+      ? "right"
+      : !collapsed
+      ? "left"
+      : "";
+    const mode = fullDocked
+      ? "full-docked"
+      : splitRight
+      ? "split-right"
+      : !collapsed
+      ? "inline-left"
+      : "collapsed";
+    return { mode, collapsed, expandSide, splitRight, fullDocked, activeSide };
   }
 
   return {

@@ -1984,33 +1984,93 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(dualSpaceOnly, "Compare <path> <path>");
   });
 
-  it("computes 3-mode built-in Zotero Desk Inspector rail transitions (open-left, open-right, collapse, flip)", () => {
-    // Collapsed -> click left opens left
-    let st = core.computeInlineInspectorTriState({ collapsed: true, expandSide: "left" }, "left");
-    assert.deepEqual(st, { collapsed: false, expandSide: "left", activeSide: "left" });
+  it("computes 3-mode built-in Zotero Desk Inspector rail transitions (open-left, split-right into Right Sidebar, collapse, full-dock)", () => {
+    // Collapsed -> click left opens inline-left inside Zotero Desk
+    let st = core.computeInlineInspectorTriState({ collapsed: true, expandSide: "left", splitRight: false }, "left");
+    assert.deepEqual(st, {
+      mode: "inline-left",
+      collapsed: false,
+      expandSide: "left",
+      splitRight: false,
+      fullDocked: false,
+      activeSide: "left",
+    });
 
-    // Open-left -> click left again collapses back into rail (preserving preferred side)
+    // Inline-left -> click left again collapses back into Icon Bar
     st = core.computeInlineInspectorTriState(st, "left");
-    assert.deepEqual(st, { collapsed: true, expandSide: "left", activeSide: "" });
+    assert.deepEqual(st, {
+      mode: "collapsed",
+      collapsed: true,
+      expandSide: "left",
+      splitRight: false,
+      fullDocked: false,
+      activeSide: "",
+    });
 
-    // Collapsed -> click right opens to the right of the icon rail
+    // Collapsed -> click right keeps Icon Bar inline (collapsed: true) and slides Info Content into Right Sidebar (splitRight: true)
     st = core.computeInlineInspectorTriState(st, "right");
-    assert.deepEqual(st, { collapsed: false, expandSide: "right", activeSide: "right" });
+    assert.deepEqual(st, {
+      mode: "split-right",
+      collapsed: true,
+      expandSide: "right",
+      splitRight: true,
+      fullDocked: false,
+      activeSide: "right",
+    });
 
-    // Open-right -> click left flips in-place to open-left without collapsing first
+    // Split-right -> click left retracts Right-Sidebar Info Content and opens inline-left
     st = core.computeInlineInspectorTriState(st, "left");
-    assert.deepEqual(st, { collapsed: false, expandSide: "left", activeSide: "left" });
+    assert.deepEqual(st, {
+      mode: "inline-left",
+      collapsed: false,
+      expandSide: "left",
+      splitRight: false,
+      fullDocked: false,
+      activeSide: "left",
+    });
 
-    // Open-left -> click right flips in-place to open-right
+    // Inline-left -> click right closes inline-left and slides Info Content into Right Sidebar
     st = core.computeInlineInspectorTriState(st, "right");
-    assert.deepEqual(st, { collapsed: false, expandSide: "right", activeSide: "right" });
+    assert.deepEqual(st, {
+      mode: "split-right",
+      collapsed: true,
+      expandSide: "right",
+      splitRight: true,
+      fullDocked: false,
+      activeSide: "right",
+    });
 
-    // Open-right -> click right again collapses back into rail (remembering right preference)
+    // Split-right -> click right again retracts Info Content back into Icon Bar (remembering right preference)
     st = core.computeInlineInspectorTriState(st, "right");
-    assert.deepEqual(st, { collapsed: true, expandSide: "right", activeSide: "" });
+    assert.deepEqual(st, {
+      mode: "collapsed",
+      collapsed: true,
+      expandSide: "right",
+      splitRight: false,
+      fullDocked: false,
+      activeSide: "",
+    });
 
-    // Clicking a section icon while collapsed expands in the remembered preferred direction ("right")
+    // Clicking a section icon while collapsed with remembered "right" slides Info Content into Right Sidebar
     st = core.computeInlineInspectorTriState(st, "expand");
-    assert.deepEqual(st, { collapsed: false, expandSide: "right", activeSide: "right" });
+    assert.deepEqual(st, {
+      mode: "split-right",
+      collapsed: true,
+      expandSide: "right",
+      splitRight: true,
+      fullDocked: false,
+      activeSide: "right",
+    });
+
+    // Clicking dock moves both Icon Bar and Info Content fully to Right Sidebar
+    st = core.computeInlineInspectorTriState(st, "dock");
+    assert.deepEqual(st, {
+      mode: "full-docked",
+      collapsed: true,
+      expandSide: "right",
+      splitRight: false,
+      fullDocked: true,
+      activeSide: "dock",
+    });
   });
 });
