@@ -10628,18 +10628,142 @@ class TaxonomyZoteroSyncView extends ItemView {
       }
 
       if (s.rightPaneCollapsed) {
-        const rail = threePane.createDiv({ cls: "tzs-cc-collapsed-drawer" });
+        const rail = threePane.createDiv({ cls: "tzs-cc-collapsed-drawer is-inspector-icon-rail" });
         setObsTip(rail, "Expand Item Inspector Drawer");
-        const expBtn = rail.createEl("button", { cls: "tzs-cc-drawer-expand-btn", text: "‹" });
+        const expBtn = rail.createEl("button", { type: "button", cls: "tzs-cc-drawer-expand-btn", text: "‹" });
         setObsTip(expBtn, "Expand Item Inspector Drawer");
         const expandRight = async () => {
           s.rightPaneCollapsed = false;
           await this.plugin.saveSettings();
           this.render();
         };
-        expBtn.addEventListener("click", (ev) => { ev.stopPropagation(); expandRight(); });
-        rail.createDiv({ cls: "tzs-cc-drawer-vlabel", text: "INSPECTOR (" + itemAnns.length + ")" });
-        rail.addEventListener("click", expandRight);
+        expBtn.addEventListener("click", (ev) => { ev.stopPropagation(); void expandRight(); });
+
+        if (!this.inspectorState || typeof this.inspectorState !== "object") {
+          this.inspectorState = getInspectorStateDefaults();
+        }
+        const iState = this.inspectorState;
+        if (!iState.collapsedSections || typeof iState.collapsedSections !== "object") {
+          iState.collapsedSections = {};
+        }
+
+        const cChildren = selectedItem && Array.isArray(selectedItem.children) ? selectedItem.children : [];
+        const cAttCount = cChildren.filter((c) => c.subType !== "note").length;
+        const cAllNotes = this.plugin.getAllZoteroNotes();
+        const cItemNotes = selectedItem ? cAllNotes.filter((n) => n.parentItemId === selectedItem.id).length : 0;
+        const cVaultMdNotes = cChildren.filter((c) => c.subType === "vault" && c.badge && c.badge.kind === "md" && c.vaultPath).length;
+        const cTotalNotes = cItemNotes + cVaultMdNotes;
+        const cAllRows = selectedItem ? this.plugin.getSyncMatrixRows() : [];
+        const cRelatedCount = selectedItem ? core.resolveRelatedItems(selectedItem, cAllRows).length : 0;
+        const cColCount = selectedItem && Array.isArray(selectedItem.collectionNames) ? selectedItem.collectionNames.length : 0;
+        const cTagCount = selectedItem && Array.isArray(selectedItem.tags) ? selectedItem.tags.length : 0;
+
+        const appendCollapsedPip = (btn, n) => {
+          if (!n || n <= 0) return;
+          btn.createSpan({ cls: "tzs-rail-pip", text: n > 99 ? "99+" : String(n) });
+        };
+
+        rail.createDiv({ cls: "tzs-sidenav-sep" });
+
+        const collapsedSpecs = [
+          { id: "info", icon: "info", cls: "is-rail-info", tip: "Open Inspector → Info", count: 0 },
+          { id: "abstract", icon: "align-left", cls: "is-rail-abstract", tip: "Open Inspector → Abstract", count: 0 },
+          { id: "attachments", icon: "paperclip", cls: "is-rail-attachments", tip: "Open Inspector → Attachments (" + cAttCount + ")", count: cAttCount },
+          { id: "collections", icon: "library", cls: "is-rail-collections", tip: "Open Inspector → Libraries & Collections (" + cColCount + ")", count: cColCount },
+          { id: "tags", icon: "tag", cls: "is-rail-tags", tip: "Open Inspector → Tags (" + cTagCount + ")", count: cTagCount },
+          { id: "related", icon: "link-2", cls: "is-rail-related", tip: "Open Inspector → Related (" + cRelatedCount + ")", count: cRelatedCount },
+          { id: "annotations", icon: "highlighter", cls: "is-rail-annotations", tip: "Open Inspector → Annotations (" + itemAnns.length + ")", count: itemAnns.length },
+        ];
+
+        for (let i = 0; i < collapsedSpecs.length; i++) {
+          const sp = collapsedSpecs[i];
+          const rb = rail.createEl("button", { type: "button", cls: "tzs-sidenav-btn " + sp.cls });
+          applyIcon(rb, sp.icon, sp.tip[0]);
+          appendCollapsedPip(rb, sp.count);
+          setObsTip(rb, sp.tip);
+          if (iState.mode === "details" && iState.activeSection === sp.id) {
+            rb.addClass("is-active");
+          }
+          rb.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            destroyInspectorNoteEditor(this, this.plugin);
+            iState.mode = "details";
+            iState.readingNote = null;
+            iState.activeSection = sp.id;
+            iState.collapsedSections[sp.id] = false;
+            iState.pendingScrollToSection = sp.id;
+            const hadSub = Boolean(this.plugin.browserState && this.plugin.browserState.selectedSubItemKey !== null);
+            if (this.plugin.browserState) this.plugin.browserState.selectedSubItemKey = null;
+            void (async () => {
+              await expandRight();
+              if (hadSub && typeof this.plugin.refreshSyncViews === "function") this.plugin.refreshSyncViews();
+            })();
+          });
+        }
+
+        rail.createDiv({ cls: "tzs-sidenav-sep" });
+
+        const notesBtn = rail.createEl("button", { type: "button", cls: "tzs-sidenav-btn is-rail-notes" });
+        applyIcon(notesBtn, "sticky-note", "N");
+        appendCollapsedPip(notesBtn, cTotalNotes);
+        setObsTip(notesBtn, "Open Inspector → Notes (" + cTotalNotes + " item · " + cAllNotes.length + " library)");
+        if (iState.mode === "notes") notesBtn.addClass("is-active");
+        notesBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          destroyInspectorNoteEditor(this, this.plugin);
+          iState.mode = "notes";
+          iState.readingNote = null;
+          const hadSub = Boolean(this.plugin.browserState && this.plugin.browserState.selectedSubItemKey !== null);
+          if (this.plugin.browserState) this.plugin.browserState.selectedSubItemKey = null;
+          void (async () => {
+            await expandRight();
+            if (hadSub && typeof this.plugin.refreshSyncViews === "function") this.plugin.refreshSyncViews();
+          })();
+        });
+
+        const installedCompanions = core.getInstalledSuiteCompanions(
+          this.plugin.app && this.plugin.app.plugins && this.plugin.app.plugins.plugins
+        );
+        if (installedCompanions.length > 0) {
+          rail.createDiv({ cls: "tzs-sidenav-sep" });
+          for (let i = 0; i < installedCompanions.length; i++) {
+            const comp = installedCompanions[i];
+            const cb = rail.createEl("button", { type: "button", cls: "tzs-sidenav-btn " + comp.railCls });
+            cb.dataset.suiteTarget = comp.target;
+            const useEmbeddedProv = comp.target === "citation-provenance" && ((this.plugin.settings && this.plugin.settings.embeddedProvenanceDrawer) || "top") !== "off";
+            if (useEmbeddedProv) {
+              const provTip = "Open Inspector → L4 Citation Provenance Drawer (Shift+Click for split pane)";
+              cb.setAttribute("aria-label", provTip);
+              applyIcon(cb, comp.icon, comp.label[0]);
+              setObsTip(cb, provTip);
+              cb.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                if (ev && ev.shiftKey) {
+                  this.plugin.openSuiteCompanion(comp.target, selectedItem, cb);
+                  return;
+                }
+                destroyInspectorNoteEditor(this, this.plugin);
+                iState.provDrawerOpen = true;
+                this.plugin.settings.embeddedProvenanceExpanded = true;
+                iState.mode = "details";
+                iState.readingNote = null;
+                iState.activeSection = "info";
+                iState.pendingScrollToSection = "info";
+                void expandRight();
+              });
+            } else {
+              cb.setAttribute("aria-label", comp.tip);
+              applyIcon(cb, comp.icon, comp.label[0]);
+              setObsTip(cb, comp.tip);
+              cb.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                this.plugin.openSuiteCompanion(comp.target, selectedItem, cb);
+              });
+            }
+          }
+        }
+
+        rail.addEventListener("click", () => { void expandRight(); });
       } else {
         const drawer = threePane.createDiv({ cls: "tzs-cc-studio-pane tzs-right-pane" });
         const dHead = drawer.createDiv({ cls: "tzs-cc-studio-head is-inspector-bar" });

@@ -908,6 +908,27 @@ body.theme-light .tzs-sidebar-pane .tzs-cc-pill-group button.tzs-cc-pill.is-acti
   transition: border-color 0.12s ease;
 }
 
+.tzs-cc-collapsed-drawer.is-inspector-icon-rail {
+  gap: 3.5px;
+  padding: 6px 3px;
+  background: rgba(2, 6, 23, 0.42);
+  overflow-y: auto;
+  scrollbar-width: none;
+  box-sizing: border-box;
+}
+
+body .tzs-cc-root .tzs-cc-collapsed-drawer.is-inspector-icon-rail::-webkit-scrollbar,
+body.styled-scrollbars .tzs-cc-root .tzs-cc-collapsed-drawer.is-inspector-icon-rail::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+body.theme-light .tzs-cc-collapsed-drawer.is-inspector-icon-rail,
+.tzs-cc-root[data-tzs-theme="light"] .tzs-cc-collapsed-drawer.is-inspector-icon-rail {
+  background: #f1f5f9;
+}
+
 .tzs-cc-collapsed-drawer:hover {
   border-color: var(--tzs-accent);
 }
