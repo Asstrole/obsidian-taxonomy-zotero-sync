@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.4] - 2026-12-29
+
+- Added 3-mode `[‹] [›] [◧]` inline Inspector Icon Rail (open-left inline, split-right sliding Info Content into Right Sidebar while keeping the Icon Bar centered, and full auto-top Right-Sidebar dock), 3-tier rail icon grouping (`[built in]` → `[apps]` → `[sidebar apps]`), `Visual Preview` nested inside `Attachments`, compact header default, `.mod-top` frameless window-controls clearance, and suite-wide calibrated Aporia Violet scrollbars.
+
 ## [1.18.3] - 2026-12-29
 
 - Host-window focus activation on incoming Zotero Desktop → Obsidian `obsidian://aporia-atelier` deep links (`pipeline-guide-ui.js` v9).

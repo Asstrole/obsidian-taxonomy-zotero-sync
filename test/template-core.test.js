@@ -306,7 +306,7 @@ describe("Zotero Desk 1.15.0 — Visual Import Template Engine", () => {
     const soloFm = standalone.buildTemplateFrontmatter(sample.item, standalone.BUILTIN_IMPORT_PRESETS[0], {
       library: "users/0",
     });
-    assert.equal(soloFm.tzs_version, "1.18.3");
+    assert.equal(soloFm.tzs_version, "1.18.4");
     assert.equal(standalone.validateCustomTemplateText("<!-- TNT_SYNC_START -->\n{{annotations}}\n<!-- TNT_SYNC_END -->").hasSyncFences, true);
 
     const soloNote = standalone.renderLiteratureNoteWithTemplate(
@@ -316,7 +316,7 @@ describe("Zotero Desk 1.15.0 — Visual Import Template Engine", () => {
       sample.childNotes,
       { library: "users/0", attachmentKey: sample.attachmentKey }
     );
-    assert.ok(soloNote.includes('tzs_version: "1.18.3"'));
+    assert.ok(soloNote.includes('tzs_version: "1.18.4"'));
     assert.ok(soloNote.includes("<!-- TNT_SYNC_START -->"));
   });
 });
