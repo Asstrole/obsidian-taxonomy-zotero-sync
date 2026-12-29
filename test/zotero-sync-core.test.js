@@ -1983,4 +1983,34 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     );
     assert.equal(dualSpaceOnly, "Compare <path> <path>");
   });
+
+  it("computes 3-mode built-in Zotero Desk Inspector rail transitions (open-left, open-right, collapse, flip)", () => {
+    // Collapsed -> click left opens left
+    let st = core.computeInlineInspectorTriState({ collapsed: true, expandSide: "left" }, "left");
+    assert.deepEqual(st, { collapsed: false, expandSide: "left", activeSide: "left" });
+
+    // Open-left -> click left again collapses back into rail (preserving preferred side)
+    st = core.computeInlineInspectorTriState(st, "left");
+    assert.deepEqual(st, { collapsed: true, expandSide: "left", activeSide: "" });
+
+    // Collapsed -> click right opens to the right of the icon rail
+    st = core.computeInlineInspectorTriState(st, "right");
+    assert.deepEqual(st, { collapsed: false, expandSide: "right", activeSide: "right" });
+
+    // Open-right -> click left flips in-place to open-left without collapsing first
+    st = core.computeInlineInspectorTriState(st, "left");
+    assert.deepEqual(st, { collapsed: false, expandSide: "left", activeSide: "left" });
+
+    // Open-left -> click right flips in-place to open-right
+    st = core.computeInlineInspectorTriState(st, "right");
+    assert.deepEqual(st, { collapsed: false, expandSide: "right", activeSide: "right" });
+
+    // Open-right -> click right again collapses back into rail (remembering right preference)
+    st = core.computeInlineInspectorTriState(st, "right");
+    assert.deepEqual(st, { collapsed: true, expandSide: "right", activeSide: "" });
+
+    // Clicking a section icon while collapsed expands in the remembered preferred direction ("right")
+    st = core.computeInlineInspectorTriState(st, "expand");
+    assert.deepEqual(st, { collapsed: false, expandSide: "right", activeSide: "right" });
+  });
 });

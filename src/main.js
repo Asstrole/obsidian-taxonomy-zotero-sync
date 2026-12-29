@@ -32,6 +32,7 @@ const {
   finalizeOpenedSidebarLeaf,
   finalizeSidebarCompanionPlacement,
   toggleOrPrepareRightSidebarCompanion,
+  moveSidebarGroupToSplitIndex,
   pipeCore,
 } = require("./ui/pipeline-guide-ui.js");
 
@@ -147,6 +148,7 @@ const DEFAULT_SETTINGS = {
   rightPanePx: 320,
   leftPaneCollapsed: false,
   rightPaneCollapsed: false,
+  rightPaneExpandSide: "left", // "left" | "right"
   sortBy: "dateModified",
   sortDir: "desc",
   visibleColumns: Object.assign({}, DEFAULT_VISIBLE_COLUMNS),
@@ -5912,7 +5914,134 @@ function renderInteractiveSubItemPill(hostEl, children, isExpanded, annOrg, onTo
   return { el: btn, update: updatePillState };
 }
 
-function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh, hostView) {
+function mountInlineInspectorTriSvg(btnEl, kind) {
+  const doc = (btnEl && btnEl.ownerDocument) || (typeof document !== "undefined" ? document : null);
+  if (!doc || typeof doc.createElementNS !== "function") {
+    btnEl.textContent = kind === "left" ? "‹" : kind === "right" ? "›" : "◧";
+    return;
+  }
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 12 12");
+  svg.setAttribute("width", "11");
+  svg.setAttribute("height", "11");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("aria-hidden", "true");
+  if (kind === "left" || kind === "right") {
+    const poly = doc.createElementNS(ns, "polyline");
+    poly.setAttribute("points", kind === "left" ? "7.8 2.4 4.1 6 7.8 9.6" : "4.2 2.4 7.9 6 4.2 9.6");
+    poly.setAttribute("stroke", "currentColor");
+    poly.setAttribute("stroke-width", "1.75");
+    poly.setAttribute("stroke-linecap", "round");
+    poly.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(poly);
+  } else {
+    const frame = doc.createElementNS(ns, "rect");
+    frame.setAttribute("x", "1.35");
+    frame.setAttribute("y", "2");
+    frame.setAttribute("width", "9.3");
+    frame.setAttribute("height", "8");
+    frame.setAttribute("rx", "1.55");
+    frame.setAttribute("stroke", "currentColor");
+    frame.setAttribute("stroke-width", "1.35");
+    const divider = doc.createElementNS(ns, "line");
+    divider.setAttribute("x1", "7.1");
+    divider.setAttribute("y1", "2.2");
+    divider.setAttribute("x2", "7.1");
+    divider.setAttribute("y2", "9.8");
+    divider.setAttribute("stroke", "currentColor");
+    divider.setAttribute("stroke-width", "1.25");
+    const fillPane = doc.createElementNS(ns, "rect");
+    fillPane.setAttribute("x", "7.35");
+    fillPane.setAttribute("y", "2.55");
+    fillPane.setAttribute("width", "2.75");
+    fillPane.setAttribute("height", "6.9");
+    fillPane.setAttribute("rx", "0.65");
+    fillPane.setAttribute("fill", "currentColor");
+    fillPane.setAttribute("opacity", "0.38");
+    svg.appendChild(frame);
+    svg.appendChild(divider);
+    svg.appendChild(fillPane);
+  }
+  btnEl.appendChild(svg);
+}
+
+function renderInlineInspectorTriControlBar(railEl, opts) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const collapsed = Boolean(o.collapsed);
+  const expandSide = o.expandSide === "right" ? "right" : "left";
+  const isLeftActive = !collapsed && expandSide === "left";
+  const isRightActive = !collapsed && expandSide === "right";
+
+  const bar = railEl.createDiv({
+    cls: "tzs-rail-tri-bar",
+    attr: { role: "group", "aria-label": "Built-in Inspector open direction & right-sidebar dock controls" },
+  });
+
+  const leftTip = isLeftActive
+    ? "Collapse Inspector back into Icon Rail"
+    : collapsed
+    ? "Open Inspector to the Left (click again to collapse)"
+    : "Move Built-In Inspector to Open on the Left";
+  const leftBtn = bar.createEl("button", {
+    type: "button",
+    cls: "tzs-rail-tri-btn is-tri-left" + (isLeftActive ? " is-active" : ""),
+    attr: {
+      "aria-label": leftTip,
+      "aria-pressed": isLeftActive ? "true" : "false",
+      "data-rail-tri": "left",
+    },
+  });
+  mountInlineInspectorTriSvg(leftBtn, "left");
+  setObsTip(leftBtn, leftTip);
+  leftBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (typeof o.onToggleSide === "function") o.onToggleSide("left", ev);
+  });
+
+  const rightTip = isRightActive
+    ? "Collapse Inspector back into Icon Rail"
+    : collapsed
+    ? "Open Inspector to the Right (click again to collapse)"
+    : "Move Built-In Inspector to Open on the Right";
+  const rightBtn = bar.createEl("button", {
+    type: "button",
+    cls: "tzs-rail-tri-btn is-tri-right" + (isRightActive ? " is-active" : ""),
+    attr: {
+      "aria-label": rightTip,
+      "aria-pressed": isRightActive ? "true" : "false",
+      "data-rail-tri": "right",
+    },
+  });
+  mountInlineInspectorTriSvg(rightBtn, "right");
+  setObsTip(rightBtn, rightTip);
+  rightBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (typeof o.onToggleSide === "function") o.onToggleSide("right", ev);
+  });
+
+  const dockTip = "Dock Zotero Inspector to Top of Obsidian Right Sidebar";
+  const dockBtn = bar.createEl("button", {
+    type: "button",
+    cls: "tzs-rail-tri-btn is-tri-dock",
+    attr: {
+      "aria-label": dockTip,
+      "data-rail-tri": "dock",
+    },
+  });
+  mountInlineInspectorTriSvg(dockBtn, "dock");
+  setObsTip(dockBtn, dockTip);
+  dockBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (typeof o.onDockRight === "function") o.onDockRight(ev);
+  });
+
+  return bar;
+}
+
+function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh, hostView, opts) {
+  const bodyOpts = opts && typeof opts === "object" ? opts : {};
+  const externalRailEl = bodyOpts.externalRailEl || null;
   if (!state.collapsedSections || typeof state.collapsedSections !== "object") state.collapsedSections = {};
   if (!state.previewOpenAnnKeys) state.previewOpenAnnKeys = new Set();
   if (!state.mode) state.mode = "details";
@@ -5933,7 +6062,7 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
   hostEl.addClass("tzs-inspector-host");
   const shell = hostEl.createDiv({ cls: "tzs-inspector-shell" });
   const mainCol = shell.createDiv({ cls: "tzs-inspector-main" });
-  const rail = shell.createDiv({ cls: "tzs-sidenav-rail" });
+  const rail = externalRailEl || shell.createDiv({ cls: "tzs-sidenav-rail" });
 
   const itemAnns = selectedItem ? plugin.getAnnotationsForItem(selectedItem.libraryScope, selectedItem.key) : [];
   const childrenList = selectedItem && Array.isArray(selectedItem.children) ? selectedItem.children : [];
@@ -10658,37 +10787,79 @@ class TaxonomyZoteroSyncView extends ItemView {
 
     // ── Pane 3 (Right): Collapsible Item Inspector & Annotations Drawer ───
     if (!inspectorDocked) {
+      const expandSide = s.rightPaneExpandSide === "right" ? "right" : "left";
+      const applyInlineTriAction = async (act) => {
+        const next = core.computeInlineInspectorTriState(
+          { collapsed: Boolean(s.rightPaneCollapsed), expandSide },
+          act
+        );
+        s.rightPaneCollapsed = next.collapsed;
+        s.rightPaneExpandSide = next.expandSide;
+        await this.plugin.saveSettings();
+        this.render();
+      };
+      const dockInlineToRightSidebar = (ev) => {
+        void this.plugin.dockInspectorToRightSidebar({ forceStack: Boolean(ev && ev.shiftKey) });
+      };
+
       if (!s.rightPaneCollapsed) {
         const rResizer = threePane.createDiv({ cls: "tzs-cc-resizer" });
         setObsTip(rResizer, "Drag to resize Item Inspector · Double-click to reset");
-        this.bindPixelResizer(rResizer, threePane, "--tzs-right-px", 230, 520, 320, true, async (px) => {
+        this.bindPixelResizer(rResizer, threePane, "--tzs-right-px", 240, 540, 320, true, async (px) => {
           s.rightPanePx = px;
           await this.plugin.saveSettings();
         });
       }
 
       if (s.rightPaneCollapsed) {
-        const rail = threePane.createDiv({ cls: "tzs-cc-collapsed-drawer is-inspector-icon-rail" });
-        setObsTip(rail, "Expand Item Inspector Drawer");
-        const expBtn = rail.createEl("button", { type: "button", cls: "tzs-cc-drawer-expand-btn", text: "‹" });
-        setObsTip(expBtn, "Expand Item Inspector Drawer");
-        const expandRight = async () => {
-          s.rightPaneCollapsed = false;
-          await this.plugin.saveSettings();
-          this.render();
-        };
-        expBtn.addEventListener("click", (ev) => { ev.stopPropagation(); void expandRight(); });
+        const rail = threePane.createDiv({
+          cls: "tzs-cc-collapsed-drawer is-inspector-icon-rail is-inline-tri-rail",
+        });
+        renderInlineInspectorTriControlBar(rail, {
+          collapsed: true,
+          expandSide,
+          onToggleSide: (side) => { void applyInlineTriAction(side); },
+          onDockRight: dockInlineToRightSidebar,
+        });
+        const expandInPreferredSide = () => applyInlineTriAction("expand");
 
         if (!this.inspectorState || typeof this.inspectorState !== "object") {
           this.inspectorState = getInspectorStateDefaults();
         }
-        populateCollapsedInspectorRailIcons(this.plugin, this, rail, selectedItem, this.inspectorState, expandRight, {
-          horizontal: false,
-        });
-        rail.addEventListener("click", () => { void expandRight(); });
+        populateCollapsedInspectorRailIcons(
+          this.plugin,
+          this,
+          rail,
+          selectedItem,
+          this.inspectorState,
+          expandInPreferredSide,
+          { horizontal: false }
+        );
+        rail.addEventListener("click", () => { void expandInPreferredSide(); });
       } else {
-        const drawer = threePane.createDiv({ cls: "tzs-cc-studio-pane tzs-right-pane" });
-        const dHead = drawer.createDiv({ cls: "tzs-cc-studio-head is-inspector-bar" });
+        const drawer = threePane.createDiv({
+          cls: "tzs-cc-studio-pane tzs-right-pane is-inline-split "
+            + (expandSide === "right" ? "is-expand-right" : "is-expand-left"),
+        });
+        let inlineRail = null;
+        let mainWrap = null;
+        if (expandSide === "right") {
+          inlineRail = drawer.createDiv({ cls: "tzs-sidenav-rail is-inline-tri-rail is-rail-on-left" });
+          mainWrap = drawer.createDiv({ cls: "tzs-inline-insp-col" });
+        } else {
+          mainWrap = drawer.createDiv({ cls: "tzs-inline-insp-col" });
+          inlineRail = drawer.createDiv({ cls: "tzs-sidenav-rail is-inline-tri-rail is-rail-on-right" });
+        }
+
+        renderInlineInspectorTriControlBar(inlineRail, {
+          collapsed: false,
+          expandSide,
+          onToggleSide: (side) => { void applyInlineTriAction(side); },
+          onDockRight: dockInlineToRightSidebar,
+        });
+        inlineRail.createDiv({ cls: "tzs-sidenav-sep" });
+
+        const dHead = mainWrap.createDiv({ cls: "tzs-cc-studio-head is-inspector-bar" });
         const dLeft = dHead.createDiv({ cls: "tzs-insp-bar-left" });
         const ledTone = !selectedItem ? "is-standby" : selectedItem.notePath ? "is-synced" : "is-active";
         dLeft.createSpan({ cls: "tzs-insp-bar-led " + ledTone });
@@ -10719,20 +10890,17 @@ class TaxonomyZoteroSyncView extends ItemView {
           this.inspectorState.mode = isNotesMode ? "details" : "notes";
           this.render();
         });
-        const dockRBtn = rActs.createEl("button", { type: "button", cls: "tzs-cc-drawer-expand-btn" });
-        applyIcon(dockRBtn, "panel-right", "R");
-        setObsTip(dockRBtn, "Dock Zotero Inspector to Obsidian Right Sidebar");
-        dockRBtn.addEventListener("click", () => this.plugin.dockInspectorToRightSidebar());
-        const colBtn = rActs.createEl("button", { type: "button", cls: "tzs-cc-drawer-expand-btn", text: "›" });
-        setObsTip(colBtn, "Collapse Inspector Drawer to slim rail");
-        colBtn.addEventListener("click", async () => {
-          s.rightPaneCollapsed = true;
-          await this.plugin.saveSettings();
-          this.render();
-        });
 
-        const dBody = drawer.createDiv({ cls: "tzs-cc-studio-body tzs-inspector-host" });
-        renderItemInspectorBody(this.plugin, dBody, selectedItem, this.inspectorState, () => this.render(), this);
+        const dBody = mainWrap.createDiv({ cls: "tzs-cc-studio-body tzs-inspector-host" });
+        renderItemInspectorBody(
+          this.plugin,
+          dBody,
+          selectedItem,
+          this.inspectorState,
+          () => this.render(),
+          this,
+          { externalRailEl: inlineRail }
+        );
       }
     }
   }
@@ -17257,7 +17425,28 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       leaf = finalizeOpenedSidebarLeaf(this.app, leaf, preState, {
         forceStack: Boolean(opts && opts.forceStack),
         forceTab: Boolean(opts && opts.forceTab),
+        pinTop: true,
       }) || leaf;
+    }
+    if (typeof moveSidebarGroupToSplitIndex === "function") {
+      moveSidebarGroupToSplitIndex(this.app, leaf, 0);
+    } else if (
+      rightSplit &&
+      leaf &&
+      leaf.parent &&
+      Array.isArray(rightSplit.children) &&
+      rightSplit.children.indexOf(leaf.parent) > 0 &&
+      typeof rightSplit.removeChild === "function" &&
+      typeof rightSplit.insertChild === "function"
+    ) {
+      rightSplit.removeChild(leaf.parent);
+      rightSplit.insertChild(0, leaf.parent);
+      if (typeof rightSplit.recomputeChildrenDimensions === "function") {
+        try { rightSplit.recomputeChildrenDimensions(); } catch (_err) {}
+      }
+      if (typeof ws.requestSaveLayout === "function") {
+        try { ws.requestSaveLayout(); } catch (_err) {}
+      }
     }
     this.refreshSyncViews();
   }

@@ -6704,6 +6704,31 @@
     };
   }
 
+  function computeInlineInspectorTriState(currentState, action) {
+    const collapsed = Boolean(currentState && currentState.collapsed);
+    const expandSide = currentState && currentState.expandSide === "right" ? "right" : "left";
+    const act = String(action || "").trim().toLowerCase();
+    if (act === "left") {
+      if (!collapsed && expandSide === "left") {
+        return { collapsed: true, expandSide: "left", activeSide: "" };
+      }
+      return { collapsed: false, expandSide: "left", activeSide: "left" };
+    }
+    if (act === "right") {
+      if (!collapsed && expandSide === "right") {
+        return { collapsed: true, expandSide: "right", activeSide: "" };
+      }
+      return { collapsed: false, expandSide: "right", activeSide: "right" };
+    }
+    if (act === "expand") {
+      return { collapsed: false, expandSide, activeSide: expandSide };
+    }
+    if (act === "collapse") {
+      return { collapsed: true, expandSide, activeSide: "" };
+    }
+    return { collapsed, expandSide, activeSide: collapsed ? "" : expandSide };
+  }
+
   return {
     PLUGIN_ID,
     PLUGIN_NAME,
@@ -6862,5 +6887,6 @@
     formatBibliographyEntry,
     formatBibliographyBatch,
     computeLoupeViewportRect,
+    computeInlineInspectorTriState,
   };
 });

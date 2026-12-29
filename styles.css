@@ -917,6 +917,135 @@ body.theme-light .tzs-sidebar-pane .tzs-cc-pill-group button.tzs-cc-pill.is-acti
   box-sizing: border-box;
 }
 
+.tzs-cc-collapsed-drawer.is-inspector-icon-rail.is-inline-tri-rail,
+.tzs-sidenav-rail.is-inline-tri-rail {
+  flex: 0 0 46px;
+  width: 46px;
+  padding: 6px 2px;
+}
+
+.tzs-sidenav-rail.is-inline-tri-rail.is-rail-on-left {
+  border-left: none;
+  border-right: 1px solid var(--tzs-border);
+}
+
+.tzs-cc-studio-pane.tzs-right-pane.is-inline-split {
+  flex-direction: row;
+}
+
+.tzs-inline-insp-col {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tzs-rail-tri-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 40px;
+  padding: 1px;
+  border-radius: 6px;
+  border: 1px solid var(--tzs-border);
+  background: rgba(15, 23, 42, 0.72);
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+body.theme-light .tzs-rail-tri-bar,
+.tzs-cc-root[data-tzs-theme="light"] .tzs-rail-tri-bar {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+}
+
+.tzs-cc-root[data-tzs-theme="oled"] .tzs-rail-tri-bar {
+  background: #0b101b;
+  border-color: #24324a;
+}
+
+button.tzs-rail-tri-btn,
+.tzs-cc-root button.tzs-rail-tri-btn,
+.workspace-leaf-content .view-content .tzs-cc-root button.tzs-rail-tri-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 11px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  margin: 0;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--tzs-muted);
+  box-shadow: none;
+  cursor: pointer;
+  transition: background 85ms ease, border-color 85ms ease, color 85ms ease;
+}
+
+button.tzs-rail-tri-btn svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+  flex-shrink: 0;
+}
+
+button.tzs-rail-tri-btn:hover,
+.tzs-cc-root button.tzs-rail-tri-btn:hover,
+.workspace-leaf-content .view-content .tzs-cc-root button.tzs-rail-tri-btn:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--tzs-text);
+}
+
+button.tzs-rail-tri-btn.is-tri-dock:hover,
+.tzs-cc-root button.tzs-rail-tri-btn.is-tri-dock:hover,
+.workspace-leaf-content .view-content .tzs-cc-root button.tzs-rail-tri-btn.is-tri-dock:hover {
+  background: rgba(139, 92, 246, 0.2);
+  border-color: rgba(167, 139, 250, 0.45);
+  color: #c4b5fd;
+}
+
+button.tzs-rail-tri-btn.is-active,
+.tzs-cc-root button.tzs-rail-tri-btn.is-active,
+.workspace-leaf-content .view-content .tzs-cc-root button.tzs-rail-tri-btn.is-active {
+  background: rgba(204, 41, 54, 0.22);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: #fca5a5;
+}
+
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-rail-tri-btn,
+.workspace-leaf-content .view-content .tzs-cc-root[data-tzs-theme="light"] button.tzs-rail-tri-btn {
+  background: transparent;
+  color: #475569;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-rail-tri-btn:hover,
+.workspace-leaf-content .view-content .tzs-cc-root[data-tzs-theme="light"] button.tzs-rail-tri-btn:hover {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-rail-tri-btn.is-tri-dock:hover,
+.workspace-leaf-content .view-content .tzs-cc-root[data-tzs-theme="light"] button.tzs-rail-tri-btn.is-tri-dock:hover {
+  background: rgba(124, 58, 237, 0.14);
+  border-color: rgba(109, 40, 217, 0.36);
+  color: #5b21b6;
+}
+
+body.theme-light .tzs-cc-root:not([data-tzs-theme="oled"]) button.tzs-rail-tri-btn.is-active,
+.workspace-leaf-content .view-content .tzs-cc-root[data-tzs-theme="light"] button.tzs-rail-tri-btn.is-active {
+  background: rgba(185, 28, 28, 0.14);
+  border-color: rgba(185, 28, 28, 0.42);
+  color: #991b1b;
+}
+
 body .tzs-cc-root .tzs-cc-collapsed-drawer.is-inspector-icon-rail::-webkit-scrollbar,
 body.styled-scrollbars .tzs-cc-root .tzs-cc-collapsed-drawer.is-inspector-icon-rail::-webkit-scrollbar {
   display: none;
