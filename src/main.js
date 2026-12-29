@@ -7588,16 +7588,99 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
   }, { passive: true });
 
   if (state.pendingScrollToSection) {
-    const targetId = state.pendingScrollToSection;
+    state._activeScrollLock = {
+      targetId: state.pendingScrollToSection,
+      until: Date.now() + 650,
+      animatedOnce: false,
+    };
     state.pendingScrollToSection = null;
+  }
+
+  const activeLock =
+    state._activeScrollLock && Date.now() < state._activeScrollLock.until
+      ? state._activeScrollLock
+      : null;
+  if (!activeLock && state._activeScrollLock) {
+    state._activeScrollLock = null;
+  }
+
+  mainCol.addEventListener(
+    "wheel",
+    () => {
+      state._activeScrollLock = null;
+    },
+    { passive: true }
+  );
+
+  if (activeLock) {
+    const targetId = activeLock.targetId;
     state.activeSection = targetId;
-    state._suppressScrollSpyUntil = Date.now() + 650;
+    state._suppressScrollSpyUntil = Date.now() + 700;
     syncRailActive(targetId);
-    const targetEl = mainCol.querySelector('[data-zsec="' + targetId + '"]');
-    if (targetEl && typeof targetEl.scrollIntoView === "function") {
+    const computeSectionScrollTop = () => {
+      if (!mainCol || !mainCol.isConnected) return null;
+      const secEl = mainCol.querySelector('[data-zsec="' + targetId + '"]');
+      if (!secEl) return null;
+      const mr = typeof mainCol.getBoundingClientRect === "function" ? mainCol.getBoundingClientRect() : null;
+      const sr = typeof secEl.getBoundingClientRect === "function" ? secEl.getBoundingClientRect() : null;
+      if (!mr || !sr || mr.height <= 0) return null;
+      const maxTop = Math.max(0, mainCol.scrollHeight - mainCol.clientHeight);
+      return Math.max(0, Math.min(maxTop, Math.round(mainCol.scrollTop + (sr.top - mr.top) - 4)));
+    };
+    const animateOrSnapToTarget = (allowAnimate) => {
+      const dest = computeSectionScrollTop();
+      if (dest === null) return;
+      state.lastMainScrollTop = dest;
+      const startTop = mainCol.scrollTop;
+      const dist = dest - startTop;
+      if (Math.abs(dist) <= 2) {
+        mainCol.scrollTop = dest;
+        return;
+      }
+      const docRef = getSafeDoc(mainCol);
+      const winRef = docRef && docRef.defaultView;
+      if (!allowAnimate || !winRef || typeof winRef.requestAnimationFrame !== "function") {
+        mainCol.scrollTop = dest;
+        return;
+      }
+      const durMs = 165;
+      const t0 = Date.now();
+      const step = () => {
+        if (!mainCol.isConnected || state._activeScrollLock !== activeLock) return;
+        const liveDest = computeSectionScrollTop();
+        const finalTop = liveDest !== null ? liveDest : dest;
+        state.lastMainScrollTop = finalTop;
+        const p = Math.min(1, (Date.now() - t0) / durMs);
+        const eased = 1 - Math.pow(1 - p, 3);
+        mainCol.scrollTop = Math.round(startTop + (finalTop - startTop) * eased);
+        if (p < 1) {
+          winRef.requestAnimationFrame(step);
+        } else {
+          mainCol.scrollTop = finalTop;
+        }
+      };
+      winRef.requestAnimationFrame(step);
+    };
+
+    const shouldAnimate = !activeLock.animatedOnce;
+    activeLock.animatedOnce = true;
+    const docRef = getSafeDoc(mainCol);
+    const winRef = docRef && docRef.defaultView;
+    if (winRef && typeof winRef.requestAnimationFrame === "function") {
+      winRef.requestAnimationFrame(() => animateOrSnapToTarget(shouldAnimate));
+    } else {
+      setTimeout(() => animateOrSnapToTarget(false), 12);
+    }
+    // Re-settle if async Visual Preview PDF canvas or rightSplit slide transition shifts height shortly after mount
+    for (const delayMs of [210, 360, 520]) {
       setTimeout(() => {
-        if (targetEl.isConnected) targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 20);
+        if (!mainCol.isConnected || state._activeScrollLock !== activeLock) return;
+        const liveDest = computeSectionScrollTop();
+        if (liveDest !== null && Math.abs(mainCol.scrollTop - liveDest) > 4) {
+          state.lastMainScrollTop = liveDest;
+          mainCol.scrollTop = liveDest;
+        }
+      }, delayMs);
     }
   } else if (savedInspScrollTop > 0) {
     mainCol.scrollTop = savedInspScrollTop;
@@ -10882,14 +10965,35 @@ class TaxonomyZoteroSyncView extends ItemView {
           onDockRight: dockInlineToRightSidebar,
         });
         const expandOrDrivePreferredSide = async () => {
-          if (splitRightVisible || s.inspectorSplitRight || expandSide === "right") {
+          if (splitRightVisible) {
+            const inspLeaves = this.app.workspace.getLeavesOfType(INSPECTOR_VIEW_TYPE) || [];
+            for (let i = 0; i < inspLeaves.length; i++) {
+              const iv = inspLeaves[i] && inspLeaves[i].view;
+              const u = iv && iv.containerEl && typeof iv.containerEl.querySelector === "function"
+                ? iv.containerEl.querySelector(".aa-uhead.is-sidebar")
+                : null;
+              if (
+                u &&
+                typeof u.__aaIsSidebarCollapsed === "function" &&
+                u.__aaIsSidebarCollapsed() &&
+                typeof u.__aaSetSidebarCollapsed === "function"
+              ) {
+                u.__aaSetSidebarCollapsed(false, true);
+              }
+            }
+            this.plugin.refreshInspectorViews();
+            const activeRailId = this.inspectorState.mode === "notes"
+              ? "notes"
+              : (this.inspectorState.activeSection || "info");
+            this.plugin.syncSplitRightInlineRailActive(activeRailId);
+            return;
+          }
+          if (s.inspectorSplitRight || expandSide === "right") {
             s.rightPaneCollapsed = true;
             s.rightPaneExpandSide = "right";
             s.inspectorSplitRight = true;
             await this.plugin.saveSettings();
             await this.plugin.dockInspectorToRightSidebar({ splitRight: true });
-            this.plugin.refreshInspectorViews();
-            this.render();
             return;
           }
           await applyInlineTriAction("left");
@@ -10905,7 +11009,7 @@ class TaxonomyZoteroSyncView extends ItemView {
           selectedItem,
           this.inspectorState,
           expandOrDrivePreferredSide,
-          { horizontal: false }
+          { horizontal: false, isLiveSplitRail: splitRightVisible }
         );
         if (!splitRightVisible) {
           rail.addEventListener("click", () => { void expandOrDrivePreferredSide(); });
@@ -12676,6 +12780,18 @@ class ZoteroCollectionsView extends ItemView {
 function populateCollapsedInspectorRailIcons(plugin, hostView, railEl, selectedItem, iState, expandFn, opts) {
   const o = opts && typeof opts === "object" ? opts : {};
   const isHoriz = Boolean(o.horizontal);
+  const isLiveSplitRail = Boolean(o.isLiveSplitRail);
+  const teardownAllInspectorNoteEditors = () => {
+    destroyInspectorNoteEditor(hostView, plugin);
+    if (plugin && plugin.app && plugin.app.workspace && typeof plugin.app.workspace.getLeavesOfType === "function") {
+      const inspLeaves = plugin.app.workspace.getLeavesOfType(INSPECTOR_VIEW_TYPE) || [];
+      for (let i = 0; i < inspLeaves.length; i++) {
+        if (inspLeaves[i] && inspLeaves[i].view) {
+          destroyInspectorNoteEditor(inspLeaves[i].view, plugin);
+        }
+      }
+    }
+  };
   if (!iState.collapsedSections || typeof iState.collapsedSections !== "object") {
     iState.collapsedSections = {};
   }
@@ -12715,14 +12831,28 @@ function populateCollapsedInspectorRailIcons(plugin, hostView, railEl, selectedI
     }
     pb.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      destroyInspectorNoteEditor(hostView, plugin);
-      iState.provDrawerOpen = true;
-      plugin.settings.embeddedProvenanceExpanded = true;
+      teardownAllInspectorNoteEditors();
+      if (isLiveSplitRail) {
+        const curOpen = iState.provDrawerOpen !== null
+          ? Boolean(iState.provDrawerOpen)
+          : Boolean(plugin.settings && plugin.settings.embeddedProvenanceExpanded);
+        if (curOpen && iState.mode === "details" && iState.activeSection === "provenance" && Number(iState.lastMainScrollTop || 0) <= 28) {
+          iState.provDrawerOpen = false;
+        } else {
+          iState.provDrawerOpen = true;
+          iState.activeSection = "provenance";
+          iState.pendingScrollToSection = "provenance";
+        }
+        plugin.settings.embeddedProvenanceExpanded = iState.provDrawerOpen;
+      } else {
+        iState.provDrawerOpen = true;
+        plugin.settings.embeddedProvenanceExpanded = true;
+        iState.activeSection = "provenance";
+        iState.pendingScrollToSection = "provenance";
+      }
       if (typeof plugin.saveSettings === "function") plugin.saveSettings();
       iState.mode = "details";
       iState.readingNote = null;
-      iState.activeSection = "provenance";
-      iState.pendingScrollToSection = "provenance";
       const hadSub = Boolean(plugin.browserState && plugin.browserState.selectedSubItemKey !== null);
       if (plugin.browserState) plugin.browserState.selectedSubItemKey = null;
       void (async () => {
@@ -12758,7 +12888,7 @@ function populateCollapsedInspectorRailIcons(plugin, hostView, railEl, selectedI
     }
     rb.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      destroyInspectorNoteEditor(hostView, plugin);
+      teardownAllInspectorNoteEditors();
       iState.mode = "details";
       iState.readingNote = null;
       iState.activeSection = sp.id;
@@ -12778,14 +12908,19 @@ function populateCollapsedInspectorRailIcons(plugin, hostView, railEl, selectedI
   }
 
   const notesBtn = railEl.createEl("button", { type: "button", cls: "tzs-sidenav-btn is-rail-notes" });
+  notesBtn.dataset.railSec = "notes";
   applyIcon(notesBtn, "sticky-note", "N");
   appendPip(notesBtn, cTotalNotes);
   setObsTip(notesBtn, "Open Inspector → Notes (" + cTotalNotes + " item · " + cAllNotes.length + " library)");
   if (iState.mode === "notes") notesBtn.addClass("is-active");
   notesBtn.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    destroyInspectorNoteEditor(hostView, plugin);
-    iState.mode = "notes";
+    teardownAllInspectorNoteEditors();
+    if (isLiveSplitRail && iState.mode === "notes" && !iState.readingNote) {
+      iState.mode = "details";
+    } else {
+      iState.mode = "notes";
+    }
     iState.readingNote = null;
     const hadSub = Boolean(plugin.browserState && plugin.browserState.selectedSubItemKey !== null);
     if (plugin.browserState) plugin.browserState.selectedSubItemKey = null;
@@ -17562,6 +17697,8 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
 
   async dockInspectorToRightSidebar(opts = null) {
     const splitRight = Boolean(opts && opts.splitRight);
+    const sharedState = this.getSharedInspectorState();
+    const pendingScrollBeforeDock = sharedState ? sharedState.pendingScrollToSection : null;
     const ws = this.app.workspace;
     const preState =
       typeof captureSidebarStackPreState === "function" ? captureSidebarStackPreState(this.app) : null;
@@ -17591,7 +17728,12 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     }
     if (!leaf) return;
     if (rightSplit && rightSplit.collapsed && typeof rightSplit.expand === "function") rightSplit.expand();
-    await leaf.setViewState({ type: INSPECTOR_VIEW_TYPE, active: true });
+    const alreadyInspectorLeaf = Boolean(
+      leaf.view && typeof leaf.view.getViewType === "function" && leaf.view.getViewType() === INSPECTOR_VIEW_TYPE
+    );
+    if (!alreadyInspectorLeaf) {
+      await leaf.setViewState({ type: INSPECTOR_VIEW_TYPE, active: true });
+    }
     if (leaf.view && leaf.view.dockedCollapseMode && typeof leaf.view.expandFromDockedRail === "function") {
       await leaf.view.expandFromDockedRail();
     }
@@ -17622,6 +17764,9 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       if (typeof ws.requestSaveLayout === "function") {
         try { ws.requestSaveLayout(); } catch (_err) {}
       }
+    }
+    if (pendingScrollBeforeDock && sharedState) {
+      sharedState.pendingScrollToSection = pendingScrollBeforeDock;
     }
     this.refreshInspectorViews();
     this.refreshSyncViews();
