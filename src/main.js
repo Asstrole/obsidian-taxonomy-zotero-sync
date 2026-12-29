@@ -7400,6 +7400,7 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     scrollSpyRaf = schedule(() => {
       scrollSpyRaf = 0;
       if (!mainCol.isConnected) return;
+      if (state._suppressScrollSpyUntil && Date.now() < state._suppressScrollSpyUntil) return;
       const secs = mainCol.querySelectorAll("[data-zsec]");
       const topAnchor = mainCol.getBoundingClientRect().top + 36;
       let activeId = "info";
@@ -7420,6 +7421,9 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
   if (state.pendingScrollToSection) {
     const targetId = state.pendingScrollToSection;
     state.pendingScrollToSection = null;
+    state.activeSection = targetId;
+    state._suppressScrollSpyUntil = Date.now() + 650;
+    syncRailActive(targetId);
     const targetEl = mainCol.querySelector('[data-zsec="' + targetId + '"]');
     if (targetEl && typeof targetEl.scrollIntoView === "function") {
       setTimeout(() => {
