@@ -11671,6 +11671,7 @@ class TaxonomyZoteroSyncView extends ItemView {
         cls: "tzs-cc-pill tzs-hygiene-pill" + (hs.category === c.id ? " is-active" : ""),
         text: c.label + " (" + c.count + ")",
       });
+      pb.setAttribute("data-hyg-cat", c.id);
       pb.addEventListener("click", () => {
         hs.category = c.id;
         hs.limit = 50;
@@ -12117,18 +12118,31 @@ class TaxonomyZoteroSyncView extends ItemView {
           try {
             const mailto = String((this.plugin.settings && this.plugin.settings.sentinelMailto) || "").trim();
             const extraProperNouns = String((this.plugin.settings && this.plugin.settings.sentinelExtraProperNouns) || "");
-            const url = sentinel.buildOpenAlexFrontierUrl(term, {
-              days: hs.frontierDays,
-              sort: hs.frontierSort,
-              peerReviewedOnly: Boolean(hs.frontierPeerReviewedOnly),
-              oaOnly: Boolean(hs.frontierOaOnly),
-              citesWorkId: hs.frontierCitesWorkId || "",
-              perPage: 25,
-              mailto,
-            });
-            const res = await requestUrl({ url, method: "GET", headers: { Accept: "application/json" } });
-            const raw = res.json || JSON.parse(res.text || "{}");
-            const rawWorks = Array.isArray(raw.results) ? raw.results : [];
+            const fetchRawWorks = async (daysVal) => {
+              const u = sentinel.buildOpenAlexFrontierUrl(term, {
+                days: daysVal,
+                sort: hs.frontierSort,
+                peerReviewedOnly: Boolean(hs.frontierPeerReviewedOnly),
+                oaOnly: Boolean(hs.frontierOaOnly),
+                citesWorkId: hs.frontierCitesWorkId || "",
+                perPage: 25,
+                mailto,
+              });
+              const r = await requestUrl({ url: u, method: "GET", headers: { Accept: "application/json" } });
+              const j = r.json || JSON.parse(r.text || "{}");
+              return Array.isArray(j.results) ? j.results : [];
+            };
+            let rawWorks = await fetchRawWorks(hs.frontierDays);
+            if (
+              !rawWorks.length &&
+              hs.frontierCitesWorkId &&
+              !term &&
+              hs.frontierDays === 365 &&
+              (hs.frontierCitesExpectedCount == null || hs.frontierCitesExpectedCount > 0)
+            ) {
+              hs.frontierDays = 0;
+              rawWorks = await fetchRawWorks(0);
+            }
             const latestRows = this.plugin.getSyncMatrixRows();
             const normalized = typeof sentinel.normalizeFrontierResults === "function"
               ? sentinel.normalizeFrontierResults(rawWorks, {
@@ -12153,6 +12167,12 @@ class TaxonomyZoteroSyncView extends ItemView {
             hs.frontierError = "OpenAlex lookup failed: " + String((err && err.message) || err);
           } finally {
             hs.frontierLoading = false;
+            const fPill = pillRow && typeof pillRow.querySelector === "function"
+              ? pillRow.querySelector('[data-hyg-cat="frontier"]')
+              : null;
+            if (fPill) {
+              fPill.textContent = "Living Frontier (" + (Array.isArray(hs.frontierResults) ? hs.frontierResults.length : 0) + ")";
+            }
             renderList();
           }
         };
@@ -12171,6 +12191,8 @@ class TaxonomyZoteroSyncView extends ItemView {
               return;
             }
             hs.frontierCitesWorkId = resolved.openAlexId;
+            hs.frontierCitesExpectedCount = typeof resolved.citedByCount === "number" ? resolved.citedByCount : null;
+            hs.frontierQuery = "";
             const firstAuthor = seedRow.creators ? String(seedRow.creators).split(/[;,]/)[0].trim() : "";
             hs.frontierCitesLabel = [firstAuthor || resolved.title.slice(0, 24), seedRow.year ? ("(" + seedRow.year + ")") : ""].filter(Boolean).join(" ");
             if (hs.frontierDays === 14 || hs.frontierDays === 30) hs.frontierDays = 365;
@@ -12557,11 +12579,16 @@ class TaxonomyZoteroSyncView extends ItemView {
           }
 
           card.createDiv({ cls: "tzs-hygiene-title tzs-frontier-title", text: displayTitle });
+          const viPart = [r.volume || "", r.issue ? ("(" + r.issue + ")") : ""].filter(Boolean).join("");
+          const pgRaw = String(r.pages || "").trim();
+          const locPart = viPart && pgRaw
+            ? (viPart + ": " + pgRaw)
+            : (viPart || (pgRaw ? (/^pp?\./i.test(pgRaw) ? pgRaw : "pp. " + pgRaw) : ""));
           const metaParts = [
             r.authorsLabel || r.authors,
             r.publicationDate || r.date || r.year,
             r.publicationTitle || r.venue,
-            [r.volume, r.issue ? ("(" + r.issue + ")") : "", r.pages ? (": " + r.pages) : ""].filter(Boolean).join(""),
+            locPart,
           ].filter(Boolean);
           if (metaParts.length) {
             card.createDiv({ cls: "tzs-hygiene-meta tzs-frontier-meta", text: metaParts.join(" · ") });
@@ -16651,7 +16678,23 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       );
 
       const safePrevLib = prevLib || { items: [], collections: [] };
-      const mergedItems = new Map((safePrevLib.items || []).map((it) => [String((it.data && it.data.key) || it.key || "").toUpperCase(), it]));
+      const isCompleteFreshSnapshot = Boolean((fullResync || prevCursor <= 0) && itemsRes.ok && !itemsRes.truncated);
+      if (isCompleteFreshSnapshot && Array.isArray(safePrevLib.items) && safePrevLib.items.length > 0 && Array.isArray(itemsRes.items)) {
+        const freshKeys = new Set();
+        for (let fk = 0; fk < itemsRes.items.length; fk++) {
+          const fit = itemsRes.items[fk];
+          const fKey = String((fit && fit.data && fit.data.key) || (fit && fit.key) || "").toUpperCase();
+          if (fKey) freshKeys.add(fKey);
+        }
+        for (let pk = 0; pk < safePrevLib.items.length; pk++) {
+          const pit = safePrevLib.items[pk];
+          const pKey = String((pit && pit.data && pit.data.key) || (pit && pit.key) || "").toUpperCase();
+          if (pKey && !freshKeys.has(pKey)) totalDeleted++;
+        }
+      }
+      const mergedItems = isCompleteFreshSnapshot
+        ? new Map()
+        : new Map((safePrevLib.items || []).map((it) => [String((it.data && it.data.key) || it.key || "").toUpperCase(), it]));
       if (itemsRes.ok && Array.isArray(itemsRes.items)) {
         totalUpdated += itemsRes.items.length;
         for (let k = 0; k < itemsRes.items.length; k++) {
