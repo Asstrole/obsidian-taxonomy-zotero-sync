@@ -5970,16 +5970,23 @@ function mountInlineInspectorTriSvg(btnEl, kind) {
 
 function renderInlineInspectorTriControlBar(railEl, opts) {
   const o = opts && typeof opts === "object" ? opts : {};
-  const activeSide = o.activeSide === "left" || o.activeSide === "right" ? o.activeSide : "";
+  const activeSide =
+    o.activeSide === "left" || o.activeSide === "right" || o.activeSide === "dock"
+      ? o.activeSide
+      : "";
   const isLeftActive = activeSide === "left";
   const isRightActive = activeSide === "right";
+  const isDockActive = activeSide === "dock";
+  const isDockedContext = Boolean(o.dockedContext);
 
   const bar = railEl.createDiv({
-    cls: "tzs-rail-tri-bar",
-    attr: { role: "group", "aria-label": "Built-in Inspector open direction & right-sidebar dock controls" },
+    cls: "tzs-rail-tri-bar" + (o.extraClass ? " " + o.extraClass : ""),
+    attr: { role: "group", "aria-label": "Zotero Inspector spatial location & open-direction controls" },
   });
 
-  const leftTip = isLeftActive
+  const leftTip = isDockedContext
+    ? "Undock from Right Sidebar & open Info Content on the Left inside Zotero Desk"
+    : isLeftActive
     ? "Collapse Info Content back into Icon Bar"
     : isRightActive
     ? "Move Info Content from Right Sidebar to Open on the Left"
@@ -6000,7 +6007,11 @@ function renderInlineInspectorTriControlBar(railEl, opts) {
     if (typeof o.onToggleSide === "function") o.onToggleSide("left", ev);
   });
 
-  const rightTip = isRightActive
+  const rightTip = isDockedContext
+    ? isRightActive
+      ? "Retract Info Content from Right Sidebar back into Zotero Desk Icon Bar"
+      : "Split Mode: Return Icon Bar to Zotero Desk & keep Info Content in Right Sidebar"
+    : isRightActive
     ? "Retract Info Content from Right Sidebar back into Icon Bar"
     : "Keep Icon Bar here & slide Info Content into Right Sidebar (click again to retract)";
   const rightBtn = bar.createEl("button", {
@@ -6019,12 +6030,19 @@ function renderInlineInspectorTriControlBar(railEl, opts) {
     if (typeof o.onToggleSide === "function") o.onToggleSide("right", ev);
   });
 
-  const dockTip = "Full-Dock Zotero Inspector & Icon Bar to Top of Obsidian Right Sidebar";
+  const dockTip = isDockedContext
+    ? isRightActive
+      ? "Full-Dock Icon Bar into Right Sidebar too"
+      : isDockActive
+      ? "Collapse Right-Sidebar Inspector to 44px Vertical Icon Rail (Shift+Click for Horizontal Strip)"
+      : "Expand Zotero Inspector in Right Sidebar (Shift+Click for Horizontal Strip)"
+    : "Full-Dock Zotero Inspector & Icon Bar to Top of Obsidian Right Sidebar";
   const dockBtn = bar.createEl("button", {
     type: "button",
-    cls: "tzs-rail-tri-btn is-tri-dock",
+    cls: "tzs-rail-tri-btn is-tri-dock" + (isDockActive ? " is-active" : ""),
     attr: {
       "aria-label": dockTip,
+      "aria-pressed": isDockActive ? "true" : "false",
       "data-rail-tri": "dock",
     },
   });
@@ -6097,6 +6115,9 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
   };
 
   if (rail) {
+    if (typeof bodyOpts.renderRailTop === "function") {
+      bodyOpts.renderRailTop(rail);
+    }
     const provDrawerSetting = (plugin.settings && plugin.settings.embeddedProvenanceDrawer) || "top";
     const hasBuiltinProv = provDrawerSetting !== "off" && Boolean(resolveCitationProvenanceApi(plugin));
     const renderBuiltinProvRailBtn = () => {
@@ -11604,9 +11625,70 @@ class TaxonomyZoteroSyncView extends ItemView {
     const scroll = body.createDiv({ cls: "tzs-cc-body-scroll tzs-hygiene-wrap" });
     const kpiCard = scroll.createDiv({ cls: "tzs-card tzs-hygiene-kpi-card" });
     const topRow = kpiCard.createDiv({ cls: "tzs-hygiene-top-row" });
-    const scoreCls = s.healthScore >= 85 ? "is-ok" : s.healthScore >= 60 ? "is-warn" : "is-bad";
-    topRow.createSpan({ cls: "tzs-hygiene-score " + scoreCls, text: "Hygiene " + s.healthScore + "/100" });
-    topRow.createSpan({ cls: "tzs-muted", text: s.totalItems + " items scanned offline" });
+    const healthVal = Math.max(0, Math.min(100, Number(s.healthScore) || 0));
+    const scoreCls = healthVal >= 85 ? "is-ok" : healthVal >= 60 ? "is-warn" : "is-bad";
+
+    const cockpitLeft = topRow.createDiv({ cls: "tzs-hyg-cockpit-left" });
+    const gaugePod = cockpitLeft.createDiv({ cls: "tzs-hyg-gauge-pod " + scoreCls });
+    const gaugeSvgWrap = gaugePod.createDiv({ cls: "tzs-hyg-gauge-svg" });
+    const gDoc = getSafeDoc(gaugeSvgWrap);
+    if (gDoc && typeof gDoc.createElementNS === "function") {
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = gDoc.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", "0 0 46 28");
+      svg.setAttribute("width", "44");
+      svg.setAttribute("height", "26");
+      svg.setAttribute("aria-hidden", "true");
+      const track = gDoc.createElementNS(NS, "path");
+      track.setAttribute("d", "M 5 24 A 18 18 0 0 1 41 24");
+      track.setAttribute("fill", "none");
+      track.setAttribute("stroke", "currentColor");
+      track.setAttribute("stroke-opacity", "0.18");
+      track.setAttribute("stroke-width", "3.6");
+      track.setAttribute("stroke-linecap", "round");
+      svg.appendChild(track);
+
+      const arcLen = 56.55;
+      const arc = gDoc.createElementNS(NS, "path");
+      arc.setAttribute("d", "M 5 24 A 18 18 0 0 1 41 24");
+      arc.setAttribute("fill", "none");
+      arc.setAttribute("stroke", "currentColor");
+      arc.setAttribute("stroke-width", "3.6");
+      arc.setAttribute("stroke-linecap", "round");
+      arc.setAttribute("stroke-dasharray", String(arcLen));
+      arc.setAttribute("stroke-dashoffset", (arcLen * (1 - healthVal / 100)).toFixed(2));
+      svg.appendChild(arc);
+
+      const ang = Math.PI * (1 - healthVal / 100);
+      const needle = gDoc.createElementNS(NS, "line");
+      needle.setAttribute("x1", "23");
+      needle.setAttribute("y1", "24");
+      needle.setAttribute("x2", (23 + 13.2 * Math.cos(ang)).toFixed(2));
+      needle.setAttribute("y2", (24 - 13.2 * Math.sin(ang)).toFixed(2));
+      needle.setAttribute("stroke", "currentColor");
+      needle.setAttribute("stroke-width", "1.6");
+      needle.setAttribute("stroke-linecap", "round");
+      svg.appendChild(needle);
+
+      const hub = gDoc.createElementNS(NS, "circle");
+      hub.setAttribute("cx", "23");
+      hub.setAttribute("cy", "24");
+      hub.setAttribute("r", "2.3");
+      hub.setAttribute("fill", "currentColor");
+      svg.appendChild(hub);
+      gaugeSvgWrap.appendChild(svg);
+    }
+    const gaugeReadout = gaugePod.createDiv({ cls: "tzs-hyg-gauge-copy" });
+    gaugeReadout.createSpan({ cls: "tzs-hyg-gauge-kicker", text: "HYGIENE INDEX" });
+    const scoreLine = gaugeReadout.createDiv({ cls: "tzs-hygiene-score " + scoreCls });
+    scoreLine.createSpan({ cls: "tzs-hyg-score-num", text: String(healthVal) });
+    scoreLine.createSpan({ cls: "tzs-hyg-score-unit", text: "/100" });
+
+    const scopePod = cockpitLeft.createDiv({ cls: "tzs-hyg-telemetry-cell" });
+    scopePod.createSpan({ cls: "tzs-hyg-gauge-kicker", text: "OFFLINE CORPUS SCAN" });
+    const scopeVal = scopePod.createDiv({ cls: "tzs-hyg-telemetry-val" });
+    scopeVal.createSpan({ cls: "tzs-hyg-led is-ok" });
+    scopeVal.createSpan({ text: s.totalItems + " ITEMS · 0 NETWORK CALLS" });
 
     const topActs = topRow.createDiv({ cls: "tzs-btn-row" });
     const rescanBtn = topActs.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Re-scan" });
@@ -11652,7 +11734,48 @@ class TaxonomyZoteroSyncView extends ItemView {
       }
     });
 
-    const pillRow = kpiCard.createDiv({ cls: "tzs-hygiene-pills" });
+    // 7-Lamp Avionics Hygiene Telemetry Annunciator Bezel (1:1 cockpit parity with Zotero Library Sentinel)
+    const lampSpecs = [
+      { id: "apa", kicker: "APA 7 TITLES", count: s.apaCount || 0, okTxt: "CLEAN", warnTxt: (s.apaCount || 0) + " FIX" + ((s.apaCount || 0) === 1 ? "" : "ES") },
+      { id: "preprints", kicker: "PREPRINTS", count: s.preprintCount || 0, okTxt: "PUBLISHED", warnTxt: (s.preprintCount || 0) + " PREPRINT" + ((s.preprintCount || 0) === 1 ? "" : "S") },
+      { id: "missing-pdf", kicker: "FULL TEXT PDF", count: s.missingPdfCount || 0, okTxt: "ATTACHED", warnTxt: (s.missingPdfCount || 0) + " MISSING" },
+      { id: "duplicates", kicker: "DUPLICATES", count: s.duplicateGroupCount || 0, okTxt: "0 DUPES", warnTxt: (s.duplicateGroupCount || 0) + " GROUP" + ((s.duplicateGroupCount || 0) === 1 ? "" : "S") },
+      { id: "gaps", kicker: "METADATA GAPS", count: s.metadataGapCount || 0, okTxt: "COMPLETE", warnTxt: (s.metadataGapCount || 0) + " GAP" + ((s.metadataGapCount || 0) === 1 ? "" : "S") },
+      { id: "tag-collisions", kicker: "TAG CASE", count: tagCollisions.length || 0, okTxt: "UNIFIED", warnTxt: (tagCollisions.length || 0) + " COLLISION" + ((tagCollisions.length || 0) === 1 ? "" : "S") },
+      { id: "pdf-filenames", kicker: "PDF FILENAMES", count: filenameIssues.length || 0, okTxt: "CLEAN", warnTxt: (filenameIssues.length || 0) + " OPAQUE" },
+    ];
+    const cleanLampCount = lampSpecs.filter((l) => l.count === 0).length;
+    const annunBezel = kpiCard.createDiv({ cls: "tzs-hyg-annun-bezel" });
+    const annunHead = annunBezel.createDiv({ cls: "tzs-hyg-annun-head" });
+    annunHead.createSpan({ cls: "tzs-hyg-annun-kicker", text: "HYGIENE TELEMETRY ANNUNCIATOR · CLICK ANY FAULT CHANNEL TO INSPECT" });
+    const annunMeter = annunHead.createDiv({ cls: "tzs-hyg-annun-meter" });
+    const segWrap = annunMeter.createDiv({ cls: "tzs-hyg-annun-segs" });
+    for (let si = 0; si < lampSpecs.length; si++) {
+      segWrap.createSpan({ cls: "tzs-hyg-annun-seg " + (lampSpecs[si].count === 0 ? "is-ok" : "is-warn") });
+    }
+    annunMeter.createSpan({ cls: "tzs-hyg-annun-summary", text: cleanLampCount + "/" + lampSpecs.length + " CLEAN" });
+
+    const lampGrid = annunBezel.createDiv({ cls: "tzs-hyg-annun-grid" });
+    for (let li = 0; li < lampSpecs.length; li++) {
+      const lp = lampSpecs[li];
+      const tone = lp.count === 0 ? "is-ok" : "is-warn";
+      const lampBtn = lampGrid.createEl("button", {
+        type: "button",
+        cls: "tzs-hyg-annun-lamp " + tone + (hs.category === lp.id ? " is-selected" : ""),
+      });
+      setObsTip(lampBtn, "Inspect " + lp.kicker);
+      const lTop = lampBtn.createDiv({ cls: "tzs-hyg-annun-lamp-top" });
+      lTop.createSpan({ cls: "tzs-hyg-led " + tone });
+      lTop.createSpan({ cls: "tzs-hyg-annun-lamp-kicker", text: lp.kicker });
+      lampBtn.createDiv({ cls: "tzs-hyg-annun-lamp-val", text: lp.count === 0 ? lp.okTxt : lp.warnTxt });
+      lampBtn.addEventListener("click", () => {
+        hs.category = lp.id;
+        hs.limit = 50;
+        this.render();
+      });
+    }
+
+    const pillRow = kpiCard.createDiv({ cls: "tzs-hygiene-pills is-channel-tabs" });
     const cats = [
       { id: "apa", label: "APA 7 Titles", count: s.apaCount },
       { id: "preprints", label: "Preprints", count: s.preprintCount },
@@ -11661,14 +11784,17 @@ class TaxonomyZoteroSyncView extends ItemView {
       { id: "gaps", label: "Metadata Gaps", count: s.metadataGapCount },
       { id: "tag-collisions", label: "Tag Collisions", count: tagCollisions.length },
       { id: "pdf-filenames", label: "PDF Filenames", count: filenameIssues.length },
-      { id: "frontier", label: "Living Frontier", count: hs.frontierResults.length },
-      { id: "chaser", label: "Citation Chaser", count: hs.chaserCandidates.length },
+      { id: "frontier", label: "Living Frontier", count: hs.frontierResults.length, discovery: true },
+      { id: "chaser", label: "Citation Chaser", count: hs.chaserCandidates.length, discovery: true },
     ];
     for (let i = 0; i < cats.length; i++) {
       const c = cats[i];
       const pb = pillRow.createEl("button", {
         type: "button",
-        cls: "tzs-cc-pill tzs-hygiene-pill" + (hs.category === c.id ? " is-active" : ""),
+        cls:
+          "tzs-hygiene-channel-tab tzs-hygiene-pill" +
+          (c.discovery ? " is-discovery-channel" : "") +
+          (hs.category === c.id ? " is-active" : ""),
         text: c.label + " (" + c.count + ")",
       });
       pb.setAttribute("data-hyg-cat", c.id);
@@ -12337,31 +12463,45 @@ class TaxonomyZoteroSyncView extends ItemView {
         runBtn.disabled = hs.frontierLoading;
         runBtn.addEventListener("click", () => void executeFrontierLookup(runBtn));
 
-        // Signal Filter Pills
-        const filterRow = panel.createDiv({ cls: "tzs-btn-row tzs-mt-sm" });
-        const prBtn = filterRow.createEl("button", {
-          type: "button",
-          cls: "tzs-btn tzs-cc-mini-btn" + (hs.frontierPeerReviewedOnly ? " is-primary" : ""),
-          text: (hs.frontierPeerReviewedOnly ? "✓ " : "") + "Peer-Reviewed Journals Only",
-        });
-        setObsTip(prBtn, "Exclude Zenodo/repository uploads, preprints, and non-journal records");
-        prBtn.addEventListener("click", () => {
-          hs.frontierPeerReviewedOnly = !hs.frontierPeerReviewedOnly;
-          if (String(hs.frontierQuery || "").trim() || hs.frontierCitesWorkId) void executeFrontierLookup(prBtn);
-          else renderList();
-        });
+        // Signal Filter Avionics LED Rocker Switches
+        const filterRow = panel.createDiv({ cls: "tzs-rocker-bar tzs-mt-sm" });
+        filterRow.createSpan({ cls: "tzs-frontier-kicker", text: "SIGNAL FILTERS:" });
 
-        const oaBtn = filterRow.createEl("button", {
-          type: "button",
-          cls: "tzs-btn tzs-cc-mini-btn" + (hs.frontierOaOnly ? " is-primary" : ""),
-          text: (hs.frontierOaOnly ? "✓ " : "") + "Open-Access Only",
-        });
-        setObsTip(oaBtn, "Only return Open-Access works");
-        oaBtn.addEventListener("click", () => {
-          hs.frontierOaOnly = !hs.frontierOaOnly;
-          if (String(hs.frontierQuery || "").trim() || hs.frontierCitesWorkId) void executeFrontierLookup(oaBtn);
-          else renderList();
-        });
+        const mountRockerSwitch = (label, isOn, tipText, onToggle) => {
+          const sw = filterRow.createEl("button", {
+            type: "button",
+            cls: "tzs-rocker-switch" + (isOn ? " is-on" : ""),
+            attr: { "aria-pressed": isOn ? "true" : "false" },
+          });
+          sw.createSpan({ cls: "tzs-rocker-led" });
+          sw.createSpan({ cls: "tzs-rocker-lbl", text: label });
+          sw.createSpan({ cls: "tzs-rocker-state", text: isOn ? "ON" : "OFF" });
+          setObsTip(sw, tipText);
+          sw.addEventListener("click", () => onToggle(sw));
+          return sw;
+        };
+
+        mountRockerSwitch(
+          "Peer-Reviewed Journals Only",
+          Boolean(hs.frontierPeerReviewedOnly),
+          "Exclude Zenodo/repository uploads, preprints, and non-journal records",
+          (swEl) => {
+            hs.frontierPeerReviewedOnly = !hs.frontierPeerReviewedOnly;
+            if (String(hs.frontierQuery || "").trim() || hs.frontierCitesWorkId) void executeFrontierLookup(swEl);
+            else renderList();
+          }
+        );
+
+        mountRockerSwitch(
+          "Open-Access Only",
+          Boolean(hs.frontierOaOnly),
+          "Only return Open-Access works",
+          (swEl) => {
+            hs.frontierOaOnly = !hs.frontierOaOnly;
+            if (String(hs.frontierQuery || "").trim() || hs.frontierCitesWorkId) void executeFrontierLookup(swEl);
+            else renderList();
+          }
+        );
 
         // 3. Target Collection Destination & Batch Import Bar
         if (hs.frontierResults.length > 0) {
@@ -12533,8 +12673,13 @@ class TaxonomyZoteroSyncView extends ItemView {
           const isAbsOpen = hs.frontierExpandedAbstracts.has(r.uid);
           const displayTitle = hs.frontierApplyApa7 ? (r.proposedApaTitle || r.title) : r.title;
 
-          const card = listHost.createDiv({ cls: "tzs-card tzs-hygiene-card tzs-frontier-card" + (isOwned ? " is-owned" : "") });
-          const cHead = card.createDiv({ cls: "tzs-hygiene-card-head" });
+          const tierCls = r.isJournalArticle
+            ? (r.oaPdfUrl ? " is-tier-oa-journal" : " is-tier-journal")
+            : " is-tier-repo";
+          const card = listHost.createDiv({
+            cls: "tzs-card tzs-hygiene-card tzs-frontier-card" + tierCls + (isOwned ? " is-owned" : ""),
+          });
+          const cHead = card.createDiv({ cls: "tzs-frontier-telemetry-strip" });
 
           if (!isOwned && canImportToZotero) {
             const cb = cHead.createEl("input", { type: "checkbox", cls: "tzs-frontier-cb" });
@@ -12548,34 +12693,38 @@ class TaxonomyZoteroSyncView extends ItemView {
 
           if (importedRec) {
             cHead.createSpan({
-              cls: "tzs-cc-cell-pill is-ok",
-              text: "✓ Imported → " + (importedRec.collectionName || "Zotero") + (importedRec.attachedPdf ? " · PDF" : ""),
+              cls: "tzs-frontier-stamp is-owned",
+              text: "✓ IMPORTED → " + (importedRec.collectionName || "Zotero") + (importedRec.attachedPdf ? " · PDF" : ""),
             });
           } else if (existingRec) {
             cHead.createSpan({
-              cls: "tzs-cc-cell-pill is-ok",
-              text: "✓ In Library" + (existingRec.citekey ? " (@" + existingRec.citekey + ")" : ""),
+              cls: "tzs-frontier-stamp is-owned",
+              text: "✓ IN LIBRARY" + (existingRec.citekey ? " · @" + existingRec.citekey : ""),
             });
           }
 
-          cHead.createSpan({
-            cls: "tzs-cc-cell-pill " + (r.isJournalArticle ? "is-cyan" : "is-warn"),
-            text: r.isJournalArticle ? "Journal" : (r.isPreprintOrRepo ? "Preprint / Repo" : "Work"),
-          });
+          const addTelSeg = (txt, toneCls, withSep) => {
+            if (withSep) cHead.createSpan({ cls: "tzs-frontier-tel-sep", text: "·" });
+            cHead.createSpan({ cls: "tzs-frontier-tel-seg" + (toneCls ? " " + toneCls : ""), text: txt });
+          };
 
+          addTelSeg(
+            r.isJournalArticle ? "JOURNAL" : (r.isPreprintOrRepo ? "PREPRINT / REPO" : "WORK"),
+            r.isJournalArticle ? "is-journal" : "is-repo",
+            false
+          );
           if (r.oaPdfUrl) {
-            cHead.createSpan({ cls: "tzs-cc-cell-pill is-ok", text: "OA PDF Ready" });
+            addTelSeg("OA PDF READY", "is-oa", true);
           } else if (r.isOa) {
-            cHead.createSpan({ cls: "tzs-cc-cell-pill", text: "OA Web" });
+            addTelSeg("OA WEB", "is-muted", true);
           } else {
-            cHead.createSpan({ cls: "tzs-cc-cell-pill", text: "Metadata" + (r.abstractText ? " + Abstract" : "") });
+            addTelSeg("METADATA" + (r.abstractText ? " + ABSTRACT" : ""), "is-muted", true);
           }
-
           if (r.citedByCount > 0) {
-            cHead.createSpan({ cls: "tzs-cc-cell-pill", text: "★ " + r.citedByCount + " cite" + (r.citedByCount === 1 ? "" : "s") });
+            addTelSeg("★ " + r.citedByCount + " CITE" + (r.citedByCount === 1 ? "" : "S"), "is-cites", true);
           }
           if (hs.frontierApplyApa7 && r.titleChanged) {
-            cHead.createSpan({ cls: "tzs-cc-cell-pill", text: "APA 7 cleaned" });
+            addTelSeg("APA 7 CLEANED", "is-apa", true);
           }
 
           card.createDiv({ cls: "tzs-hygiene-title tzs-frontier-title", text: displayTitle });
@@ -12894,23 +13043,71 @@ class TaxonomyZoteroSyncView extends ItemView {
 
   renderMigrationTab(body) {
     const scroll = body.createDiv({ cls: "tzs-cc-body-scroll" });
-    const card = scroll.createDiv({ cls: "tzs-card" });
-    card.createEl("h4", { text: "Passive 1-Click Migration from ZotLit + ZotFlow Bridge" });
+    const card = scroll.createDiv({ cls: "tzs-card tzs-mig-cockpit-card" });
+    const headRow = card.createDiv({ cls: "tzs-mig-head-row" });
+    const headCopy = headRow.createDiv({ cls: "tzs-mig-head-copy" });
+    headCopy.createSpan({ cls: "tzs-hyg-gauge-kicker", text: "NON-DESTRUCTIVE LEGACY BRIDGE · ZERO LIVE COUPLING" });
+    headCopy.createEl("h4", { text: "Passive 1-Click Migration from ZotLit + ZotFlow Bridge" });
     card.createDiv({
       cls: "tzs-muted",
       text: "Detects installed legacy plugin settings (storage path, libraries, note folder) and scans vault notes for <!-- ZF_NOTE_BEG_... -->, [!zotflow-*], and data-annotation markers. Zero live coupling to ZotFlow internals.",
     });
 
+    const scanned = Boolean(this.migrationState.scanned);
+    const impRef = this.migrationState.importedSettings;
+    const hasLegacyCfg = Boolean(impRef && impRef.hasDetectedLegacy);
+    const legacyNotesAll = Array.isArray(this.migrationState.legacyNotes) ? this.migrationState.legacyNotes : [];
+    const readyWrapCount = legacyNotesAll.filter((n) => !n.alreadyMigrated).length;
+    const wrappedCount = legacyNotesAll.length - readyWrapCount;
+    const cfgSources = [];
+    if (impRef && impRef.detectedSources && impRef.detectedSources.zotflow) cfgSources.push("ZotFlow");
+    if (impRef && impRef.detectedSources && impRef.detectedSources.zotlit) cfgSources.push("ZotLit");
+    if (impRef && impRef.detectedSources && impRef.detectedSources.bridge) cfgSources.push("Bridge");
+
+    // 4-Cell Avionics Migration Pre-Flight Telemetry Strip
+    const migDeck = card.createDiv({ cls: "tzs-mig-telemetry-deck tzs-mt-sm" });
+    const migCells = [
+      {
+        kicker: "01 · SCAN ENGINE",
+        val: scanned ? ("SCANNED · " + legacyNotesAll.length + " LEGACY NOTE" + (legacyNotesAll.length === 1 ? "" : "S")) : "STANDBY · READ-ONLY",
+        tone: scanned ? "is-ok" : "is-neutral",
+      },
+      {
+        kicker: "02 · LEGACY CONFIG",
+        val: !scanned ? "AWAITING SCAN" : (hasLegacyCfg ? cfgSources.join(" + ") || "DETECTED" : "NONE INSTALLED"),
+        tone: !scanned ? "is-neutral" : (hasLegacyCfg ? "is-ok" : "is-muted"),
+      },
+      {
+        kicker: "03 · READY TO WRAP",
+        val: !scanned ? "—" : (readyWrapCount + " NOTE" + (readyWrapCount === 1 ? "" : "S")),
+        tone: !scanned ? "is-neutral" : (readyWrapCount > 0 ? "is-warn" : "is-ok"),
+      },
+      {
+        kicker: "04 · TNT_SYNC PROTECTED",
+        val: !scanned ? "—" : (wrappedCount + " PROTECTED"),
+        tone: !scanned ? "is-neutral" : "is-ok",
+      },
+    ];
+    for (let ci = 0; ci < migCells.length; ci++) {
+      const mc = migDeck.createDiv({ cls: "tzs-mig-tel-cell " + migCells[ci].tone });
+      mc.createSpan({ cls: "tzs-hyg-gauge-kicker", text: migCells[ci].kicker });
+      const vRow = mc.createDiv({ cls: "tzs-mig-tel-val" });
+      vRow.createSpan({ cls: "tzs-hyg-led " + migCells[ci].tone });
+      vRow.createSpan({ text: migCells[ci].val });
+    }
+
     const stepsGrid = card.createDiv({ cls: "tzs-mig-steps tzs-mt-sm" });
     const migSteps = [
-      { n: "1", title: "Read-Only Scan", desc: "Inspects vault notes and legacy plugin config without modifying a single byte." },
-      { n: "2", title: "Import Settings", desc: "Copies your literature folder, attachment path, and Zotero storage path into Zotero Desk." },
-      { n: "3", title: "Safe Wrap", desc: "Adds <!-- TNT_SYNC_START/END --> fences around legacy blocks while preserving all prose, AI summaries, and ^block-ids." },
+      { n: "STAGE 01", title: "Read-Only Scan", desc: "Inspects vault notes and legacy plugin config without modifying a single byte.", done: scanned },
+      { n: "STAGE 02", title: "Import Settings", desc: "Copies your literature folder, attachment path, and Zotero storage path into Zotero Desk.", done: hasLegacyCfg },
+      { n: "STAGE 03", title: "Safe TNT_SYNC Wrap", desc: "Adds <!-- TNT_SYNC_START/END --> fences around legacy blocks while preserving all prose, AI summaries, and ^block-ids.", done: scanned && legacyNotesAll.length > 0 && readyWrapCount === 0 },
     ];
     for (let si = 0; si < migSteps.length; si++) {
-      const ms = stepsGrid.createDiv({ cls: "tzs-mig-step" });
-      ms.createSpan({ cls: "tzs-mig-step-num", text: migSteps[si].n });
+      const ms = stepsGrid.createDiv({ cls: "tzs-mig-step" + (migSteps[si].done ? " is-stage-done" : "") });
       const copy = ms.createDiv({ cls: "tzs-mig-step-copy" });
+      const stTop = copy.createDiv({ cls: "tzs-mig-step-top" });
+      stTop.createSpan({ cls: "tzs-hyg-led " + (migSteps[si].done ? "is-ok" : "is-neutral") });
+      stTop.createSpan({ cls: "tzs-mig-stage-tag", text: migSteps[si].n });
       copy.createDiv({ cls: "tzs-mig-step-title", text: migSteps[si].title });
       copy.createDiv({ cls: "tzs-muted", text: migSteps[si].desc });
     }
@@ -12989,16 +13186,23 @@ class TaxonomyZoteroSyncView extends ItemView {
     if (this.migrationState.importedSettings && this.migrationState.importedSettings.hasDetectedLegacy) {
       const imp = this.migrationState.importedSettings;
       const box = scroll.createDiv({ cls: "tzs-card tzs-mt-sm" });
-      box.createEl("h4", { text: "Detected Legacy Settings" });
+      box.createSpan({ cls: "tzs-hyg-gauge-kicker", text: "DETECTED LEGACY PLUGIN CONFIGURATION" });
       const srcLabels = [];
       if (imp.detectedSources && imp.detectedSources.zotflow) srcLabels.push("ZotFlow");
       if (imp.detectedSources && imp.detectedSources.zotlit) srcLabels.push("ZotLit");
       if (imp.detectedSources && imp.detectedSources.bridge) srcLabels.push("ZotLit–ZotFlow Bridge");
-      if (srcLabels.length) {
-        box.createDiv({ cls: "tzs-muted", text: "Detected plugins: " + srcLabels.join(" · ") });
+      const cfgGrid = box.createDiv({ cls: "tzs-mig-cfg-grid tzs-mt-xs" });
+      const cfgItems = [
+        ["PLUGINS", srcLabels.join(" · ") || "Detected"],
+        ["LITERATURE FOLDER", imp.literatureFolder || "/"],
+        ["ATTACHMENTS", imp.annotationImageFolder || "/"],
+        ["ZOTERO STORAGE", (imp.zoteroStoragePath || "(auto-discover)") + " · " + imp.libraries.length + " lib(s)"],
+      ];
+      for (let gi = 0; gi < cfgItems.length; gi++) {
+        const cell = cfgGrid.createDiv({ cls: "tzs-mig-cfg-cell" });
+        cell.createSpan({ cls: "tzs-hyg-gauge-kicker", text: cfgItems[gi][0] });
+        cell.createDiv({ cls: "tzs-mig-cfg-val", text: cfgItems[gi][1] });
       }
-      box.createDiv({ cls: "tzs-muted", text: "Literature folder: " + imp.literatureFolder + " · Attachments: " + imp.annotationImageFolder });
-      box.createDiv({ cls: "tzs-muted", text: "Zotero storage: " + (imp.zoteroStoragePath || "(auto-discover)") + " · Libraries: " + imp.libraries.length });
     } else if (this.migrationState.scanned) {
       scroll.createDiv({ cls: "tzs-muted tzs-mt-sm", text: "No installed ZotFlow, ZotLit, or Bridge plugin settings detected." });
     }
@@ -13038,8 +13242,8 @@ class TaxonomyZoteroSyncView extends ItemView {
           tr.createEl("td", { cls: "tzs-mig-num-cell", text: String(n.info.dataAnnoCount) });
           const tdS = tr.createEl("td", { cls: "tzs-mig-status-cell" });
           tdS.createSpan({
-            cls: "tzs-cc-cell-pill " + (n.alreadyMigrated ? "is-ok" : "is-outdated"),
-            text: n.alreadyMigrated ? "Wrapped" : "Ready",
+            cls: "tzs-mig-status-stamp " + (n.alreadyMigrated ? "is-ok" : "is-warn"),
+            text: n.alreadyMigrated ? "PROTECTED" : "READY",
           });
         }
       }
@@ -13813,6 +14017,57 @@ class ZoteroInspectorView extends ItemView {
 
     const splitCtx = this.getSideSplitContext();
     this.clearLegacyHeaderRollupState(splitCtx.tabsEl);
+    const isSplitRightMode = Boolean(this.plugin.settings && this.plugin.settings.inspectorSplitRight);
+    const applyDockedTriAction = (side, ev) => {
+      const isCollapsedDocked = Boolean(this.dockedCollapseMode);
+      const next = core.computeInlineInspectorTriState(
+        {
+          collapsed: true,
+          expandSide: "right",
+          splitRight: isSplitRightMode,
+          fullDocked: !isSplitRightMode,
+          dockedCollapsed: isCollapsedDocked,
+        },
+        side
+      );
+      if (next.mode === "inline-left") {
+        this.dockedCollapseMode = "";
+        this.restoreDockedSplitChrome();
+        void this.plugin.undockInspectorToInline({ activateDesk: true });
+        return;
+      }
+      if (next.mode === "split-right") {
+        this.dockedCollapseMode = "";
+        this.restoreDockedSplitChrome();
+        void this.plugin.dockInspectorToRightSidebar({
+          splitRight: true,
+          forceStack: Boolean(ev && ev.shiftKey),
+        });
+        return;
+      }
+      if (next.mode === "collapsed") {
+        this.dockedCollapseMode = "";
+        this.restoreDockedSplitChrome();
+        this.plugin.retractSplitRightInspector({ collapseIfEmpty: true, rememberExpandSide: "right" });
+        return;
+      }
+      if (next.mode === "docked-rail-collapsed") {
+        this.collapseToDockedRail(Boolean(ev && ev.shiftKey));
+        return;
+      }
+      if (next.mode === "full-docked") {
+        if (isSplitRightMode) {
+          void this.plugin.dockInspectorToRightSidebar({ splitRight: false });
+          return;
+        }
+        if (ev && ev.shiftKey) {
+          this.collapseToDockedRail(this.dockedCollapseMode !== "strip");
+          return;
+        }
+        void this.expandFromDockedRail();
+      }
+    };
+
     if (this.dockedCollapseMode === "rail" && splitCtx.sideSplit) {
       if (splitCtx.tabsEl) {
         splitCtx.tabsEl.classList.remove("tzs-tabs-insp-strip-collapsed");
@@ -13831,18 +14086,14 @@ class ZoteroInspectorView extends ItemView {
       const railPane = container.createDiv({
         cls: "tzs-sidebar-pane is-vertical-rail-collapsed" + (this.plugin.settings.typeBadgeStyle !== "tinted" ? " is-muted-type-badges" : ""),
       });
-      const vRail = railPane.createDiv({ cls: "tzs-cc-collapsed-drawer is-inspector-icon-rail is-docked-sidedock-rail" });
-      const chevChar = splitCtx.isLeft ? "›" : "‹";
-      const expBtn = vRail.createEl("button", { type: "button", cls: "tzs-cc-drawer-expand-btn", text: chevChar });
-      setObsTip(expBtn, "Expand Zotero Inspector Sidebar (Shift+Click for Horizontal Icon Strip)");
-      expBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        if (ev && ev.shiftKey) {
-          this.collapseToDockedRail(true);
-          return;
-        }
-        void this.expandFromDockedRail();
+      const vRail = railPane.createDiv({ cls: "tzs-cc-collapsed-drawer is-inspector-icon-rail is-docked-sidedock-rail is-inline-tri-rail" });
+      renderInlineInspectorTriControlBar(vRail, {
+        activeSide: "",
+        dockedContext: true,
+        onToggleSide: (side, ev) => applyDockedTriAction(side, ev),
+        onDockRight: (ev) => applyDockedTriAction("dock", ev),
       });
+      vRail.createDiv({ cls: "tzs-sidenav-sep" });
       populateCollapsedInspectorRailIcons(
         this.plugin,
         this,
@@ -13863,7 +14114,6 @@ class ZoteroInspectorView extends ItemView {
       this.restoreDockedSplitChrome();
     }
 
-    const isSplitRightMode = Boolean(this.plugin.settings && this.plugin.settings.inspectorSplitRight);
     if (isSplitRightMode && this.dockedCollapseMode) {
       this.dockedCollapseMode = "";
       this.restoreDockedSplitChrome();
@@ -13904,22 +14154,22 @@ class ZoteroInspectorView extends ItemView {
       customCollapsed: isSplitRightMode ? undefined : isHorizStrip,
       customCollapseTip: isSplitRightMode
         ? undefined
-        : "Collapse Zotero Inspector to Horizontal Icon Strip (Shift+Click for 44px Vertical Icon Rail)",
+        : "Collapse Zotero Inspector to 44px Vertical Icon Rail (Shift+Click for Horizontal Icon Strip)",
       customExpandTip: isSplitRightMode
         ? undefined
         : "Expand Zotero Inspector (Shift+Click for 44px Vertical Icon Rail)",
       onCustomCollapseToggle: isSplitRightMode
         ? undefined
         : (ev) => {
-            if (ev && ev.shiftKey) {
-              this.collapseToDockedRail(false);
+            if (this.dockedCollapseMode === "strip") {
+              if (ev && ev.shiftKey) {
+                this.collapseToDockedRail(false);
+              } else {
+                void this.expandFromDockedRail();
+              }
               return;
             }
-            if (this.dockedCollapseMode === "strip") {
-              void this.expandFromDockedRail();
-            } else {
-              this.collapseToDockedRail(true);
-            }
+            this.collapseToDockedRail(Boolean(ev && ev.shiftKey));
           },
       logoClass: "tzs-sent-logo-box",
       titleClass: "tzs-sent-title",
@@ -13962,56 +14212,12 @@ class ZoteroInspectorView extends ItemView {
         this.plugin.refreshSyncViews();
       });
 
-      const retractBtn = acts.createEl("button", {
-        type: "button",
-        cls: "tzs-sent-icon-btn tzs-insp-rail-toggle-btn",
-        text: "‹",
-      });
-      const retractTip = "Retract Info Content back into Zotero Desk Icon Bar";
-      retractBtn.setAttribute("aria-label", retractTip);
-      setObsTip(retractBtn, retractTip);
-      retractBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        this.plugin.retractSplitRightInspector({ collapseIfEmpty: true });
-      });
-
-      const fullDockBtn = acts.createEl("button", { type: "button", cls: "tzs-sent-icon-btn" });
-      applyIcon(fullDockBtn, "panel-right", "R");
-      setObsTip(fullDockBtn, "Full-Dock Icon Bar into Right Sidebar too");
-      fullDockBtn.addEventListener("click", () => {
-        void this.plugin.dockInspectorToRightSidebar({ splitRight: false });
-      });
-    } else {
-      const railToggleBtn = acts.createEl("button", {
-        type: "button",
-        cls: "tzs-sent-icon-btn tzs-insp-rail-toggle-btn" + (isHorizStrip ? " is-active" : ""),
-        text: isHorizStrip ? "▾" : (splitCtx.isLeft ? "‹" : "›"),
-      });
-      const railTip = isHorizStrip
-        ? "Expand Zotero Inspector (Shift+Click for 44px Vertical Icon Rail)"
-        : "Collapse Sidebar to 44px Vertical Icon Rail (Shift+Click for Horizontal Icon Strip)";
-      railToggleBtn.setAttribute("aria-label", railTip);
-      setObsTip(railToggleBtn, railTip);
-      railToggleBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        if (isHorizStrip) {
-          if (ev && ev.shiftKey) {
-            this.collapseToDockedRail(false);
-          } else {
-            void this.expandFromDockedRail();
-          }
-          return;
-        }
-        this.collapseToDockedRail(Boolean(ev && ev.shiftKey));
-      });
-
-      const inlineBtn = acts.createEl("button", { type: "button", cls: "tzs-sent-icon-btn" });
-      applyIcon(inlineBtn, "panel-right", "R");
-      setObsTip(inlineBtn, "Move Zotero Inspector back inside Zotero Desk tab (Inline)");
-      inlineBtn.addEventListener("click", () => {
-        this.dockedCollapseMode = "";
-        this.restoreDockedSplitChrome();
-        this.plugin.undockInspectorToInline();
+      renderInlineInspectorTriControlBar(acts, {
+        activeSide: "right",
+        dockedContext: true,
+        extraClass: "is-header-tri-bar",
+        onToggleSide: (side, ev) => applyDockedTriAction(side, ev),
+        onDockRight: (ev) => applyDockedTriAction("dock", ev),
       });
     }
 
@@ -14033,6 +14239,13 @@ class ZoteroInspectorView extends ItemView {
 
     if (isHorizStrip) {
       const hStrip = pane.createDiv({ cls: "tzs-insp-horiz-icon-strip" });
+      renderInlineInspectorTriControlBar(hStrip, {
+        activeSide: "",
+        dockedContext: true,
+        onToggleSide: (side, ev) => applyDockedTriAction(side, ev),
+        onDockRight: (ev) => applyDockedTriAction("dock", ev),
+      });
+      hStrip.createDiv({ cls: "tzs-insp-horiz-sep" });
       populateCollapsedInspectorRailIcons(
         this.plugin,
         this,
@@ -14061,7 +14274,21 @@ class ZoteroInspectorView extends ItemView {
       this.inspectorState,
       () => this.render(),
       this,
-      { hideRail: isSplitRightMode }
+      {
+        hideRail: isSplitRightMode,
+        renderRailTop: isSplitRightMode
+          ? null
+          : (railEl) => {
+              railEl.addClass("is-inline-tri-rail");
+              renderInlineInspectorTriControlBar(railEl, {
+                activeSide: "dock",
+                dockedContext: true,
+                onToggleSide: (side, ev) => applyDockedTriAction(side, ev),
+                onDockRight: (ev) => applyDockedTriAction("dock", ev),
+              });
+              railEl.createDiv({ cls: "tzs-sidenav-sep" });
+            },
+      }
     );
   }
 }
@@ -18364,6 +18591,10 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       this._splitRightOpenedCollapsedSplit = false;
     }
     this.settings.inspectorSplitRight = splitRight;
+    if (splitRight) {
+      this.settings.rightPaneCollapsed = true;
+      this.settings.rightPaneExpandSide = "right";
+    }
     this.saveSettings().catch(() => {});
 
     const allExisting = ws.getLeavesOfType(INSPECTOR_VIEW_TYPE) || [];
@@ -18460,7 +18691,8 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     if (!o.skipRender) this.refreshSyncViews();
   }
 
-  undockInspectorToInline() {
+  async undockInspectorToInline(opts = null) {
+    const o = opts && typeof opts === "object" ? opts : {};
     this._splitRightOpenedCollapsedSplit = false;
     this.settings.inspectorSplitRight = false;
     const leaves = (this.app.workspace.getLeavesOfType(INSPECTOR_VIEW_TYPE) || []).slice();
@@ -18470,6 +18702,21 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     this.settings.rightPaneCollapsed = false;
     this.settings.rightPaneExpandSide = "left";
     this.saveSettings().catch(() => {});
+    if (o.activateDesk) {
+      const ccLeaves = this.app.workspace.getLeavesOfType(VIEW_TYPE) || [];
+      if (ccLeaves.length > 0) {
+        const targetLeaf = ccLeaves[0];
+        if (targetLeaf.view && targetLeaf.view.activeTab && targetLeaf.view.activeTab !== "sync") {
+          targetLeaf.view.activeTab = "sync";
+        }
+        if (typeof this.app.workspace.revealLeaf === "function") {
+          this.app.workspace.revealLeaf(targetLeaf);
+        }
+      } else if (typeof this.openCommandCenter === "function") {
+        await this.openCommandCenter("sync");
+        return;
+      }
+    }
     this.refreshSyncViews();
   }
 

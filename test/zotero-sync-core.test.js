@@ -1039,7 +1039,7 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
   });
 
   it("1.10.3 SUITE_COMPANION_DEFS and getInstalledSuiteCompanions filter cleanly in monotonic L0..L5 stage order with Taxonomy Triage naming", () => {
-    assert.equal(core.PLUGIN_VERSION, "1.18.7");
+    assert.equal(core.PLUGIN_VERSION, "1.18.8");
     assert.equal(core.SUITE_COMPANION_DEFS.length, 10);
     assert.deepEqual(core.getInstalledSuiteCompanions(null), []);
     assert.deepEqual(core.getInstalledSuiteCompanions({}), []);
@@ -2071,6 +2071,52 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
       splitRight: false,
       fullDocked: true,
       activeSide: "dock",
+    });
+
+    // Full-docked -> click dock again collapses Right Sidebar to 44px vertical icon rail
+    st = core.computeInlineInspectorTriState(st, "dock");
+    assert.deepEqual(st, {
+      mode: "docked-rail-collapsed",
+      collapsed: true,
+      expandSide: "right",
+      splitRight: false,
+      fullDocked: true,
+      dockedCollapsed: true,
+      activeSide: "",
+    });
+
+    // Collapsed 44px Right-Sidebar rail -> click dock again expands Full-Docked Right Sidebar
+    st = core.computeInlineInspectorTriState(st, "dock");
+    assert.deepEqual(st, {
+      mode: "full-docked",
+      collapsed: true,
+      expandSide: "right",
+      splitRight: false,
+      fullDocked: true,
+      dockedCollapsed: false,
+      activeSide: "dock",
+    });
+
+    // Full-docked -> click right returns Icon Bar to Zotero Desk while keeping Info Content in Right Sidebar (split-right)
+    const splitFromDock = core.computeInlineInspectorTriState(st, "right");
+    assert.deepEqual(splitFromDock, {
+      mode: "split-right",
+      collapsed: true,
+      expandSide: "right",
+      splitRight: true,
+      fullDocked: false,
+      activeSide: "right",
+    });
+
+    // Full-docked -> click left undocks from Right Sidebar and opens Info Content inline-left inside Zotero Desk
+    const inlineFromDock = core.computeInlineInspectorTriState(st, "left");
+    assert.deepEqual(inlineFromDock, {
+      mode: "inline-left",
+      collapsed: false,
+      expandSide: "left",
+      splitRight: false,
+      fullDocked: false,
+      activeSide: "left",
     });
   });
 });

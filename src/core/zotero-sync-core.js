@@ -80,7 +80,7 @@
 
   const PLUGIN_ID = "taxonomy-zotero-sync";
   const PLUGIN_NAME = "Zotero Desk";
-  const PLUGIN_VERSION = "1.18.7";
+  const PLUGIN_VERSION = "1.18.8";
   const ZOTERO_LOCAL_HOST = "localhost";
   const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
   const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -6754,6 +6754,29 @@
     }
 
     if (act === "dock") {
+      if (fullDocked) {
+        const dockedCollapsed = Boolean(currentState && currentState.dockedCollapsed);
+        if (dockedCollapsed) {
+          return {
+            mode: "full-docked",
+            collapsed: true,
+            expandSide,
+            splitRight: false,
+            fullDocked: true,
+            dockedCollapsed: false,
+            activeSide: "dock",
+          };
+        }
+        return {
+          mode: "docked-rail-collapsed",
+          collapsed: true,
+          expandSide,
+          splitRight: false,
+          fullDocked: true,
+          dockedCollapsed: true,
+          activeSide: "",
+        };
+      }
       return {
         mode: "full-docked",
         collapsed: true,
