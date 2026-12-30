@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.12] - 2026-12-31
+
+- Suite-wide Dual-Open ([Open Note / Open PDF | ⧉]) pop-out window parity across L0–L4, atomic .tmp/.bak cross-session Atelier Cart persistence with auto-heal recovery, and upward-flipped Suite Orb menu clearance.
+
 ## [1.18.11] - 2026-12-30
 
 - Row-2 Split-Right [‹][›][◧] Inspector controls (5/5 untruncated right-sidebar headers), single-card Living Frontier import state fix, Shared Library filesEditable capability labels, unconditional IMPORT TO target bar, and Universal [🛒] Share Kit Cockpit Bridge.

@@ -34,6 +34,7 @@ const {
   toggleOrPrepareRightSidebarCompanion,
   moveSidebarGroupToSplitIndex,
   stageUniversalShareKitAssets,
+  pairButtonWithDualOpenPopout,
   pipeCore,
 } = require("./ui/pipeline-guide-ui.js");
 
@@ -3594,21 +3595,28 @@ class MediaLightboxModal extends Modal {
     });
 
     if (this.spec.vaultPath || this.spec.attachmentKey) {
+      const buildSpec = () => ({
+        libraryScope: this.spec.libraryScope || "users/0",
+        attachmentKey: this.spec.attachmentKey || "",
+        parentKey: this.spec.parentKey || "",
+        vaultPath: this.spec.vaultPath || "",
+        filename: this.spec.filename || "",
+        title: this.spec.title || this.spec.filename || "PDF",
+        contentType: "application/pdf",
+        mediaKind: "pdf",
+        page: this.pageNum,
+      });
       const tabBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Reader Tab" });
       tabBtn.addEventListener("click", async () => {
-        await this.plugin.openPdfInReaderTab({
-          libraryScope: this.spec.libraryScope || "users/0",
-          attachmentKey: this.spec.attachmentKey || "",
-          parentKey: this.spec.parentKey || "",
-          vaultPath: this.spec.vaultPath || "",
-          filename: this.spec.filename || "",
-          title: this.spec.title || this.spec.filename || "PDF",
-          contentType: "application/pdf",
-          mediaKind: "pdf",
-          page: this.pageNum,
-        }, "tab", tabBtn);
+        await this.plugin.openPdfInReaderTab(buildSpec(), "tab", tabBtn);
         this.close();
       });
+      if (typeof pairButtonWithDualOpenPopout === "function") {
+        pairButtonWithDualOpenPopout(tabBtn, async (ev) => {
+          await this.plugin.openPdfInReaderTab(buildSpec(), "window", ev && ev.currentTarget ? ev.currentTarget : tabBtn);
+          this.close();
+        }, { title: "Open PDF in a floating pop-out Reader window" });
+      }
     }
     if (this.spec.zoteroUri) {
       const zBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn is-primary tzs-cc-mini-btn", text: "Open in Zotero Reader" });
@@ -3659,12 +3667,11 @@ class MediaLightboxModal extends Modal {
     const bgBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: this.darkBackdrop ? "Light BG" : "Dark BG" });
     bgBtn.addEventListener("click", () => { this.darkBackdrop = !this.darkBackdrop; this.renderImageControls(); this.renderImageStage(); });
     if (this.spec.vaultPath || this.spec.attachmentKey) {
-      const tabBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Reader Tab" });
-      tabBtn.addEventListener("click", async () => {
+      const openImgTarget = async (paneMode, srcBtn) => {
         if (this.spec.vaultPath) {
           const f = this.app.vault.getAbstractFileByPath(this.spec.vaultPath);
           if (f instanceof TFile) {
-            await this.plugin.openFileInObsidianPane(f, "tab", tabBtn);
+            await this.plugin.openFileInObsidianPane(f, paneMode, srcBtn);
             this.close();
             return;
           }
@@ -3679,9 +3686,16 @@ class MediaLightboxModal extends Modal {
           contentType: this.guessMime(this.spec, "image/svg+xml"),
           mediaKind: "image",
           page: this.pageNum,
-        }, "tab", tabBtn);
+        }, paneMode, srcBtn);
         this.close();
-      });
+      };
+      const tabBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Reader Tab" });
+      tabBtn.addEventListener("click", () => openImgTarget("tab", tabBtn));
+      if (typeof pairButtonWithDualOpenPopout === "function") {
+        pairButtonWithDualOpenPopout(tabBtn, (ev) => openImgTarget("window", ev && ev.currentTarget ? ev.currentTarget : tabBtn), {
+          title: "Open in a floating pop-out window",
+        });
+      }
     }
     if (this.spec.selectUri) {
       const zBtn = this.controlsEl.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Open in Zotero" });
@@ -7367,11 +7381,11 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
   });
   if (infoSec.body) {
     const syncSpec = core.getSyncNoteButtonSpec(selectedItem);
-    const openLitNoteAction = async (srcBtn) => {
+    const openLitNoteAction = async (srcBtn, paneMode = "tab") => {
       if (selectedItem.notePath) {
         const f = plugin.app.vault.getAbstractFileByPath(selectedItem.notePath);
         if (f instanceof TFile) {
-          await plugin.openFileInObsidianPane(f, "tab", srcBtn);
+          await plugin.openFileInObsidianPane(f, paneMode || "tab", srcBtn);
           return;
         }
       }
@@ -7382,11 +7396,13 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
       await plugin.syncItem(selectedItem.libraryScope, selectedItem.key, { revealInDesk: true });
       plugin.refreshWorkspaceViews();
     };
-    const openPdfReaderAction = (srcBtn) => {
+    const openPdfReaderAction = (srcBtn, paneMode = "") => {
       if (!selectedItem.pdfUri) {
         plugin.openZoteroTarget(selectedItem.selectUri);
         return;
       }
+      const openOpts = { sourceEl: srcBtn };
+      if (paneMode) openOpts.paneMode = paneMode;
       plugin.openAttachmentOrNoteTarget({
         attachmentKey: selectedItem.primaryPdf ? selectedItem.primaryPdf.key : "",
         parentKey: selectedItem.key,
@@ -7396,7 +7412,7 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
         badge: { kind: "pdf", canLightbox: "pdf" },
         openUrl: selectedItem.pdfUri,
         selectUri: selectedItem.selectUri,
-      }, { sourceEl: srcBtn });
+      }, openOpts);
     };
 
     const metaCard = infoSec.body.createDiv({ cls: "tzs-inspector-meta" });
@@ -7523,15 +7539,20 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     };
 
     if (selectedItem.notePath) {
-      mkKeypadBtn(
+      const noteKeyBtn = mkKeypadBtn(
         primaryRow,
         "file-text",
         "N",
         "Open Note",
         "is-note",
         "Open this paper's synced Obsidian Literature Note in a new tab",
-        (b) => openLitNoteAction(b)
+        (b) => openLitNoteAction(b, "tab")
       );
+      if (typeof pairButtonWithDualOpenPopout === "function") {
+        pairButtonWithDualOpenPopout(noteKeyBtn, (ev) => openLitNoteAction(ev && ev.currentTarget ? ev.currentTarget : noteKeyBtn, "window"), {
+          title: "Open Literature Note in a floating pop-out window",
+        });
+      }
     } else {
       mkKeypadBtn(
         primaryRow,
@@ -7545,7 +7566,7 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
     }
 
     if (selectedItem.pdfUri) {
-      mkKeypadBtn(
+      const pdfKeyBtn = mkKeypadBtn(
         primaryRow,
         "book-open",
         "P",
@@ -7554,6 +7575,11 @@ function renderItemInspectorBody(plugin, hostEl, selectedItem, state, onRefresh,
         "Open primary PDF in Zotero Desk's in-tab 9-slot PDF Reader",
         (b) => openPdfReaderAction(b)
       );
+      if (typeof pairButtonWithDualOpenPopout === "function") {
+        pairButtonWithDualOpenPopout(pdfKeyBtn, (ev) => openPdfReaderAction(ev && ev.currentTarget ? ev.currentTarget : pdfKeyBtn, "window"), {
+          title: "Open primary PDF in a floating pop-out Reader window",
+        });
+      }
     } else {
       mkKeypadBtn(
         primaryRow,
@@ -13516,13 +13542,14 @@ class TaxonomyZoteroSyncView extends ItemView {
                 this.plugin.refreshWorkspaceViews();
               });
 
+              const hasSyncedNote = Boolean(matchedRow && matchedRow.notePath);
               const litNoteBtn = cActs.createEl("button", {
                 type: "button",
                 cls: "tzs-btn tzs-cc-mini-btn",
-                text: matchedRow && matchedRow.notePath ? "Open Note" : "+ Literature Note",
+                text: hasSyncedNote ? "Open Note" : "+ Literature Note",
               });
               litNoteBtn.addEventListener("click", async () => {
-                if (matchedRow && matchedRow.notePath) {
+                if (hasSyncedNote) {
                   const nf = this.plugin.app.vault.getAbstractFileByPath(matchedRow.notePath);
                   if (nf instanceof TFile) {
                     await this.plugin.openFileInObsidianPane(nf, "tab", litNoteBtn);
@@ -13532,22 +13559,36 @@ class TaxonomyZoteroSyncView extends ItemView {
                 await this.plugin.syncItem(targetScope, targetKey, { revealInDesk: true });
                 this.plugin.refreshWorkspaceViews();
               });
+              if (hasSyncedNote && typeof pairButtonWithDualOpenPopout === "function") {
+                pairButtonWithDualOpenPopout(litNoteBtn, async (ev) => {
+                  const nf = this.plugin.app.vault.getAbstractFileByPath(matchedRow.notePath);
+                  if (nf instanceof TFile) {
+                    await this.plugin.openFileInObsidianPane(nf, "window", ev && ev.currentTarget ? ev.currentTarget : litNoteBtn);
+                  }
+                }, { title: "Open Literature Note in a floating pop-out window" });
+              }
 
               if (matchedRow && matchedRow.primaryPdf && typeof this.plugin.openPdfInReaderTab === "function") {
+                const buildMatchedPdfSpec = () => ({
+                  libraryScope: targetScope,
+                  attachmentKey: matchedRow.primaryPdf.key,
+                  parentKey: targetKey,
+                  filename: matchedRow.primaryPdf.filename,
+                  title: matchedRow.title,
+                });
                 const openPdfBtn = cActs.createEl("button", {
                   type: "button",
                   cls: "tzs-btn tzs-cc-mini-btn",
                   text: "Open PDF",
                 });
                 openPdfBtn.addEventListener("click", () => {
-                  this.plugin.openPdfInReaderTab({
-                    libraryScope: targetScope,
-                    attachmentKey: matchedRow.primaryPdf.key,
-                    parentKey: targetKey,
-                    filename: matchedRow.primaryPdf.filename,
-                    title: matchedRow.title,
-                  }, "tab");
+                  this.plugin.openPdfInReaderTab(buildMatchedPdfSpec(), "tab");
                 });
+                if (typeof pairButtonWithDualOpenPopout === "function") {
+                  pairButtonWithDualOpenPopout(openPdfBtn, (ev) => {
+                    this.plugin.openPdfInReaderTab(buildMatchedPdfSpec(), "window", ev && ev.currentTarget ? ev.currentTarget : openPdfBtn);
+                  }, { title: "Open PDF in a floating pop-out Reader window" });
+                }
               }
 
               const radarBtn = cActs.createEl("button", {
