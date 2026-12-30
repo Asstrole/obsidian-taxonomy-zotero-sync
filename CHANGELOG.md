@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.11] - 2026-12-30
+
+- Row-2 Split-Right [‹][›][◧] Inspector controls (5/5 untruncated right-sidebar headers), single-card Living Frontier import state fix, Shared Library filesEditable capability labels, unconditional IMPORT TO target bar, and Universal [🛒] Share Kit Cockpit Bridge.
+
 ## [1.18.10] - 2026-12-30
 
 - Upgraded shared Aporia Atelier chart stage engine with inline pan/zoom HUD, full-screen Pop-Out Chart Lightbox (Slate/Paper toggle, .svg & 2x .png export), and Universal Share Kit staging.
