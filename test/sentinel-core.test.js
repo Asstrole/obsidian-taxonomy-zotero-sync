@@ -218,7 +218,7 @@ test("buildOpenAlexFrontierUrl and formatFrontierDigestMD produce valid Markdown
 });
 
 test("Citation Chaser helpers parse refs, build bare lookup URLs, normalize candidates, and plan imports", () => {
-  assert.equal(sentinel.CORE_VERSION, "1.2.0");
+  assert.equal(sentinel.CORE_VERSION, "1.3.0");
 
   const parsedDoi = sentinel.parseSelectedReferenceText(
     "[14] Newman, G. E., & Bloom, P. (2012). Art and authen-\nticity: The importance of originals in judgments of value. doi:10.1037/a0026035."
@@ -397,4 +397,99 @@ test("Living Frontier v1.2 helpers reconstruct abstracts, filter/deduplicate Ope
   );
   assert.equal(normalized.length, 1);
   assert.equal(normalized[0].openAlexId, "W1002");
+});
+
+test("3-Mode Zotero Destination Catalog indexes Personal & Shared Group Libraries, _Frontier_Inbox, Tree & Quick Targets", () => {
+  const catalog = sentinel.buildImportDestinationsCatalog(
+    [
+      {
+        scopeId: "users/0",
+        name: "My Library",
+        type: "user",
+        editable: true,
+        itemCount: 1560,
+        collections: [
+          { key: "COLPAR01", name: "01_Dissertation", parentCollection: false, itemCount: 40 },
+          { key: "COLCHD01", name: "Methods", parentCollection: "COLPAR01", itemCount: 12 },
+        ],
+      },
+      {
+        scopeId: "groups/901",
+        name: "LabGroup",
+        type: "group",
+        editable: true,
+        itemCount: 18,
+        collections: [
+          { key: "DEVINBOX", name: "_Frontier_Inbox", parentCollection: false, itemCount: 4 },
+        ],
+      },
+      {
+        scopeId: "groups/902",
+        name: "SeminarArchive",
+        type: "group",
+        editable: true,
+        itemCount: 95,
+        collections: [
+          { key: "JBFAM001", name: "Education", parentCollection: false, itemCount: 22 },
+        ],
+      },
+      {
+        scopeId: "groups/903",
+        name: "ReadOnlyPublic",
+        type: "group",
+        editable: false,
+        itemCount: 10,
+        collections: [{ key: "ROCOL001", name: "Archive", parentCollection: false }],
+      },
+    ],
+    {
+      includeInbox: true,
+      activeTarget: { scopeId: "users/0", collectionKey: "COLCHD01" },
+      recentIds: ["groups/902::col:JBFAM001"],
+    }
+  );
+
+  assert.equal(catalog.personalLibraries.length, 1);
+  assert.equal(catalog.groupLibraries.length, 3);
+  assert.equal(catalog.editableGroupLibraries.length, 2);
+  assert.equal(catalog.readOnlyGroupLibraries.length, 1);
+  assert.ok(!catalog.byDestId.has("groups/903::root"), "Read-only group library should not register writable destination");
+
+  // LabGroup already has _Frontier_Inbox -> autoCreate is false and no duplicate folder row
+  const devInbox = sentinel.resolveImportDestination(catalog, "groups/901::inbox");
+  assert.equal(devInbox.isGroup, true);
+  assert.equal(devInbox.libraryName, "LabGroup");
+  assert.equal(devInbox.inboxExists, true);
+  assert.equal(devInbox.autoCreate, false);
+  assert.equal(devInbox.collectionKey, "DEVINBOX");
+
+  // SeminarArchive does not yet have _Frontier_Inbox -> autoCreate is true, and root + collection are selectable
+  const jbInbox = sentinel.resolveImportDestination(catalog, "groups/902::inbox");
+  assert.equal(jbInbox.autoCreate, true);
+  const jbRoot = sentinel.resolveImportDestination(catalog, "groups/902::root");
+  assert.equal(jbRoot.kind, "root");
+  assert.equal(jbRoot.libraryName, "SeminarArchive");
+
+  // Mode 1: Search finds Shared Libraries by name or "shared" keyword
+  const searchJb = sentinel.filterImportDestinations(catalog, { mode: "search", query: "seminar" });
+  assert.equal(searchJb.items.length, 3); // inbox, root, Education
+  assert.ok(searchJb.items.every((d) => d.scopeId === "groups/902"));
+
+  // Mode 2: Tree scopes to selected library and auto-expands matching nested branches
+  const treeMy = sentinel.filterImportDestinations(catalog, { mode: "tree", selectedScopeId: "users/0", query: "methods" });
+  assert.equal(treeMy.selectedLibrary.scopeId, "users/0");
+  assert.equal(treeMy.treeEntries.length, 1);
+  assert.equal(treeMy.treeEntries[0].autoExpand, true);
+  assert.equal(treeMy.treeEntries[0].children[0].node.pathLabel, "01_Dissertation / Methods");
+
+  // Mode 3: Shared & Quick exposes dedicated Shared Library cards + recent destinations
+  const sharedView = sentinel.filterImportDestinations(catalog, { mode: "shared" });
+  assert.equal(sharedView.sharedCards.length, 3);
+  assert.equal(sharedView.recentTargets.length, 1);
+  assert.equal(sharedView.recentTargets[0].destId, "groups/902::col:JBFAM001");
+
+  const btnParts = sentinel.formatDestinationButtonParts(jbInbox);
+  assert.equal(btnParts.scopeBadge, "SeminarArchive");
+  assert.equal(btnParts.isGroup, true);
+  assert.match(btnParts.targetText, /_Frontier_Inbox \(auto-create\)/);
 });

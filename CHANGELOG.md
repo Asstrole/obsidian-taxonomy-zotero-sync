@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.9] - 2026-12-30
+
+- 3-Mode Zotero Collection & Shared/Group Library Destination Browser (Search All, Library Tree + New Collection, Shared & Quick cards), Split-Right `[›]` default Inspector Button Bar, and hover-to-float top-layer unfurling when clipped in the Right Sidebar.
+
 ## [1.18.8] - 2026-12-29
 
 - Persistent [‹] [›] [◧] Right-Sidebar Inspector capsule, Avionics Hygiene dial & 7-lamp annunciator, Living Frontier LED rockers & editorial cards, Migration Flight-Check deck, and Battery 05 fixes.

@@ -148,9 +148,9 @@ const DEFAULT_SETTINGS = {
   leftPanePx: 220,
   rightPanePx: 320,
   leftPaneCollapsed: false,
-  rightPaneCollapsed: false,
-  rightPaneExpandSide: "left", // "left" (inline drawer) | "right" (slide Info Content into Right Sidebar while keeping Icon Bar inline)
-  inspectorSplitRight: false,
+  rightPaneCollapsed: true,
+  rightPaneExpandSide: "right", // "left" (inline drawer) | "right" (slide Info Content into Right Sidebar while keeping Icon Bar inline)
+  inspectorSplitRight: true,
   sortBy: "dateModified",
   sortDir: "desc",
   visibleColumns: Object.assign({}, DEFAULT_VISIBLE_COLUMNS),
@@ -186,6 +186,8 @@ const DEFAULT_SETTINGS = {
   embeddedProvenanceExpanded: false,
   highlightImportMode: "notetaker", // "notetaker" | "zotero-html" | "markdown"
   importTemplatesConfig: null,
+  recentImportDestinations: [],
+  lastFrontierDestinationId: "",
 };
 
 function setObsTip(el, text) {
@@ -2784,6 +2786,672 @@ class PdfPickerModal extends Modal {
     };
     drawVaultTree();
     renderPdfListInto(rightPane, filteredVault(), true);
+  }
+}
+
+// ── 3-Mode Zotero Destination Browser (Collections & Shared/Group Libraries) ──
+
+function renderZoteroDestinationTriggerButton(host, dest, opts) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const parts = sentinel.formatDestinationButtonParts(dest);
+  const btn = host.createEl("button", {
+    type: "button",
+    cls:
+      "tzs-dest-trigger-btn" +
+      (parts.isGroup ? " is-group-dest" : " is-personal-dest") +
+      (parts.kind === "inbox" ? " is-inbox-dest" : "") +
+      (o.extraCls ? " " + o.extraCls : ""),
+  });
+  const scopeTag = btn.createSpan({ cls: "tzs-dest-scope-tag" + (parts.isGroup ? " is-group" : "") });
+  const sIco = scopeTag.createSpan({ cls: "tzs-dest-ico" });
+  applyIcon(sIco, parts.isGroup ? "users" : "landmark", "");
+  scopeTag.createSpan({
+    cls: "tzs-dest-scope-lbl",
+    text: parts.isGroup ? (parts.scopeBadge + " · Shared") : parts.scopeBadge,
+  });
+
+  btn.createSpan({ cls: "tzs-dest-sep", text: "▸" });
+
+  const targetWrap = btn.createSpan({ cls: "tzs-dest-target-wrap" });
+  const tIco = targetWrap.createSpan({ cls: "tzs-dest-ico is-target" });
+  applyIcon(tIco, parts.kind === "inbox" ? "inbox" : parts.kind === "root" ? "library" : "folder", "");
+  const cleanTargetTxt = parts.autoCreate
+    ? String(parts.targetText || "").replace(/\s*\(auto-create\)\s*$/i, "")
+    : parts.targetText;
+  targetWrap.createSpan({ cls: "tzs-dest-target-lbl", text: cleanTargetTxt });
+  if (parts.autoCreate) {
+    targetWrap.createSpan({ cls: "tzs-dest-autocreate-tag", text: "AUTO-CREATE" });
+  }
+
+  btn.createSpan({ cls: "tzs-dest-caret", text: "▾" });
+  setObsTip(btn, o.tip || parts.tooltip);
+  if (typeof o.onClick === "function") {
+    btn.addEventListener("click", (ev) => o.onClick(btn, ev));
+  }
+  return btn;
+}
+
+class ZoteroDestinationPickerModal extends Modal {
+  constructor(app, plugin, opts, onPick) {
+    super(app);
+    this.plugin = plugin;
+    const o = opts && typeof opts === "object" ? opts : {};
+    this.heading = o.heading || "Choose Zotero Destination";
+    this.includeInbox = o.includeInbox !== false;
+    this.inboxName = o.inboxName || "_Frontier_Inbox";
+    this.activeTarget = o.activeTarget || null;
+    this.currentSelection = o.currentSelection || "";
+    this.fallbackScopeId = o.fallbackScopeId || "users/0";
+    this.onPick = typeof onPick === "function" ? onPick : () => {};
+
+    this.catalog = this.buildCatalog();
+    const resolved = sentinel.resolveImportDestination(this.catalog, this.currentSelection, this.fallbackScopeId);
+    this.selectedDestId = resolved ? resolved.destId : "";
+    this.selectedScopeId = (resolved && resolved.scopeId) || this.fallbackScopeId || "users/0";
+    this.mode = o.initialMode || "tree"; // "search" | "tree" | "shared"
+    this.filterText = "";
+    this.expandedCols = new Set();
+    this.allExpanded = false;
+    this.creatingNewCol = false;
+    this.newColName = "";
+    this.focusedIdx = 0;
+
+    // Auto-expand ancestor path of currently selected collection
+    if (resolved && resolved.kind === "collection") {
+      const lib = this.catalog.libraries.find((l) => l.scopeId === resolved.scopeId);
+      if (lib && Array.isArray(lib.treeNodes)) {
+        const expandToTarget = (nodes) => {
+          for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (n.destId === resolved.destId) return true;
+            if (n.children && n.children.length && expandToTarget(n.children)) {
+              this.expandedCols.add(lib.scopeId + ":" + n.token);
+              return true;
+            }
+          }
+          return false;
+        };
+        expandToTarget(lib.treeNodes);
+      }
+    }
+  }
+
+  buildCatalog() {
+    if (this.plugin && typeof this.plugin.buildDestinationCatalog === "function") {
+      return this.plugin.buildDestinationCatalog({
+        includeInbox: this.includeInbox,
+        inboxName: this.inboxName,
+        activeTarget: this.activeTarget,
+      });
+    }
+    return sentinel.buildImportDestinationsCatalog([], {
+      includeInbox: this.includeInbox,
+      inboxName: this.inboxName,
+      activeTarget: this.activeTarget,
+    });
+  }
+
+  onOpen() {
+    this._closed = false;
+    this.render();
+  }
+
+  onClose() {
+    this._closed = true;
+    this.contentEl.empty();
+  }
+
+  commitDestination(dest) {
+    if (!dest || !dest.editable) return;
+    if (this.plugin && typeof this.plugin.recordRecentImportDestination === "function") {
+      void this.plugin.recordRecentImportDestination(dest.destId);
+    }
+    this.close();
+    this.onPick(dest);
+  }
+
+  render() {
+    const { contentEl } = this;
+    if (this._closed || !contentEl) return;
+    contentEl.empty();
+    contentEl.addClass("tzs-modal-compact", "tzs-dest-modal-content");
+    if (this.modalEl) {
+      this.modalEl.addClass("tzs-picker-modal-wide", "tzs-dest-modal-shell");
+    }
+
+    renderTzsModalHeader(this, this.heading, "Zotero Hygiene Destination");
+
+    const curDest = sentinel.resolveImportDestination(this.catalog, this.selectedDestId, this.fallbackScopeId);
+    const headerRow = contentEl.createDiv({ cls: "tzs-picker-header-row tzs-dest-header-row" });
+
+    const curSummary = headerRow.createDiv({ cls: "tzs-dest-current-readout" });
+    curSummary.createSpan({ cls: "tzs-dest-readout-kicker", text: "ACTIVE TARGET" });
+    if (curDest) {
+      const parts = sentinel.formatDestinationButtonParts(curDest);
+      const scopeChip = curSummary.createSpan({
+        cls: "tzs-dest-mini-scope" + (parts.isGroup ? " is-group" : ""),
+        text: parts.isGroup ? (parts.scopeBadge + " (Shared)") : parts.scopeBadge,
+      });
+      setObsTip(scopeChip, parts.isGroup ? "Shared Zotero Group Library" : "Personal Zotero Library");
+      curSummary.createSpan({ cls: "tzs-dest-sep", text: "▸" });
+      curSummary.createSpan({ cls: "tzs-dest-readout-target", text: parts.targetText });
+    }
+
+    const modeBtns = headerRow.createDiv({ cls: "tzs-picker-mode-btns tzs-dest-mode-btns" });
+    const sharedCount = this.catalog.groupLibraries.length;
+    const modes = [
+      { id: "search", icon: "search", label: "Search All", tip: "Search across Personal & Shared Zotero Libraries and all nested collections" },
+      { id: "tree", icon: "library", label: "Library Tree", tip: "Browse Personal & Shared Zotero Libraries (blue/gold folder hierarchy + create new collection)" },
+      {
+        id: "shared",
+        icon: "users",
+        label: sharedCount > 0 ? ("Shared & Quick (" + sharedCount + ")") : "Shared & Quick",
+        tip: "Quick-pick Shared / Group Zotero Libraries, _Frontier_Inbox staging inboxes & Recent targets",
+      },
+    ];
+    for (let i = 0; i < modes.length; i++) {
+      const m = modes[i];
+      const mb = modeBtns.createEl("button", {
+        type: "button",
+        cls: "tzs-btn tzs-dest-mode-btn" + (this.mode === m.id ? " is-active-toggle" : ""),
+      });
+      const mIco = mb.createSpan({ cls: "tzs-dest-ico" });
+      applyIcon(mIco, m.icon, "");
+      mb.createSpan({ text: m.label });
+      setObsTip(mb, m.tip);
+      mb.addEventListener("click", () => {
+        if (this.mode === m.id) return;
+        this.mode = m.id;
+        this.focusedIdx = 0;
+        this.render();
+      });
+    }
+
+    const folderGold = Boolean(this.plugin && this.plugin.settings && this.plugin.settings.folderIconStyle === "classic-gold");
+
+    const renderDestRow = (host, dest, optsRow) => {
+      const or = optsRow && typeof optsRow === "object" ? optsRow : {};
+      const isSelected = dest.destId === this.selectedDestId;
+      const row = host.createEl("button", {
+        type: "button",
+        cls:
+          "tzs-dest-item-row" +
+          (isSelected ? " is-active-row" : "") +
+          (or.isKeyboardFocus ? " is-kb-focus" : "") +
+          (dest.isGroup ? " is-group-row" : ""),
+      });
+      if (!or.hideScopeBadge) {
+        const sBadge = row.createSpan({ cls: "tzs-dest-row-lib" + (dest.isGroup ? " is-group" : "") });
+        const sIco = sBadge.createSpan({ cls: "tzs-dest-ico" });
+        applyIcon(sIco, dest.isGroup ? "users" : "landmark", "");
+        sBadge.createSpan({ text: dest.libraryName });
+      }
+      const dIco = row.createSpan({
+        cls:
+          "tzs-dest-row-ico" +
+          (dest.kind === "inbox" ? " is-inbox" : dest.kind === "root" ? " is-root" : folderGold ? " is-gold" : " is-folder"),
+      });
+      applyIcon(dIco, dest.kind === "inbox" ? "inbox" : dest.kind === "root" ? "library" : "folder", "");
+
+      const mainWrap = row.createSpan({ cls: "tzs-dest-row-main" });
+      mainWrap.createSpan({
+        cls: "tzs-dest-row-title",
+        text: dest.kind === "inbox" ? dest.inboxName : dest.kind === "root" ? (dest.libraryName + " — Library Root (Unfiled)") : (dest.pathLabel || dest.targetLabel),
+      });
+
+      const stamps = row.createSpan({ cls: "tzs-dest-row-stamps" });
+      if (dest.isGroup && !or.hideSharedStamp) {
+        stamps.createSpan({ cls: "tzs-dest-stamp is-shared", text: "SHARED" });
+      }
+      if (dest.kind === "inbox") {
+        stamps.createSpan({
+          cls: "tzs-dest-stamp " + (dest.autoCreate ? "is-inbox-auto" : "is-inbox"),
+          text: dest.autoCreate ? "AUTO-CREATE" : "STAGING INBOX",
+        });
+      }
+      if (dest.isActiveScope) {
+        stamps.createSpan({ cls: "tzs-dest-stamp is-active-scope", text: "ACTIVE" });
+      } else if (dest.isRecent && !or.hideRecentStamp) {
+        stamps.createSpan({ cls: "tzs-dest-stamp is-recent", text: "RECENT" });
+      }
+      if (isSelected) {
+        stamps.createSpan({ cls: "tzs-dest-stamp is-selected", text: "✓ CURRENT" });
+      }
+      if (dest.kind !== "inbox" || dest.inboxExists) {
+        stamps.createSpan({ cls: "tzs-dest-row-count", text: String(dest.itemCount || 0) });
+      }
+
+      row.addEventListener("click", () => this.commitDestination(dest));
+      return row;
+    };
+
+    // ── Mode 1: Search All Personal & Shared Libraries ──────────────────────
+    if (this.mode === "search") {
+      const wrap = contentEl.createDiv({ cls: "tzs-picker-single-pane tzs-dest-single-pane" });
+      const searchBar = wrap.createDiv({ cls: "tzs-dest-search-bar" });
+      const searchInput = searchBar.createEl("input", {
+        cls: "tzs-text-input tzs-picker-search",
+        type: "text",
+        placeholder: "Search collections or Shared Libraries (e.g. Lab Group, Seminar Archive, _Frontier_Inbox)…",
+      });
+      searchInput.value = this.filterText;
+      const list = wrap.createDiv({ cls: "tzs-picker-list tzs-dest-scroll" });
+
+      let visibleItems = [];
+      const drawSearchItems = () => {
+        list.empty();
+        const res = sentinel.filterImportDestinations(this.catalog, { mode: "search", query: this.filterText });
+        visibleItems = res.items || [];
+        if (this.focusedIdx >= visibleItems.length) this.focusedIdx = Math.max(0, visibleItems.length - 1);
+        if (!visibleItems.length) {
+          list.createDiv({ cls: "tzs-empty", text: "No collections or Shared Libraries match \"" + this.filterText + "\"." });
+          return;
+        }
+        const cap = Math.min(160, visibleItems.length);
+        for (let i = 0; i < cap; i++) {
+          renderDestRow(list, visibleItems[i], { isKeyboardFocus: i === this.focusedIdx });
+        }
+      };
+
+      searchInput.addEventListener("input", () => {
+        this.filterText = searchInput.value;
+        this.focusedIdx = 0;
+        drawSearchItems();
+      });
+      searchInput.addEventListener("keydown", (ev) => {
+        if (!visibleItems.length) return;
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          this.focusedIdx = Math.min(visibleItems.length - 1, this.focusedIdx + 1);
+          drawSearchItems();
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          this.focusedIdx = Math.max(0, this.focusedIdx - 1);
+          drawSearchItems();
+        } else if (ev.key === "Enter") {
+          ev.preventDefault();
+          const hit = visibleItems[this.focusedIdx];
+          if (hit) this.commitDestination(hit);
+        }
+      });
+
+      drawSearchItems();
+      setTimeout(() => { if (searchInput.isConnected) searchInput.focus(); }, 15);
+      return;
+    }
+
+    // ── Mode 2: 2-Pane Library & Collection Tree (+ Shared Libraries + New Collection) ──
+    if (this.mode === "tree") {
+      const split = contentEl.createDiv({ cls: "tzs-picker-browse-split tzs-dest-tree-split" });
+      const leftPane = split.createDiv({ cls: "tzs-picker-browse-tree tzs-dest-lib-rail tzs-dest-scroll" });
+      const rightPane = split.createDiv({ cls: "tzs-picker-browse-list tzs-dest-col-pane" });
+
+      const drawLibRail = () => {
+        leftPane.empty();
+        if (this.catalog.personalLibraries.length > 0) {
+          leftPane.createDiv({ cls: "tzs-dest-sec-kicker", text: "PERSONAL LIBRARY" });
+          for (let i = 0; i < this.catalog.personalLibraries.length; i++) {
+            const lib = this.catalog.personalLibraries[i];
+            const lRow = leftPane.createDiv({
+              cls: "tzs-tree-row is-lib-root" + (this.selectedScopeId === lib.scopeId ? " is-active" : ""),
+            });
+            const li = lRow.createSpan({ cls: "tzs-tree-icon is-lib is-personal" + (folderGold ? " is-gold" : "") });
+            applyIcon(li, "landmark", "");
+            lRow.createSpan({ cls: "tzs-tree-label", text: lib.name });
+            lRow.createSpan({ cls: "tzs-tree-count", text: String(lib.collectionCount || 0) });
+            lRow.addEventListener("click", () => {
+              this.selectedScopeId = lib.scopeId;
+              this.creatingNewCol = false;
+              drawLibRail();
+              drawRightTree(false);
+            });
+          }
+        }
+
+        leftPane.createDiv({
+          cls: "tzs-dest-sec-kicker is-mt",
+          text: "SHARED / GROUP LIBRARIES (" + this.catalog.groupLibraries.length + ")",
+        });
+        if (!this.catalog.groupLibraries.length) {
+          leftPane.createDiv({
+            cls: "tzs-muted tzs-dest-rail-empty",
+            text: "No Shared Zotero Group Libraries indexed yet. Run Sync Now with Group Libraries enabled.",
+          });
+        } else {
+          for (let i = 0; i < this.catalog.groupLibraries.length; i++) {
+            const glib = this.catalog.groupLibraries[i];
+            const gRow = leftPane.createDiv({
+              cls:
+                "tzs-tree-row is-lib-root is-group-root" +
+                (this.selectedScopeId === glib.scopeId ? " is-active" : "") +
+                (!glib.editable ? " is-readonly-lib" : ""),
+            });
+            const gi = gRow.createSpan({ cls: "tzs-tree-icon is-lib is-group-lib" });
+            applyIcon(gi, glib.editable ? "users" : "lock", "");
+            gRow.createSpan({ cls: "tzs-tree-label", text: glib.name });
+            gRow.createSpan({ cls: "tzs-tree-count", text: glib.editable ? String(glib.collectionCount || 0) : "RO" });
+            setObsTip(
+              gRow,
+              glib.name +
+                (glib.editable
+                  ? " (Shared Zotero Library · " + glib.collectionCount + " collections, " + glib.itemCount + " items)"
+                  : " (Read-Only Shared Group Library)")
+            );
+            gRow.addEventListener("click", () => {
+              this.selectedScopeId = glib.scopeId;
+              this.creatingNewCol = false;
+              drawLibRail();
+              drawRightTree(false);
+            });
+          }
+        }
+      };
+
+      const drawRightTree = (focusFilter) => {
+        rightPane.empty();
+        const treeRes = sentinel.filterImportDestinations(this.catalog, {
+          mode: "tree",
+          selectedScopeId: this.selectedScopeId,
+          query: this.filterText,
+        });
+        const selLib = treeRes.selectedLibrary;
+        if (!selLib) return;
+
+        const topToolbar = rightPane.createDiv({ cls: "tzs-dest-tree-toolbar" });
+        const fInput = topToolbar.createEl("input", {
+          cls: "tzs-text-input tzs-picker-search",
+          type: "text",
+          placeholder: "Filter collections in " + selLib.name + "…",
+        });
+        fInput.value = this.filterText;
+
+        const branchTokens = [];
+        const collectBranchTokens = (nodes) => {
+          for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (n.children && n.children.length > 0) {
+              branchTokens.push(selLib.scopeId + ":" + n.token);
+              collectBranchTokens(n.children);
+            }
+          }
+        };
+        collectBranchTokens(selLib.treeNodes || []);
+
+        if (branchTokens.length > 0) {
+          const expBtn = topToolbar.createEl("button", {
+            type: "button",
+            cls: "tzs-btn tzs-cc-mini-btn",
+            text: this.allExpanded ? "▾ Collapse" : "▸ Expand",
+          });
+          expBtn.addEventListener("click", () => {
+            this.allExpanded = !this.allExpanded;
+            if (this.allExpanded) branchTokens.forEach((k) => this.expandedCols.add(k));
+            else branchTokens.forEach((k) => this.expandedCols.delete(k));
+            drawRightTree(false);
+          });
+        }
+
+        const canCreateCol = Boolean(
+          selLib.editable &&
+          this.plugin &&
+          typeof this.plugin.createZoteroCollection === "function" &&
+          this.plugin.settings?.enableWriteBackRequests !== false &&
+          (this.plugin.zoteroWriteBridgeOnline || (this.plugin.getApiKey() && this.plugin.resolveWebApiScope(selLib.scopeId)))
+        );
+        if (canCreateCol) {
+          const newBtn = topToolbar.createEl("button", {
+            type: "button",
+            cls: "tzs-btn tzs-cc-mini-btn" + (this.creatingNewCol ? " is-primary" : ""),
+            text: "+ New Collection",
+          });
+          setObsTip(newBtn, "Create a new Zotero collection directly inside " + selLib.name + " and select it");
+          newBtn.addEventListener("click", () => {
+            this.creatingNewCol = !this.creatingNewCol;
+            drawRightTree(false);
+          });
+        }
+
+        if (this.creatingNewCol && canCreateCol) {
+          const newBar = rightPane.createDiv({ cls: "tzs-dest-newcol-bar" });
+          const newInp = newBar.createEl("input", {
+            type: "text",
+            cls: "tzs-text-input",
+            placeholder: "New collection name in " + selLib.name + "…",
+          });
+          newInp.value = this.newColName;
+          newInp.addEventListener("input", () => { this.newColName = newInp.value; });
+          const createBtn = newBar.createEl("button", {
+            type: "button",
+            cls: "tzs-btn tzs-cc-mini-btn is-primary",
+            text: "Create & Select",
+          });
+          const doCreate = async () => {
+            const clean = String(newInp.value || "").trim();
+            if (!clean) return;
+            createBtn.disabled = true;
+            createBtn.textContent = "Creating…";
+            const ok = await this.plugin.createZoteroCollection(selLib.scopeId, clean, null);
+            if (ok) {
+              this.catalog = this.buildCatalog();
+              const freshLib = this.catalog.libraries.find((l) => l.scopeId === selLib.scopeId);
+              const createdDest = freshLib
+                ? (freshLib.collectionDests || []).find((d) => String(d.name || "").toLowerCase() === clean.toLowerCase()) || freshLib.inboxDest
+                : null;
+              this.creatingNewCol = false;
+              this.newColName = "";
+              if (createdDest) {
+                this.commitDestination(createdDest);
+                return;
+              }
+            }
+            createBtn.disabled = false;
+            createBtn.textContent = "Create & Select";
+            drawRightTree(false);
+          };
+          createBtn.addEventListener("click", () => void doCreate());
+          newInp.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") { ev.preventDefault(); void doCreate(); }
+            if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); this.creatingNewCol = false; drawRightTree(false); }
+          });
+          setTimeout(() => { if (newInp.isConnected) newInp.focus(); }, 15);
+        }
+
+        const treeList = rightPane.createDiv({ cls: "tzs-picker-list tzs-dest-scroll" });
+        if (!selLib.editable) {
+          treeList.createDiv({
+            cls: "tzs-picker-mode-note",
+            text: "\"" + selLib.name + "\" is a read-only Zotero Group Library — select an editable Shared or Personal library to import items.",
+          });
+          return;
+        }
+
+        const drawPaneBody = () => {
+          treeList.empty();
+          const curRes = sentinel.filterImportDestinations(this.catalog, {
+            mode: "tree",
+            selectedScopeId: this.selectedScopeId,
+            query: this.filterText,
+          });
+          const qTrim = this.filterText.trim().toLowerCase();
+
+          // Pinned _Frontier_Inbox + Library Root rows for the selected library
+          if (selLib.inboxDest && (!qTrim || selLib.inboxDest._searchHay.indexOf(qTrim) !== -1)) {
+            renderDestRow(treeList, selLib.inboxDest, { hideScopeBadge: true, hideSharedStamp: true, hideRecentStamp: true });
+          }
+          if (selLib.rootDest && (!qTrim || "library root unfiled".indexOf(qTrim) !== -1 || selLib.name.toLowerCase().indexOf(qTrim) !== -1)) {
+            renderDestRow(treeList, selLib.rootDest, { hideScopeBadge: true, hideSharedStamp: true, hideRecentStamp: true });
+          }
+
+          const entries = curRes.treeEntries || [];
+          if (!entries.length) {
+            if (qTrim) {
+              treeList.createDiv({ cls: "tzs-empty", text: "No collections in " + selLib.name + " match \"" + this.filterText + "\"." });
+            } else {
+              treeList.createDiv({
+                cls: "tzs-muted tzs-dest-empty-cols",
+                text: "No custom subcollections in " + selLib.name + " yet — choose _Frontier_Inbox, Library Root above, or click + New Collection.",
+              });
+            }
+            return;
+          }
+
+          treeList.createDiv({ cls: "tzs-dest-sec-kicker is-mt", text: "COLLECTIONS IN " + selLib.name.toUpperCase() });
+
+          const renderTreeNodes = (nodeEntries, depth) => {
+            for (let i = 0; i < nodeEntries.length; i++) {
+              const entry = nodeEntries[i];
+              const n = entry.node || entry;
+              const origKids = Array.isArray(n.children) ? n.children : [];
+              const hasKids = origKids.length > 0;
+              const branchKey = selLib.scopeId + ":" + n.token;
+              const isExp = qTrim ? (Boolean(entry.autoExpand) || this.expandedCols.has(branchKey)) : this.expandedCols.has(branchKey);
+              const destObj = this.catalog.byDestId.get(n.destId);
+              const isSel = Boolean(destObj && destObj.destId === this.selectedDestId);
+
+              const cRow = treeList.createDiv({
+                cls: "tzs-tree-row is-collection tzs-dest-tree-node" + (isSel ? " is-active" : ""),
+              });
+              cRow.style.paddingLeft = (8 + depth * 15) + "px";
+
+              if (hasKids) {
+                const tog = cRow.createSpan({ cls: "tzs-tree-toggle", text: isExp ? "▾" : "▸" });
+                tog.addEventListener("click", (ev) => {
+                  ev.stopPropagation();
+                  if (this.expandedCols.has(branchKey)) this.expandedCols.delete(branchKey);
+                  else this.expandedCols.add(branchKey);
+                  drawPaneBody();
+                });
+              } else {
+                cRow.createSpan({ cls: "tzs-tree-toggle is-spacer", text: "·" });
+              }
+
+              const fi = cRow.createSpan({ cls: "tzs-tree-icon is-folder" + (folderGold ? " is-gold" : "") });
+              applyIcon(fi, hasKids && isExp ? "folder-open" : "folder", "");
+              cRow.createSpan({ cls: "tzs-tree-label", text: n.name });
+              if (n.isActiveScope) cRow.createSpan({ cls: "tzs-dest-stamp is-active-scope", text: "ACTIVE" });
+              if (isSel) cRow.createSpan({ cls: "tzs-dest-stamp is-selected", text: "✓" });
+              cRow.createSpan({ cls: "tzs-tree-count", text: String(n.totalCount || 0) });
+              setObsTip(cRow, selLib.name + " / " + n.pathLabel + " (" + (n.totalCount || 0) + " items)");
+              cRow.addEventListener("click", () => {
+                if (destObj) this.commitDestination(destObj);
+              });
+
+              const kidsToDraw = Array.isArray(entry.children)
+                ? entry.children
+                : origKids.map((c) => ({ node: c, children: null, autoExpand: false }));
+              if (hasKids && isExp && kidsToDraw.length > 0) {
+                renderTreeNodes(kidsToDraw, depth + 1);
+              }
+            }
+          };
+
+          renderTreeNodes(entries, 0);
+        };
+
+        fInput.addEventListener("input", () => {
+          this.filterText = fInput.value;
+          drawPaneBody();
+        });
+        drawPaneBody();
+        if (focusFilter) {
+          setTimeout(() => { if (fInput.isConnected) fInput.focus(); }, 15);
+        }
+      };
+
+      drawLibRail();
+      drawRightTree(!this.creatingNewCol);
+      return;
+    }
+
+    // ── Mode 3: Shared / Group Libraries & Quick Staging Targets ────────────
+    const sharedWrap = contentEl.createDiv({ cls: "tzs-picker-single-pane tzs-dest-shared-pane tzs-dest-scroll" });
+    const sharedRes = sentinel.filterImportDestinations(this.catalog, { mode: "shared" });
+
+    sharedWrap.createDiv({
+      cls: "tzs-dest-sec-kicker",
+      text: "SHARED / GROUP ZOTERO LIBRARIES (" + sharedRes.sharedCards.length + ")",
+    });
+    if (!sharedRes.sharedCards.length) {
+      sharedWrap.createDiv({
+        cls: "tzs-picker-mode-note",
+        text: "No Shared Zotero Group Libraries detected. Enable 'Sync Zotero group libraries' in Zotero Desk Settings and click Sync Now.",
+      });
+    } else {
+      const cardGrid = sharedWrap.createDiv({ cls: "tzs-dest-shared-grid" });
+      for (let i = 0; i < sharedRes.sharedCards.length; i++) {
+        const sc = sharedRes.sharedCards[i];
+        const card = cardGrid.createDiv({
+          cls: "tzs-dest-shared-card" + (!sc.editable ? " is-readonly" : ""),
+        });
+        const cTop = card.createDiv({ cls: "tzs-dest-shared-top" });
+        const nameWrap = cTop.createDiv({ cls: "tzs-dest-shared-title-wrap" });
+        const gIco = nameWrap.createSpan({ cls: "tzs-dest-ico is-group-accent" });
+        applyIcon(gIco, sc.editable ? "users" : "lock", "");
+        nameWrap.createSpan({ cls: "tzs-dest-shared-name", text: sc.name });
+        cTop.createSpan({
+          cls: "tzs-dest-stamp " + (sc.editable ? "is-shared" : "is-ro"),
+          text: sc.editable ? "SHARED · WRITABLE" : "READ-ONLY",
+        });
+
+        card.createDiv({
+          cls: "tzs-muted tzs-dest-shared-meta",
+          text: sc.collectionCount + " collection" + (sc.collectionCount === 1 ? "" : "s") + " · " + sc.itemCount + " indexed item" + (sc.itemCount === 1 ? "" : "s"),
+        });
+
+        if (sc.editable) {
+          const btnBar = card.createDiv({ cls: "tzs-dest-shared-acts" });
+          if (sc.inboxDest) {
+            const inbBtn = btnBar.createEl("button", {
+              type: "button",
+              cls: "tzs-btn tzs-cc-mini-btn is-primary tzs-dest-card-btn" + (sc.inboxDest.destId === this.selectedDestId ? " is-active-toggle" : ""),
+            });
+            const inbIco = inbBtn.createSpan({ cls: "tzs-dest-ico" });
+            applyIcon(inbIco, "inbox", "");
+            inbBtn.createSpan({ text: sc.inboxDest.inboxName + (sc.inboxDest.autoCreate ? " (auto)" : "") });
+            setObsTip(inbBtn, "Import into " + sc.name + " / " + sc.inboxDest.inboxName);
+            inbBtn.addEventListener("click", () => this.commitDestination(sc.inboxDest));
+          }
+          if (sc.rootDest) {
+            const rootBtn = btnBar.createEl("button", {
+              type: "button",
+              cls: "tzs-btn tzs-cc-mini-btn tzs-dest-card-btn" + (sc.rootDest.destId === this.selectedDestId ? " is-active-toggle" : ""),
+            });
+            const rootIco = rootBtn.createSpan({ cls: "tzs-dest-ico" });
+            applyIcon(rootIco, "library", "");
+            rootBtn.createSpan({ text: "Library Root" });
+            setObsTip(rootBtn, "Import directly into " + sc.name + " Shared Library root");
+            rootBtn.addEventListener("click", () => this.commitDestination(sc.rootDest));
+          }
+          const browseBtn = btnBar.createEl("button", {
+            type: "button",
+            cls: "tzs-btn tzs-cc-mini-btn tzs-dest-card-btn",
+          });
+          const brIco = browseBtn.createSpan({ cls: "tzs-dest-ico" });
+          applyIcon(brIco, "folder", "");
+          browseBtn.createSpan({ text: "Collections (" + sc.collectionCount + ") →" });
+          setObsTip(browseBtn, "Browse or create collections inside Shared Library \"" + sc.name + "\"");
+          browseBtn.addEventListener("click", () => {
+            this.selectedScopeId = sc.scopeId;
+            this.mode = "tree";
+            this.render();
+          });
+        }
+      }
+    }
+
+    if (sharedRes.quickTargets.length > 0) {
+      sharedWrap.createDiv({ cls: "tzs-dest-sec-kicker is-mt", text: "PERSONAL & ACTIVE STAGING TARGETS" });
+      for (let i = 0; i < sharedRes.quickTargets.length; i++) {
+        renderDestRow(sharedWrap, sharedRes.quickTargets[i]);
+      }
+    }
+
+    if (sharedRes.recentTargets.length > 0) {
+      sharedWrap.createDiv({ cls: "tzs-dest-sec-kicker is-mt", text: "RECENT DESTINATIONS" });
+      for (let i = 0; i < sharedRes.recentTargets.length; i++) {
+        renderDestRow(sharedWrap, sharedRes.recentTargets[i]);
+      }
+    }
   }
 }
 
@@ -7800,8 +8468,12 @@ class TaxonomyZoteroSyncView extends ItemView {
   }
 
   async onOpen() {
+    this._closed = false;
     const wasOnline = Boolean(this.plugin.zoteroLocalOnline);
     this.render();
+    if (this.plugin && typeof this.plugin.ensureSplitRightInspectorMountedIfActive === "function") {
+      this.plugin.ensureSplitRightInspectorMountedIfActive();
+    }
     this.plugin.probeLocalApi().then((ok) => {
       if (ok !== wasOnline && this.containerEl && this.containerEl.isConnected) {
         this.render();
@@ -7825,6 +8497,7 @@ class TaxonomyZoteroSyncView extends ItemView {
   }
 
   async onClose() {
+    this._closed = true;
     this.cleanupActiveDrags();
     clearTimeout(this._filterTimer);
     clearTimeout(this._sTimer);
@@ -11589,6 +12262,7 @@ class TaxonomyZoteroSyncView extends ItemView {
         frontierCitesWorkId: "",
         frontierCitesLabel: "",
         frontierStudyTag: "",
+        frontierDestId: String((this.plugin.settings && this.plugin.settings.lastFrontierDestinationId) || ""),
         frontierTargetMode: "inbox",
         frontierAttachOaPdf: true,
         frontierApplyApa7: true,
@@ -11607,6 +12281,7 @@ class TaxonomyZoteroSyncView extends ItemView {
         chaserLoading: false,
         chaserCandidates: [],
         chaserError: "",
+        chaserDestId: String((this.plugin.settings && this.plugin.settings.lastFrontierDestinationId) || ""),
       };
       this._pendingHygieneCategory = null;
     } else if (this._pendingHygieneCategory) {
@@ -12213,14 +12888,28 @@ class TaxonomyZoteroSyncView extends ItemView {
         if (hs.frontierAttachOaPdf === undefined) hs.frontierAttachOaPdf = true;
         if (hs.frontierApplyApa7 === undefined) hs.frontierApplyApa7 = true;
 
-        const targetLibScope = (this.plugin.browserState && this.plugin.browserState.libraryFilter && this.plugin.browserState.libraryFilter !== "all" && this.plugin.isLibraryScopeEditable(this.plugin.browserState.libraryFilter))
+        const defaultEditableScope = (this.plugin.browserState && this.plugin.browserState.libraryFilter && this.plugin.browserState.libraryFilter !== "all" && this.plugin.isLibraryScopeEditable(this.plugin.browserState.libraryFilter))
           ? this.plugin.browserState.libraryFilter
           : "users/0";
         const activeColKey = (this.plugin.browserState && this.plugin.browserState.collectionFilter)
           ? String(this.plugin.browserState.collectionFilter).trim()
-          : "";
-        const editableCols = (this.plugin.getAllIndexedCollections() || [])
-          .filter((c) => c && c.libraryScope === targetLibScope && c.key);
+          : ((this.plugin.browserState && this.plugin.browserState.activeCollectionKey)
+            ? String(this.plugin.browserState.activeCollectionKey).trim()
+            : "");
+        const destCatalog = this.plugin.buildDestinationCatalog({
+          includeInbox: true,
+          inboxName: "_Frontier_Inbox",
+          activeTarget: { scopeId: defaultEditableScope, collectionKey: activeColKey },
+        });
+        const resolvedDest = sentinel.resolveImportDestination(
+          destCatalog,
+          hs.frontierDestId || hs.frontierTargetMode || "inbox",
+          defaultEditableScope
+        );
+        if (resolvedDest && !hs.frontierDestId) {
+          hs.frontierDestId = resolvedDest.destId;
+        }
+        const targetLibScope = (resolvedDest && resolvedDest.scopeId) || defaultEditableScope;
         const studySeeds = typeof this.plugin.getActiveStudyFrontierSeeds === "function"
           ? this.plugin.getActiveStudyFrontierSeeds()
           : [];
@@ -12337,9 +13026,22 @@ class TaxonomyZoteroSyncView extends ItemView {
             renderList();
           }
           try {
+            const activeDest = sentinel.resolveImportDestination(
+              destCatalog,
+              hs.frontierDestId || hs.frontierTargetMode || "inbox",
+              defaultEditableScope
+            );
+            const effScope = (activeDest && activeDest.scopeId) || targetLibScope;
+            const effMode = activeDest
+              ? (activeDest.kind === "inbox"
+                ? "inbox"
+                : activeDest.kind === "root"
+                ? "root"
+                : ("col:" + activeDest.collectionKey))
+              : (hs.frontierTargetMode || "inbox");
             const rec = await this.plugin.importFrontierCandidateToZotero(cand, {
-              libraryScope: targetLibScope,
-              targetMode: hs.frontierTargetMode || "inbox",
+              libraryScope: effScope,
+              targetMode: effMode,
               activeCollectionKey: activeColKey,
               attachOaPdf: Boolean(hs.frontierAttachOaPdf),
               applyApa7Title: Boolean(hs.frontierApplyApa7),
@@ -12503,33 +13205,32 @@ class TaxonomyZoteroSyncView extends ItemView {
           }
         );
 
-        // 3. Target Collection Destination & Batch Import Bar
+        // 3. Target Collection & Shared-Library 3-Mode Destination Bar
         if (hs.frontierResults.length > 0) {
           const destBox = panel.createDiv({ cls: "tzs-frontier-dest-bar tzs-mt-sm" });
-          const destTop = destBox.createDiv({ cls: "tzs-btn-row" });
+          const destTop = destBox.createDiv({ cls: "tzs-btn-row tzs-frontier-dest-top" });
           destTop.createSpan({ cls: "tzs-frontier-kicker", text: "IMPORT TO:" });
-          const targetSel = destTop.createEl("select", { cls: "tzs-select" });
-          const optInbox = targetSel.createEl("option", { value: "inbox", text: "📥 _Frontier_Inbox (auto-create)" });
-          if (hs.frontierTargetMode === "inbox") optInbox.selected = true;
-          if (activeColKey) {
-            const actColObj = editableCols.find((c) => String(c.key).toUpperCase() === activeColKey.toUpperCase());
-            const optActive = targetSel.createEl("option", {
-              value: "active",
-              text: "📂 Active Collection (" + ((actColObj && actColObj.name) || activeColKey) + ")",
-            });
-            if (hs.frontierTargetMode === "active") optActive.selected = true;
-          }
-          const optRoot = targetSel.createEl("option", { value: "root", text: "📚 My Library (root)" });
-          if (hs.frontierTargetMode === "root") optRoot.selected = true;
-          for (let ci = 0; ci < editableCols.length; ci++) {
-            const col = editableCols[ci];
-            if (String(col.name || "").toLowerCase() === "_frontier_inbox") continue;
-            const val = "col:" + col.key;
-            const optC = targetSel.createEl("option", { value: val, text: "📁 " + (col.pathLabel || col.name) });
-            if (hs.frontierTargetMode === val) optC.selected = true;
-          }
-          targetSel.addEventListener("change", () => {
-            hs.frontierTargetMode = targetSel.value || "inbox";
+          renderZoteroDestinationTriggerButton(destTop, resolvedDest, {
+            onClick: (triggerBtn) => {
+              this.plugin.openDestinationPickerModal({
+                heading: "Import Frontier Works Into Zotero",
+                includeInbox: true,
+                inboxName: "_Frontier_Inbox",
+                activeTarget: { scopeId: defaultEditableScope, collectionKey: activeColKey },
+                currentSelection: hs.frontierDestId || (resolvedDest && resolvedDest.destId) || "",
+                fallbackScopeId: defaultEditableScope,
+                sourceEl: triggerBtn,
+                onPick: (picked) => {
+                  hs.frontierDestId = picked.destId;
+                  hs.frontierTargetMode = picked.kind === "inbox" ? "inbox" : picked.kind === "root" ? "root" : ("col:" + picked.collectionKey);
+                  if (this.plugin.settings) {
+                    this.plugin.settings.lastFrontierDestinationId = picked.destId;
+                    void this.plugin.saveSettings();
+                  }
+                  renderList();
+                },
+              });
+            },
           });
 
           const oaLbl = destTop.createEl("label", { cls: "tzs-frontier-check-lbl" });
@@ -12774,7 +13475,17 @@ class TaxonomyZoteroSyncView extends ItemView {
               });
               selDeskBtn.addEventListener("click", () => {
                 if (this.plugin.browserState) {
-                  this.plugin.browserState.selectedItemId = targetScope + ":" + targetKey;
+                  const bs = this.plugin.browserState;
+                  if (bs.libraryFilter && bs.libraryFilter !== "all" && bs.libraryFilter !== targetScope) {
+                    bs.libraryFilter = targetScope;
+                    bs.activeCollectionKey = null;
+                    bs.activeVirtualScope = null;
+                  } else if (bs.activeCollectionKey && importedRec && importedRec.collectionKey && bs.activeCollectionKey !== importedRec.collectionKey) {
+                    bs.libraryFilter = targetScope;
+                    bs.activeCollectionKey = importedRec.collectionKey;
+                    bs.activeVirtualScope = null;
+                  }
+                  bs.selectedItemId = targetScope + ":" + targetKey;
                 }
                 this.activeTab = "sync";
                 this.render();
@@ -12919,6 +13630,24 @@ class TaxonomyZoteroSyncView extends ItemView {
       }
 
       if (hs.category === "chaser") {
+        const chaserDefaultScope = (this.plugin.browserState && this.plugin.browserState.libraryFilter && this.plugin.browserState.libraryFilter !== "all" && this.plugin.isLibraryScopeEditable(this.plugin.browserState.libraryFilter))
+          ? this.plugin.browserState.libraryFilter
+          : "users/0";
+        const chaserActiveCol = (this.plugin.browserState && this.plugin.browserState.activeCollectionKey)
+          ? String(this.plugin.browserState.activeCollectionKey).trim()
+          : "";
+        const chaserCatalog = this.plugin.buildDestinationCatalog({
+          includeInbox: true,
+          inboxName: "_Frontier_Inbox",
+          activeTarget: { scopeId: chaserDefaultScope, collectionKey: chaserActiveCol },
+        });
+        const chaserDest = sentinel.resolveImportDestination(
+          chaserCatalog,
+          hs.chaserDestId || hs.frontierDestId || "inbox",
+          chaserDefaultScope
+        );
+        if (chaserDest && !hs.chaserDestId) hs.chaserDestId = chaserDest.destId;
+
         const panel = listHost.createDiv({ cls: "tzs-card tzs-hygiene-card" });
         panel.createDiv({ cls: "tzs-hygiene-title", text: "Citation Chaser — Parse & Verify Any Bibliography Line" });
         panel.createDiv({ cls: "tzs-muted", text: "Paste a reference or DOI to parse offline immediately, then click Verify via Crossref/OpenAlex on demand." });
@@ -12936,6 +13665,24 @@ class TaxonomyZoteroSyncView extends ItemView {
         });
         const verifyBtn = btnRow.createEl("button", { type: "button", cls: "tzs-btn is-primary", text: hs.chaserLoading ? "Verifying..." : "Verify via Crossref / OpenAlex" });
         verifyBtn.disabled = hs.chaserLoading;
+        btnRow.createSpan({ cls: "tzs-frontier-kicker tzs-ml-xs", text: "IMPORT TO:" });
+        renderZoteroDestinationTriggerButton(btnRow, chaserDest, {
+          onClick: (triggerBtn) => {
+            this.plugin.openDestinationPickerModal({
+              heading: "Citation Chaser — Select Zotero Destination",
+              includeInbox: true,
+              inboxName: "_Frontier_Inbox",
+              activeTarget: { scopeId: chaserDefaultScope, collectionKey: chaserActiveCol },
+              currentSelection: hs.chaserDestId || (chaserDest && chaserDest.destId) || "",
+              fallbackScopeId: chaserDefaultScope,
+              sourceEl: triggerBtn,
+              onPick: (picked) => {
+                hs.chaserDestId = picked.destId;
+                renderList();
+              },
+            });
+          },
+        });
         verifyBtn.addEventListener("click", async () => {
           const parsed = sentinel.parseSelectedReferenceText(hs.chaserInput || "");
           hs.chaserParsed = parsed;
@@ -12988,8 +13735,15 @@ class TaxonomyZoteroSyncView extends ItemView {
               const addB = cHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn is-primary", text: "+ Add to Zotero" });
               addB.addEventListener("click", async () => {
                 addB.disabled = true;
-                await this.plugin.addItemByIdentifier("users/0", c.doi, "");
-                addB.textContent = "✓ Added";
+                const destScope = (chaserDest && chaserDest.scopeId) || "users/0";
+                let destColKey = (chaserDest && chaserDest.collectionKey) || "";
+                if (chaserDest && chaserDest.kind === "inbox" && !destColKey) {
+                  const inb = await this.plugin.ensureFrontierCollectionKey(destScope, chaserDest.inboxName || "_Frontier_Inbox");
+                  if (inb && inb.key) destColKey = inb.key;
+                }
+                const added = await this.plugin.addItemByIdentifier(destScope, c.doi, destColKey);
+                addB.textContent = added && added.ok ? ("✓ Added → " + ((chaserDest && chaserDest.libraryName) || "Zotero")) : "+ Add to Zotero";
+                if (!added || !added.ok) addB.disabled = false;
               });
             }
             const cp = cHead.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "Copy DOI" });
@@ -13792,6 +14546,213 @@ function populateCollapsedInspectorRailIcons(plugin, hostView, railEl, selectedI
   appendCollapsedCompanionGroup(collapsedGroups.sidebarApps);
 }
 
+function bindRightSidebarFloatingRail(hostView, barEl, opts) {
+  if (!hostView || !barEl || typeof barEl.addEventListener !== "function") return;
+  const o = opts && typeof opts === "object" ? opts : {};
+  const orientation = o.orientation === "horizontal" ? "horizontal" : "vertical";
+
+  const isPointInsideBar = (pt) => {
+    if (!pt || !barEl.isConnected || typeof barEl.getBoundingClientRect !== "function") return false;
+    const r = barEl.getBoundingClientRect();
+    if (!r || r.width <= 0 || r.height <= 0) return false;
+    return (
+      pt.x >= r.left - 2 &&
+      pt.x <= r.right + 2 &&
+      pt.y >= r.top - 2 &&
+      pt.y <= r.bottom + 2
+    );
+  };
+
+  if (hostView._railSuppressHoverUntilLeave) {
+    if (!hostView._lastRailClickPt || !isPointInsideBar(hostView._lastRailClickPt)) {
+      hostView._railSuppressHoverUntilLeave = false;
+      hostView._lastRailClickPt = null;
+    }
+  }
+
+  barEl.addEventListener("mouseleave", () => {
+    if (!hostView._floatingRailCleanup) {
+      hostView._railSuppressHoverUntilLeave = false;
+      hostView._lastRailClickPt = null;
+    }
+  });
+
+  barEl.addEventListener("mouseenter", () => {
+    if (hostView._railSuppressHoverUntilLeave || hostView._floatingRailCleanup) return;
+    if (!barEl.isConnected || !barEl.parentNode || typeof barEl.getBoundingClientRect !== "function") return;
+    const doc = barEl.ownerDocument;
+    const win = doc && doc.defaultView;
+    if (!doc || !doc.body || !win) return;
+
+    const rect = barEl.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+
+    let bottomInset = 34;
+    if (typeof doc.querySelector === "function") {
+      const sbEl = doc.querySelector("body > .status-bar, .app-container .status-bar, .status-bar");
+      if (sbEl && typeof sbEl.getBoundingClientRect === "function") {
+        const sbDisp = typeof win.getComputedStyle === "function" ? win.getComputedStyle(sbEl).display : "";
+        const sbRect = sbDisp !== "none" ? sbEl.getBoundingClientRect() : null;
+        if (sbRect && sbRect.height > 6 && sbRect.width > 20) {
+          bottomInset = Math.max(12, Math.min(56, Math.ceil(sbRect.height + 8)));
+        }
+      }
+    }
+    const topInset = doc.body.classList && doc.body.classList.contains("is-hidden-frameless") ? 42 : 8;
+    const geo = core.computeFloatingInspectorRailRect({
+      anchorLeft: rect.left,
+      anchorTop: rect.top,
+      anchorWidth: rect.width,
+      anchorHeight: rect.height,
+      naturalHeight: barEl.scrollHeight,
+      naturalWidth: barEl.scrollWidth,
+      viewportHeight: win.innerHeight || 900,
+      viewportWidth: win.innerWidth || 1280,
+      topInset,
+      bottomInset,
+      orientation,
+    });
+    if (!geo || !geo.shouldFloat) return;
+
+    const origParent = barEl.parentNode;
+    const origNextSibling = barEl.nextSibling;
+    const placeholder = doc.createElement("div");
+    placeholder.className = orientation === "horizontal"
+      ? "tzs-insp-horiz-strip-placeholder"
+      : "tzs-sidenav-rail-placeholder";
+    placeholder.style.setProperty("--tzs-ph-w", Math.round(rect.width) + "px");
+    placeholder.style.setProperty("--tzs-ph-h", Math.round(rect.height) + "px");
+
+    const mutedCls = hostView.plugin && hostView.plugin.settings && hostView.plugin.settings.typeBadgeStyle !== "tinted"
+      ? " is-muted-type-badges"
+      : "";
+    const floatHost = doc.createElement("div");
+    floatHost.className =
+      "tzs-sidebar-pane tzs-floating-rail-overlay " +
+      (orientation === "horizontal" ? "is-horiz-strip-float" : "is-vert-rail-float") +
+      mutedCls;
+    floatHost.style.setProperty("--tzs-float-left", geo.left + "px");
+    floatHost.style.setProperty("--tzs-float-top", geo.top + "px");
+    floatHost.style.setProperty("--tzs-float-w", geo.width + "px");
+    floatHost.style.setProperty("--tzs-float-max-h", geo.maxHeight + "px");
+
+    const savedTipPositions = [];
+    if (orientation === "vertical" && geo.left > (win.innerWidth || 1280) * 0.5 && typeof barEl.querySelectorAll === "function") {
+      const tipBtns = barEl.querySelectorAll("button[aria-label]");
+      for (let i = 0; i < tipBtns.length; i++) {
+        const tb = tipBtns[i];
+        savedTipPositions.push([tb, tb.getAttribute("data-tooltip-position")]);
+        tb.setAttribute("data-tooltip-position", "left");
+      }
+    }
+
+    origParent.insertBefore(placeholder, origNextSibling);
+    floatHost.appendChild(barEl);
+    barEl.scrollTop = 0;
+    barEl.scrollLeft = 0;
+    doc.body.appendChild(floatHost);
+
+    let cleaned = false;
+    const teardown = (cleanOpts) => {
+      if (cleaned) return;
+      cleaned = true;
+      if (hostView._floatingRailCleanup === teardown) {
+        hostView._floatingRailCleanup = null;
+      }
+      const skipRestore = Boolean(cleanOpts && cleanOpts.skipDomRestore);
+      try { floatHost.removeEventListener("mouseleave", onFloatLeave); } catch (_err) {}
+      try { floatHost.removeEventListener("click", onFloatCaptureClick, true); } catch (_err) {}
+      try { win.removeEventListener("blur", onWindowExit); } catch (_err) {}
+      try { win.removeEventListener("resize", onWindowExit); } catch (_err) {}
+      try { doc.removeEventListener("keydown", onEscKey, true); } catch (_err) {}
+
+      for (let i = 0; i < savedTipPositions.length; i++) {
+        const pair = savedTipPositions[i];
+        if (!pair[0]) continue;
+        if (pair[1]) pair[0].setAttribute("data-tooltip-position", pair[1]);
+        else pair[0].removeAttribute("data-tooltip-position");
+      }
+
+      if (!skipRestore && origParent && origParent.isConnected) {
+        try {
+          if (placeholder.parentNode === origParent) {
+            origParent.replaceChild(barEl, placeholder);
+          } else {
+            origParent.appendChild(barEl);
+          }
+        } catch (_err) {}
+      }
+      if (placeholder.parentNode) {
+        try { placeholder.parentNode.removeChild(placeholder); } catch (_err) {}
+      }
+      if (floatHost.parentNode) {
+        try { floatHost.parentNode.removeChild(floatHost); } catch (_err) {}
+      }
+      if (!skipRestore && hostView._railSuppressHoverUntilLeave) {
+        if (!hostView._lastRailClickPt || !isPointInsideBar(hostView._lastRailClickPt)) {
+          hostView._railSuppressHoverUntilLeave = false;
+          hostView._lastRailClickPt = null;
+        }
+      }
+    };
+
+    const onFloatLeave = (ev) => {
+      const rt = ev && ev.relatedTarget;
+      if (rt && typeof rt.closest === "function" && rt.closest(".tooltip")) {
+        const fRect = floatHost.getBoundingClientRect();
+        if (
+          ev &&
+          typeof ev.clientX === "number" &&
+          ev.clientX >= fRect.left &&
+          ev.clientX <= fRect.right &&
+          ev.clientY >= fRect.top &&
+          ev.clientY <= fRect.bottom
+        ) {
+          return;
+        }
+      }
+      hostView._railSuppressHoverUntilLeave = false;
+      hostView._lastRailClickPt = null;
+      teardown();
+    };
+
+    const onFloatCaptureClick = (ev) => {
+      const t = ev && ev.target;
+      const btn = t && typeof t.closest === "function" ? t.closest("button") : null;
+      if (!btn || !floatHost.contains(btn)) return;
+      hostView._railSuppressHoverUntilLeave = true;
+      hostView._lastRailClickPt =
+        ev && typeof ev.clientX === "number" && typeof ev.clientY === "number"
+          ? { x: ev.clientX, y: ev.clientY }
+          : null;
+      setTimeout(() => {
+        teardown();
+      }, 0);
+    };
+
+    const onWindowExit = () => {
+      hostView._railSuppressHoverUntilLeave = false;
+      hostView._lastRailClickPt = null;
+      teardown();
+    };
+
+    const onEscKey = (ev) => {
+      if (ev && ev.key === "Escape") {
+        hostView._railSuppressHoverUntilLeave = false;
+        hostView._lastRailClickPt = null;
+        teardown();
+      }
+    };
+
+    floatHost.addEventListener("mouseleave", onFloatLeave);
+    floatHost.addEventListener("click", onFloatCaptureClick, true);
+    win.addEventListener("blur", onWindowExit);
+    win.addEventListener("resize", onWindowExit);
+    doc.addEventListener("keydown", onEscKey, true);
+    hostView._floatingRailCleanup = teardown;
+  });
+}
+
 class ZoteroInspectorView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
@@ -13800,6 +14761,17 @@ class ZoteroInspectorView extends ItemView {
       ? plugin.getSharedInspectorState()
       : getInspectorStateDefaults();
     this.dockedCollapseMode = ""; // "" | "rail" (44px vertical sidebar rail) | "strip" (stacked horizontal icon strip)
+    this._floatingRailCleanup = null;
+    this._railSuppressHoverUntilLeave = false;
+    this._lastRailClickPt = null;
+  }
+
+  cleanupFloatingRail(opts) {
+    if (typeof this._floatingRailCleanup === "function") {
+      const fn = this._floatingRailCleanup;
+      this._floatingRailCleanup = null;
+      fn(opts);
+    }
   }
 
   getViewType() {
@@ -13884,12 +14856,14 @@ class ZoteroInspectorView extends ItemView {
   }
 
   async expandFromDockedRail() {
+    this.cleanupFloatingRail({ skipDomRestore: true });
     this.dockedCollapseMode = "";
     this.restoreDockedSplitChrome();
     this.render();
   }
 
   collapseToDockedRail(preferHorizontalStrip) {
+    this.cleanupFloatingRail({ skipDomRestore: true });
     const ctx = this.getSideSplitContext();
     if (!preferHorizontalStrip && ctx.sideSplit) {
       const curSize = Number(ctx.sideSplit.size) || (ctx.sideSplit.containerEl ? ctx.sideSplit.containerEl.getBoundingClientRect().width : 0);
@@ -13962,17 +14936,26 @@ class ZoteroInspectorView extends ItemView {
   }
 
   async onClose() {
+    this.cleanupFloatingRail({ skipDomRestore: true });
+    this._railSuppressHoverUntilLeave = false;
+    this._lastRailClickPt = null;
     this.dockedCollapseMode = "";
     this.restoreDockedSplitChrome();
     destroyInspectorNoteEditor(this, this.plugin);
     const reparenting = Boolean(this.app && Number(this.app.__aaReparentingSidebarLeafDepth || 0) > 0);
-    if (!reparenting && this.plugin && !this.plugin._unloaded && this.plugin.settings && this.plugin.settings.inspectorSplitRight) {
-      this.plugin.settings.inspectorSplitRight = false;
-      this.plugin.settings.rightPaneCollapsed = true;
-      void this.plugin.saveSettings();
-    }
     setTimeout(() => {
-      if (this.plugin && !this.plugin._unloaded) this.plugin.refreshSyncViews();
+      if (!this.plugin || this.plugin._unloaded) return;
+      if (
+        !reparenting &&
+        !this.plugin.isInspectorDockedInSidebar() &&
+        this.plugin.settings &&
+        this.plugin.settings.inspectorSplitRight
+      ) {
+        this.plugin.settings.inspectorSplitRight = false;
+        this.plugin.settings.rightPaneCollapsed = true;
+        void this.plugin.saveSettings();
+      }
+      this.plugin.refreshSyncViews();
     }, 0);
   }
 
@@ -14012,6 +14995,7 @@ class ZoteroInspectorView extends ItemView {
       this.inspectorState.lastMainScrollTop = 0;
     }
 
+    this.cleanupFloatingRail({ skipDomRestore: true });
     destroyInspectorNoteEditor(this, this.plugin);
     container.empty();
 
@@ -14106,6 +15090,7 @@ class ZoteroInspectorView extends ItemView {
       vRail.addEventListener("click", () => {
         void this.expandFromDockedRail();
       });
+      bindRightSidebarFloatingRail(this, vRail, { orientation: "vertical" });
       return;
     }
 
@@ -14263,6 +15248,7 @@ class ZoteroInspectorView extends ItemView {
         }
         setTimeout(() => this.syncHorizStripTabsHeight(splitCtx.tabsEl, hStrip), 40);
       }
+      bindRightSidebarFloatingRail(this, hStrip, { orientation: "horizontal" });
       return;
     }
 
@@ -14290,6 +15276,12 @@ class ZoteroInspectorView extends ItemView {
             },
       }
     );
+    if (!isSplitRightMode) {
+      const dockedRailEl = body.querySelector(".tzs-sidenav-rail.is-inline-tri-rail");
+      if (dockedRailEl) {
+        bindRightSidebarFloatingRail(this, dockedRailEl, { orientation: "vertical" });
+      }
+    }
   }
 }
 
@@ -15389,6 +16381,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     this._autoSyncConsecutiveFailures = 0;
     this._autoSyncLoopGen = 0;
     this._unloaded = false;
+    this._settingsLoaded = false;
     this._localAnnotationsWriteQueue = Promise.resolve();
     this._localAnnotationsSaveTimer = null;
     this._localAnnotationsDirty = false;
@@ -15456,6 +16449,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
     this.settings.visibleColumns = Object.assign({}, DEFAULT_VISIBLE_COLUMNS, this.settings.visibleColumns || {});
     this.settings.columnWidths = Object.assign({}, this.settings.columnWidths || {});
+    this._settingsLoaded = true;
     let migratedDefaults = false;
     if (!loaded.pdfReaderDefaultMigrated && this.settings.defaultPdfOpenMode === "lightbox") {
       this.settings.defaultPdfOpenMode = "tab";
@@ -15493,6 +16487,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     await this.loadIndexCache();
     if (migratedDefaults) this.saveSettings().catch(() => {});
     this.refreshWorkspaceViews();
+    this.ensureSplitRightInspectorMountedIfActive();
     if (typeof installSuiteMultiWindowMenuGuard === "function") {
       installSuiteMultiWindowMenuGuard(this.app, (this.manifest && this.manifest.id) || "taxonomy-zotero-sync");
     }
@@ -18513,6 +19508,42 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
 
   isInspectorSplitRight() {
     return Boolean(this.settings && this.settings.inspectorSplitRight && this.isInspectorDockedInSidebar());
+  }
+
+  ensureSplitRightInspectorMountedIfActive() {
+    if (
+      this._unloaded ||
+      !this._settingsLoaded ||
+      !this.app ||
+      this.app.isMobile ||
+      !this.app.workspace ||
+      !this.app.workspace.rightSplit ||
+      !this.settings ||
+      !this.settings.inspectorSplitRight ||
+      this.isInspectorDockedInSidebar()
+    ) {
+      return;
+    }
+    const deskLeaves = this.app.workspace.getLeavesOfType(VIEW_TYPE) || [];
+    if (!deskLeaves.length) return;
+    const mountNow = () => {
+      if (
+        this._unloaded ||
+        !this.settings ||
+        !this.settings.inspectorSplitRight ||
+        this.isInspectorDockedInSidebar()
+      ) {
+        return;
+      }
+      const liveDesk = this.app.workspace.getLeavesOfType(VIEW_TYPE) || [];
+      if (!liveDesk.length) return;
+      void this.dockInspectorToRightSidebar({ splitRight: true });
+    };
+    if (typeof this.app.workspace.onLayoutReady === "function") {
+      this.app.workspace.onLayoutReady(mountNow);
+    } else {
+      mountNow();
+    }
   }
 
   isInspectorFullyDockedInSidebar() {
@@ -26313,13 +27344,87 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     return { key: cKey, name: targetName };
   }
 
+  buildDestinationCatalog(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const libs = this.getIndexedLibraries();
+    const allRows = this.getSyncMatrixRows();
+    const { libTrees } = buildLibraryTrees(libs, allRows);
+
+    const collectCountsByKey = (nodes, map) => {
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (n.key) map.set(String(n.key).toUpperCase(), n.totalCount || 0);
+        if (n.children && n.children.length) collectCountsByKey(n.children, map);
+      }
+    };
+
+    const rawLibs = libs.map((lib) => {
+      const countsByKey = new Map();
+      collectCountsByKey(libTrees.get(lib.apiPath) || [], countsByKey);
+      const itemCount = allRows.filter((r) => r && r.libraryScope === lib.apiPath).length;
+      const cols = (lib.collections || []).map((c) => {
+        const d = (c && c.data) || c || {};
+        const ku = d.key ? String(d.key).toUpperCase() : "";
+        return {
+          key: ku,
+          name: d.name || ku,
+          parentCollection: d.parentCollection || false,
+          totalCount: countsByKey.get(ku) || 0,
+        };
+      });
+      return {
+        scopeId: lib.apiPath,
+        name: lib.name,
+        type: lib.type,
+        editable: this.isLibraryScopeEditable(lib.apiPath),
+        itemCount,
+        collections: cols,
+      };
+    });
+
+    return sentinel.buildImportDestinationsCatalog(rawLibs, {
+      includeInbox: o.includeInbox !== false,
+      inboxName: o.inboxName || "_Frontier_Inbox",
+      activeTarget: o.activeTarget || null,
+      recentIds: Array.isArray(this.settings && this.settings.recentImportDestinations)
+        ? this.settings.recentImportDestinations
+        : [],
+    });
+  }
+
+  async recordRecentImportDestination(destId) {
+    const clean = String(destId || "").trim();
+    if (!clean || !this.settings) return;
+    const prev = Array.isArray(this.settings.recentImportDestinations)
+      ? this.settings.recentImportDestinations
+      : [];
+    const next = [clean].concat(prev.filter((x) => x && x !== clean)).slice(0, 8);
+    this.settings.recentImportDestinations = next;
+    await this.saveSettings();
+  }
+
+  openDestinationPickerModal(opts) {
+    if (typeof Modal !== "function") return;
+    const o = opts && typeof opts === "object" ? opts : {};
+    this.openModalInWindow(
+      new ZoteroDestinationPickerModal(this.app, this, o, (picked) => {
+        if (typeof o.onPick === "function") o.onPick(picked);
+      }),
+      o.sourceEl || null
+    );
+  }
+
   async importFrontierCandidateToZotero(cand, opts) {
     const o = opts && typeof opts === "object" ? opts : {};
     const scope = core.getLibraryScope(o.libraryScope || "users/0").apiPath;
     if (!cand || !this.isLibraryScopeEditable(scope)) return null;
 
+    const libObj = this.getIndexedLibraries().find((l) => l.apiPath === scope) || null;
+    const libName = (libObj && libObj.name) || (scope === "users/0" ? "My Library" : scope);
+    const isGroupScope = scope.indexOf("groups/") === 0;
+
     let colKey = "";
-    let colName = "My Library";
+    let colName = libName;
     const mode = String(o.targetMode || "inbox");
     if (mode === "inbox") {
       const inbox = await this.ensureFrontierCollectionKey(scope, "_Frontier_Inbox");
@@ -26330,12 +27435,15 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     } else if (mode === "active" && o.activeCollectionKey) {
       colKey = String(o.activeCollectionKey).toUpperCase();
       const hit = (this.getAllIndexedCollections() || []).find((c) => c && c.libraryScope === scope && String(c.key).toUpperCase() === colKey);
-      colName = (hit && hit.name) || colKey;
+      colName = (hit && (hit.pathLabel || hit.name)) || colKey;
     } else if (mode.indexOf("col:") === 0) {
       colKey = String(mode.slice(4)).toUpperCase();
       const hit = (this.getAllIndexedCollections() || []).find((c) => c && c.libraryScope === scope && String(c.key).toUpperCase() === colKey);
-      colName = (hit && hit.name) || colKey;
+      colName = (hit && (hit.pathLabel || hit.name)) || colKey;
     }
+    const displayColName = isGroupScope
+      ? (colKey ? (libName + " / " + colName) : (libName + " (Root)"))
+      : (colKey ? colName : libName);
 
     const extraTags = [];
     if (o.studyTag) extraTags.push(String(o.studyTag));
@@ -26400,8 +27508,9 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     return {
       key: itemKey,
       libraryScope: scope,
+      libraryName: libName,
       collectionKey: colKey,
-      collectionName: colName,
+      collectionName: displayColName,
       attachedPdf,
     };
   }
@@ -26439,8 +27548,16 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     const o = opts && typeof opts === "object" ? opts : {};
     if (typeof Modal !== "function") return;
     const plugin = this;
-    const scope = o.libraryScope || "users/0";
-    const colKey = o.collectionKey || "";
+    let scope = o.libraryScope || "users/0";
+    let colKey = o.collectionKey || "";
+    let targetKind = colKey ? "collection" : "root";
+    const resolveTargetColKey = async () => {
+      if (targetKind === "inbox" && !colKey) {
+        const inb = await plugin.ensureFrontierCollectionKey(scope, "_Frontier_Inbox");
+        if (inb && inb.key) colKey = inb.key;
+      }
+      return colKey;
+    };
     class AddToLibraryModal extends Modal {
       constructor(app) {
         super(app);
@@ -26457,15 +27574,17 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         renderTzsModalHeader(this, "Add to Zotero Library", "Add to Zotero Library");
 
         const normScope = core.getLibraryScope(scope || "users/0").apiPath;
-        const libObj = plugin.getIndexedLibraries().find((l) => l.apiPath === normScope) || null;
-        const libName = (libObj && libObj.name) || (normScope === "users/0" ? "My Library" : normScope);
-        let colLabel = "";
-        if (colKey) {
-          const hitCol = plugin
-            .getAllIndexedCollections()
-            .find((c) => c.libraryScope === normScope && String(c.key || "").toUpperCase() === String(colKey).toUpperCase());
-          colLabel = (hitCol && (hitCol.pathLabel || hitCol.name)) || colKey;
-        }
+        const addCatalog = plugin.buildDestinationCatalog({
+          includeInbox: true,
+          inboxName: "_Frontier_Inbox",
+          activeTarget: { scopeId: normScope, collectionKey: colKey },
+        });
+        const curSelection = targetKind === "inbox"
+          ? (normScope + "::inbox")
+          : colKey
+          ? (normScope + "::col:" + String(colKey).toUpperCase())
+          : (normScope + "::root");
+        const curDest = sentinel.resolveImportDestination(addCatalog, curSelection, normScope);
         const zPort = (plugin.settings && plugin.settings.localPort) || 23119;
         const bridgeOk = Boolean(plugin.zoteroWriteBridgeOnline);
         const webOk = Boolean(!bridgeOk && plugin.getApiKey() && plugin.resolveWebApiScope(normScope));
@@ -26473,11 +27592,24 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         const scopeStrip = contentEl.createDiv({ cls: "tzs-add-scope-strip" });
         const scopeLeft = scopeStrip.createDiv({ cls: "tzs-add-scope-left" });
         scopeLeft.createSpan({ cls: "tzs-add-kicker", text: "TARGET" });
-        const scopeIco = scopeLeft.createSpan({ cls: "tzs-add-scope-ico" });
-        applyIcon(scopeIco, colLabel ? "folder" : "library", "");
-        scopeLeft.createSpan({
-          cls: "tzs-add-scope-path",
-          text: colLabel ? `${libName} / ${colLabel}` : libName,
+        renderZoteroDestinationTriggerButton(scopeLeft, curDest, {
+          onClick: (triggerBtn) => {
+            plugin.openDestinationPickerModal({
+              heading: "Add to Zotero Library — Target Destination",
+              includeInbox: true,
+              inboxName: "_Frontier_Inbox",
+              activeTarget: { scopeId: normScope, collectionKey: colKey },
+              currentSelection: curDest ? curDest.destId : curSelection,
+              fallbackScopeId: normScope,
+              sourceEl: triggerBtn,
+              onPick: (picked) => {
+                scope = picked.scopeId;
+                targetKind = picked.kind;
+                colKey = picked.collectionKey || "";
+                this.renderModal();
+              },
+            });
+          },
         });
         const transportPill = scopeStrip.createSpan({
           cls: `tzs-add-transport-pill ${bridgeOk ? "is-ok" : webOk ? "is-cyan" : "is-warn"}`,
@@ -26541,7 +27673,8 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
             if (!val) return;
             addB.disabled = true;
             addB.textContent = "Resolving…";
-            const res = await plugin.addItemByIdentifier(scope, val, colKey);
+            const effColKey = await resolveTargetColKey();
+            const res = await plugin.addItemByIdentifier(scope, val, effColKey);
             if (res && res.ok) {
               this.close();
               if (typeof o.onCreated === "function") o.onCreated(res);
@@ -26598,7 +27731,8 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
             if (!ta.value.trim()) return;
             impB.disabled = true;
             impB.textContent = "Importing…";
-            const res = await plugin.importBibtexRisText(scope, ta.value, colKey);
+            const effColKey = await resolveTargetColKey();
+            const res = await plugin.importBibtexRisText(scope, ta.value, effColKey);
             if (res && res.ok) {
               this.close();
               if (typeof o.onCreated === "function") o.onCreated(res);
@@ -26712,11 +27846,12 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
             cleanFields.extra = "Original Date: " + origDateVal;
           }
           const tags = fields.tags.value.split(",").map((t) => t.trim()).filter(Boolean);
+          const effColKey = await resolveTargetColKey();
           const created = await plugin.createBibliographicItem(scope, {
             itemType: typeSel.value,
             fields: cleanFields,
             creators,
-            collections: colKey ? [colKey] : [],
+            collections: effColKey ? [effColKey] : [],
             tags,
           });
           if (created) {

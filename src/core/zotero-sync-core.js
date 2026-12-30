@@ -80,7 +80,7 @@
 
   const PLUGIN_ID = "taxonomy-zotero-sync";
   const PLUGIN_NAME = "Zotero Desk";
-  const PLUGIN_VERSION = "1.18.8";
+  const PLUGIN_VERSION = "1.18.9";
   const ZOTERO_LOCAL_HOST = "localhost";
   const ZOTERO_LOCAL_DEFAULT_PORT = 23119;
   const ZOTERO_LOCAL_BASE = "http://localhost:23119/api";
@@ -6836,6 +6836,58 @@
     return { mode, collapsed, expandSide, splitRight, fullDocked, activeSide };
   }
 
+  function computeFloatingInspectorRailRect(params) {
+    const p = params && typeof params === "object" ? params : {};
+    const anchorLeft = Math.round(Number(p.anchorLeft) || 0);
+    const anchorTop = Math.round(Number(p.anchorTop) || 0);
+    const anchorWidth = Math.max(28, Math.round(Number(p.anchorWidth) || 44));
+    const anchorHeight = Math.max(24, Math.round(Number(p.anchorHeight) || 120));
+    const naturalHeight = Math.max(anchorHeight, Math.round(Number(p.naturalHeight) || anchorHeight));
+    const naturalWidth = Math.max(anchorWidth, Math.round(Number(p.naturalWidth) || anchorWidth));
+    const viewportHeight = Math.max(240, Math.round(Number(p.viewportHeight) || 900));
+    const viewportWidth = Math.max(320, Math.round(Number(p.viewportWidth) || 1280));
+    const topInset = Math.max(4, Math.round(Number(p.topInset) || 8));
+    const bottomInset = Math.max(6, Math.round(Number(p.bottomInset) || 34));
+    const orientation = p.orientation === "horizontal" ? "horizontal" : "vertical";
+
+    if (orientation === "horizontal") {
+      const isClipped = naturalWidth > anchorWidth + 2;
+      const maxBottom = Math.max(topInset + 80, viewportHeight - bottomInset);
+      const top = Math.max(topInset, Math.min(anchorTop, maxBottom - 72));
+      const maxHeight = Math.max(72, maxBottom - top);
+      const left = Math.max(6, Math.min(anchorLeft, viewportWidth - anchorWidth - 6));
+      return {
+        shouldFloat: isClipped,
+        orientation,
+        left,
+        top,
+        width: anchorWidth,
+        targetHeight: maxHeight,
+        maxHeight,
+      };
+    }
+
+    const isClipped = naturalHeight > anchorHeight + 2;
+    const maxBottom = Math.max(topInset + 140, viewportHeight - bottomInset);
+    const availHeight = Math.max(140, maxBottom - topInset);
+    const targetHeight = Math.min(naturalHeight + 4, availHeight);
+    const idealTop = anchorTop + targetHeight <= maxBottom
+      ? anchorTop
+      : Math.max(topInset, maxBottom - targetHeight);
+    const top = Math.min(anchorTop, idealTop);
+    const maxHeight = Math.max(anchorHeight, maxBottom - top);
+    const left = Math.max(4, Math.min(anchorLeft, viewportWidth - anchorWidth - 2));
+    return {
+      shouldFloat: isClipped,
+      orientation,
+      left,
+      top,
+      width: anchorWidth,
+      targetHeight,
+      maxHeight,
+    };
+  }
+
   return {
     PLUGIN_ID,
     PLUGIN_NAME,
@@ -6995,5 +7047,6 @@
     formatBibliographyBatch,
     computeLoupeViewportRect,
     computeInlineInspectorTriState,
+    computeFloatingInspectorRailRect,
   };
 });

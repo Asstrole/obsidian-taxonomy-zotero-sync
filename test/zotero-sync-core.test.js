@@ -1039,7 +1039,7 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
   });
 
   it("1.10.3 SUITE_COMPANION_DEFS and getInstalledSuiteCompanions filter cleanly in monotonic L0..L5 stage order with Taxonomy Triage naming", () => {
-    assert.equal(core.PLUGIN_VERSION, "1.18.8");
+    assert.equal(core.PLUGIN_VERSION, "1.18.9");
     assert.equal(core.SUITE_COMPANION_DEFS.length, 10);
     assert.deepEqual(core.getInstalledSuiteCompanions(null), []);
     assert.deepEqual(core.getInstalledSuiteCompanions({}), []);
@@ -2118,5 +2118,81 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
       fullDocked: false,
       activeSide: "left",
     });
+  });
+
+  it("1.18.9 computeFloatingInspectorRailRect unfurls clipped Right-Sidebar Button Bar without hover oscillation and respects Split-Right default", () => {
+    // 1. Unclipped vertical rail does not float
+    const unclipped = core.computeFloatingInspectorRailRect({
+      anchorLeft: 1874,
+      anchorTop: 94,
+      anchorWidth: 44,
+      anchorHeight: 640,
+      naturalHeight: 628,
+      viewportHeight: 1080,
+      viewportWidth: 1920,
+      topInset: 8,
+      bottomInset: 34,
+      orientation: "vertical",
+    });
+    assert.equal(unclipped.shouldFloat, false);
+
+    // 2. Clipped vertical rail at top of Right Sidebar unfurls downward from exact anchorTop
+    const topClipped = core.computeFloatingInspectorRailRect({
+      anchorLeft: 1874,
+      anchorTop: 94,
+      anchorWidth: 44,
+      anchorHeight: 250,
+      naturalHeight: 628,
+      viewportHeight: 1080,
+      viewportWidth: 1920,
+      topInset: 8,
+      bottomInset: 34,
+      orientation: "vertical",
+    });
+    assert.equal(topClipped.shouldFloat, true);
+    assert.equal(topClipped.top, 94);
+    assert.equal(topClipped.left, 1874);
+    assert.equal(topClipped.width, 44);
+    assert.ok(topClipped.targetHeight >= 628);
+
+    // 3. Clipped vertical rail near bottom of viewport shifts upward so pointer remains strictly inside [top, top + targetHeight]
+    const lowClipped = core.computeFloatingInspectorRailRect({
+      anchorLeft: 1874,
+      anchorTop: 740,
+      anchorWidth: 44,
+      anchorHeight: 220,
+      naturalHeight: 628,
+      viewportHeight: 1080,
+      viewportWidth: 1920,
+      topInset: 8,
+      bottomInset: 34,
+      orientation: "vertical",
+    });
+    assert.equal(lowClipped.shouldFloat, true);
+    assert.ok(lowClipped.top <= 740, "Floated top must not drop below anchorTop");
+    assert.ok(lowClipped.top + lowClipped.targetHeight >= 740 + 220, "Floated bottom must cover entire inline entry zone");
+
+    // 4. Clipped horizontal strip floats to wrapped deck
+    const horizClipped = core.computeFloatingInspectorRailRect({
+      anchorLeft: 1620,
+      anchorTop: 96,
+      anchorWidth: 296,
+      anchorHeight: 34,
+      naturalWidth: 548,
+      naturalHeight: 34,
+      viewportHeight: 1080,
+      viewportWidth: 1920,
+      orientation: "horizontal",
+    });
+    assert.equal(horizClipped.shouldFloat, true);
+    assert.equal(horizClipped.width, 296);
+
+    // 5. Verify fresh-install Middle-Arrow [›] Split-Right default in src/main.js
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const mainSrc = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+    assert.match(mainSrc, /rightPaneCollapsed:\s*true,/);
+    assert.match(mainSrc, /rightPaneExpandSide:\s*"right",/);
+    assert.match(mainSrc, /inspectorSplitRight:\s*true,/);
   });
 });
