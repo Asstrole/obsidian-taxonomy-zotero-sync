@@ -97,11 +97,11 @@ const LIBRARY_COLUMNS = [
   { id: "year", label: "Year", tip: "Publication year (click to sort)", sortable: true, defaultPx: 54, minPx: 44, maxPx: 110 },
   { id: "files", label: "Type", menuLabel: "Type (PDF / EXCAL / MD)", tip: "Primary attachment or note type (click badge to open)", sortable: false, defaultPx: 62, minPx: 44, maxPx: 150 },
   { id: "annotationCount", label: "Anns", menuLabel: "Annotations (Anns)", tip: "Annotations — Total Zotero PDF highlights, underlines, sticky notes, and crops (click to sort)", sortable: true, defaultPx: 64, minPx: 52, maxPx: 110 },
-  { id: "status", label: "Status", tip: "Literature Note sync status — Synced, Delta (pending changes), or + Import (click pill to sync)", sortable: true, defaultPx: 98, minPx: 78, maxPx: 160 },
-  { id: "suite", label: "Atelier", menuLabel: "Aporia Atelier (Triage · VB · Audit)", tip: "Aporia Atelier — Reading Tier (Full/Skim/Park), Visual Book (VB), and Citation Provenance status (click header to sort · click pill or ⋯ for actions)", sortable: true, defaultPx: 108, minPx: 84, maxPx: 210 },
-  { id: "itemType", label: "Kind", menuLabel: "Item Type (Article, Book…)", tip: "Bibliographic item type (Article, Book, Thesis, Preprint…)", sortable: true, defaultPx: 86, minPx: 64, maxPx: 160 },
-  { id: "dateAdded", label: "Added", menuLabel: "Date Added", tip: "Date item was added to Zotero (click to sort)", sortable: true, defaultPx: 92, minPx: 76, maxPx: 150 },
-  { id: "dateModified", label: "Modified", menuLabel: "Date Modified", tip: "Date item was last modified in Zotero (click to sort)", sortable: true, defaultPx: 92, minPx: 76, maxPx: 150 },
+  { id: "status", label: "Status", tip: "Literature Note sync status — Synced, Delta (pending changes), or + Import (click pill to sync)", sortable: true, defaultPx: 88, minPx: 76, maxPx: 160 },
+  { id: "suite", label: "Atelier", menuLabel: "Aporia Atelier (Triage · VB · Audit)", tip: "Aporia Atelier — Reading Tier (Full/Skim/Park), Visual Book (VB), and Citation Provenance status (click header to sort · click pill or ⋯ for actions)", sortable: true, defaultPx: 94, minPx: 82, maxPx: 210 },
+  { id: "itemType", label: "Kind", menuLabel: "Item Type (Article, Book…)", tip: "Bibliographic item type (Article, Book, Thesis, Preprint…)", sortable: true, defaultPx: 84, minPx: 64, maxPx: 160 },
+  { id: "dateAdded", label: "Added", menuLabel: "Date Added", tip: "Date item was added to Zotero (click to sort)", sortable: true, defaultPx: 84, minPx: 74, maxPx: 150 },
+  { id: "dateModified", label: "Modified", menuLabel: "Date Modified", tip: "Date item was last modified in Zotero (click to sort)", sortable: true, defaultPx: 84, minPx: 74, maxPx: 150 },
   { id: "publisher", label: "Publisher", tip: "Publisher or issuing organization (click to sort)", sortable: true, defaultPx: 120, minPx: 76, maxPx: 280 },
   { id: "publicationTitle", label: "Publication", tip: "Journal, book, or proceedings title (click to sort)", sortable: true, defaultPx: 140, minPx: 80, maxPx: 320 },
   { id: "journalAbbreviation", label: "Journal Abbr", tip: "Journal abbreviation (click to sort)", sortable: true, defaultPx: 108, minPx: 68, maxPx: 220 },
@@ -3395,7 +3395,19 @@ class ZoteroDestinationPickerModal extends Modal {
 
         card.createDiv({
           cls: "tzs-muted tzs-dest-shared-meta",
-          text: sc.collectionCount + " collection" + (sc.collectionCount === 1 ? "" : "s") + " · " + sc.itemCount + " indexed item" + (sc.itemCount === 1 ? "" : "s"),
+          text:
+            sc.collectionCount +
+            " collection" +
+            (sc.collectionCount === 1 ? "" : "s") +
+            " · " +
+            sc.itemCount +
+            " indexed item" +
+            (sc.itemCount === 1 ? "" : "s") +
+            (sc.editable
+              ? sc.filesEditable === false
+                ? " · metadata only — no PDF uploads"
+                : " · PDF storage enabled"
+              : ""),
         });
 
         if (sc.editable) {
@@ -12493,6 +12505,10 @@ class TaxonomyZoteroSyncView extends ItemView {
     };
 
     const renderList = () => {
+      if (!listHost.isConnected) {
+        this.render();
+        return;
+      }
       listHost.empty();
       const q = String(hs.query || "").trim().toLowerCase();
       const matches = (obj) => {
@@ -13025,6 +13041,7 @@ class TaxonomyZoteroSyncView extends ItemView {
             hs.frontierImportingUid = cand.uid;
             renderList();
           }
+          let importedRec = null;
           try {
             const activeDest = sentinel.resolveImportDestination(
               destCatalog,
@@ -13047,19 +13064,26 @@ class TaxonomyZoteroSyncView extends ItemView {
               applyApa7Title: Boolean(hs.frontierApplyApa7),
               studyTag: hs.frontierStudyTag || "",
               quiet: Boolean(quietBatch),
+              deferRefresh: true,
             });
             if (rec && rec.key) {
               hs.frontierImportedByUid.set(cand.uid, rec);
               hs.frontierSelectedUids.delete(cand.uid);
-              return rec;
+              importedRec = rec;
             }
           } finally {
             if (!quietBatch) {
               hs.frontierImportingUid = "";
-              renderList();
+              if (importedRec) {
+                await this.plugin.syncNow({ quiet: true });
+                this.plugin.invalidateMatrixCache();
+                this.plugin._unifiedHygieneCache = null;
+                this.plugin.refreshWorkspaceViews();
+              }
+              if (listHost.isConnected) renderList();
             }
           }
-          return null;
+          return importedRec;
         };
 
         const panel = listHost.createDiv({ cls: "tzs-card tzs-hygiene-card tzs-frontier-panel" });
@@ -13205,48 +13229,49 @@ class TaxonomyZoteroSyncView extends ItemView {
           }
         );
 
-        // 3. Target Collection & Shared-Library 3-Mode Destination Bar
+        // 3. Target Collection & Shared-Library 3-Mode Destination Bar (unconditional so destination can be chosen pre-query)
+        const destBox = panel.createDiv({ cls: "tzs-frontier-dest-bar tzs-mt-sm" });
+        const destTop = destBox.createDiv({ cls: "tzs-btn-row tzs-frontier-dest-top" });
+        destTop.createSpan({ cls: "tzs-frontier-kicker", text: "IMPORT TO:" });
+        renderZoteroDestinationTriggerButton(destTop, resolvedDest, {
+          onClick: (triggerBtn) => {
+            this.plugin.openDestinationPickerModal({
+              heading: "Import Frontier Works Into Zotero",
+              includeInbox: true,
+              inboxName: "_Frontier_Inbox",
+              activeTarget: { scopeId: defaultEditableScope, collectionKey: activeColKey },
+              currentSelection: hs.frontierDestId || (resolvedDest && resolvedDest.destId) || "",
+              fallbackScopeId: defaultEditableScope,
+              sourceEl: triggerBtn,
+              onPick: (picked) => {
+                hs.frontierDestId = picked.destId;
+                hs.frontierTargetMode = picked.kind === "inbox" ? "inbox" : picked.kind === "root" ? "root" : ("col:" + picked.collectionKey);
+                if (this.plugin.settings) {
+                  this.plugin.settings.lastFrontierDestinationId = picked.destId;
+                  void this.plugin.saveSettings();
+                }
+                renderList();
+              },
+            });
+          },
+        });
+
+        const oaLbl = destTop.createEl("label", { cls: "tzs-frontier-check-lbl" });
+        const oaCb = oaLbl.createEl("input", { type: "checkbox" });
+        oaCb.checked = Boolean(hs.frontierAttachOaPdf);
+        oaCb.addEventListener("change", () => { hs.frontierAttachOaPdf = oaCb.checked; });
+        oaLbl.appendText(" Attach OA PDF");
+
+        const apaLbl = destTop.createEl("label", { cls: "tzs-frontier-check-lbl" });
+        const apaCb = apaLbl.createEl("input", { type: "checkbox" });
+        apaCb.checked = Boolean(hs.frontierApplyApa7);
+        apaCb.addEventListener("change", () => {
+          hs.frontierApplyApa7 = apaCb.checked;
+          renderList();
+        });
+        apaLbl.appendText(" Auto-clean APA 7 title");
+
         if (hs.frontierResults.length > 0) {
-          const destBox = panel.createDiv({ cls: "tzs-frontier-dest-bar tzs-mt-sm" });
-          const destTop = destBox.createDiv({ cls: "tzs-btn-row tzs-frontier-dest-top" });
-          destTop.createSpan({ cls: "tzs-frontier-kicker", text: "IMPORT TO:" });
-          renderZoteroDestinationTriggerButton(destTop, resolvedDest, {
-            onClick: (triggerBtn) => {
-              this.plugin.openDestinationPickerModal({
-                heading: "Import Frontier Works Into Zotero",
-                includeInbox: true,
-                inboxName: "_Frontier_Inbox",
-                activeTarget: { scopeId: defaultEditableScope, collectionKey: activeColKey },
-                currentSelection: hs.frontierDestId || (resolvedDest && resolvedDest.destId) || "",
-                fallbackScopeId: defaultEditableScope,
-                sourceEl: triggerBtn,
-                onPick: (picked) => {
-                  hs.frontierDestId = picked.destId;
-                  hs.frontierTargetMode = picked.kind === "inbox" ? "inbox" : picked.kind === "root" ? "root" : ("col:" + picked.collectionKey);
-                  if (this.plugin.settings) {
-                    this.plugin.settings.lastFrontierDestinationId = picked.destId;
-                    void this.plugin.saveSettings();
-                  }
-                  renderList();
-                },
-              });
-            },
-          });
-
-          const oaLbl = destTop.createEl("label", { cls: "tzs-frontier-check-lbl" });
-          const oaCb = oaLbl.createEl("input", { type: "checkbox" });
-          oaCb.checked = Boolean(hs.frontierAttachOaPdf);
-          oaCb.addEventListener("change", () => { hs.frontierAttachOaPdf = oaCb.checked; });
-          oaLbl.appendText(" Attach OA PDF");
-
-          const apaLbl = destTop.createEl("label", { cls: "tzs-frontier-check-lbl" });
-          const apaCb = apaLbl.createEl("input", { type: "checkbox" });
-          apaCb.checked = Boolean(hs.frontierApplyApa7);
-          apaCb.addEventListener("change", () => {
-            hs.frontierApplyApa7 = apaCb.checked;
-            renderList();
-          });
-          apaLbl.appendText(" Auto-clean APA 7 title");
 
           const importableUids = hs.frontierResults
             .filter((c) => c && !c.existingItem && !hs.frontierImportedByUid.has(c.uid))
@@ -13488,7 +13513,7 @@ class TaxonomyZoteroSyncView extends ItemView {
                   bs.selectedItemId = targetScope + ":" + targetKey;
                 }
                 this.activeTab = "sync";
-                this.render();
+                this.plugin.refreshWorkspaceViews();
               });
 
               const litNoteBtn = cActs.createEl("button", {
@@ -15178,8 +15203,9 @@ class ZoteroInspectorView extends ItemView {
     const acts = uhead.rightEl;
 
     if (isSplitRightMode) {
+      const splitRowHost = uhead.subrowEl || acts;
       const isNotesMode = this.inspectorState && this.inspectorState.mode === "notes";
-      const splitNotesBtn = acts.createEl("button", {
+      const splitNotesBtn = splitRowHost.createEl("button", {
         type: "button",
         cls: "tzs-sent-icon-btn" + (isNotesMode ? " is-active" : ""),
       });
@@ -15197,7 +15223,7 @@ class ZoteroInspectorView extends ItemView {
         this.plugin.refreshSyncViews();
       });
 
-      renderInlineInspectorTriControlBar(acts, {
+      renderInlineInspectorTriControlBar(splitRowHost, {
         activeSide: "right",
         dockedContext: true,
         extraClass: "is-header-tri-bar",
@@ -17522,13 +17548,22 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
             gd.editable === false ||
             (g && g.editable === false) ||
             (String(gd.type || "").toLowerCase() === "publicopen" && String(gd.libraryEditing || "").toLowerCase() === "admins" && gm.numItems != null && gd.owner != null && Array.isArray(gd.admins) && gd.admins.length === 0 && gd.members && gd.members.length === 0 && gm.editable === false);
+          const suiteMeta = this._suiteLibraryMetaByScope && this._suiteLibraryMetaByScope.get("groups/" + gid);
+          const filesEditable =
+            suiteMeta && typeof suiteMeta.filesEditable === "boolean"
+              ? suiteMeta.filesEditable
+              : !explicitReadOnly &&
+                String(gd.fileEditing || gd.filesEditing || "").toLowerCase() !== "none" &&
+                gm.filesEditable !== false &&
+                gd.filesEditable !== false;
           libs.push({
             type: "group",
             id: gid,
             apiPath: "groups/" + gid,
             uriScope: "groups/" + gid,
             name: String(gd.name || ("Group " + gid)),
-            editable: !explicitReadOnly,
+            editable: suiteMeta && typeof suiteMeta.editable === "boolean" ? suiteMeta.editable : !explicitReadOnly,
+            filesEditable,
           });
         }
       }
@@ -17574,6 +17609,24 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
               : [];
             if (selRes.json.zotero_version) {
               this._zoteroDetectedVersion = String(selRes.json.zotero_version);
+            }
+          }
+          const suiteUrl = `http://${core.ZOTERO_LOCAL_HOST}:${port}/aporia-atelier/suite`;
+          const suiteRes = await httpRequest({ url: suiteUrl, headers: core.getLocalHeaders() });
+          if (suiteRes.status >= 200 && suiteRes.status < 300 && suiteRes.json && Array.isArray(suiteRes.json.libraries)) {
+            if (!this._suiteLibraryMetaByScope) this._suiteLibraryMetaByScope = new Map();
+            for (const sl of suiteRes.json.libraries) {
+              const scKey = String((sl && (sl.scopeId || sl.apiPath)) || "").trim();
+              if (!scKey) continue;
+              this._suiteLibraryMetaByScope.set(scKey, {
+                editable: sl.editable !== false,
+                filesEditable: sl.filesEditable !== false,
+              });
+              const indexed = this.getIndexedLibraries().find((l) => l && l.apiPath === scKey);
+              if (indexed) {
+                indexed.editable = sl.editable !== false;
+                indexed.filesEditable = sl.filesEditable !== false;
+              }
             }
           }
         } catch (_selErr) {
@@ -18056,6 +18109,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         uriScope: lib.uriScope,
         name: lib.name,
         editable: lib.editable !== false,
+        filesEditable: lib.filesEditable !== false,
         version: nextCursor,
         items: mergedItemList,
         collections: nextCols,
@@ -23539,9 +23593,22 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
   isLibraryScopeEditable(libraryScope) {
     const scope = core.getLibraryScope(libraryScope || "users/0");
     if (scope.type !== "group") return true;
+    const suiteMeta = this._suiteLibraryMetaByScope && this._suiteLibraryMetaByScope.get(scope.apiPath);
+    if (suiteMeta && typeof suiteMeta.editable === "boolean") return suiteMeta.editable;
     const lib = this.getIndexedLibraries().find((l) => l && l.apiPath === scope.apiPath);
     if (!lib) return true;
     return lib.editable !== false;
+  }
+
+  isLibraryScopeFilesEditable(libraryScope) {
+    const scope = core.getLibraryScope(libraryScope || "users/0");
+    if (scope.type !== "group") return true;
+    if (!this.isLibraryScopeEditable(scope.apiPath)) return false;
+    const suiteMeta = this._suiteLibraryMetaByScope && this._suiteLibraryMetaByScope.get(scope.apiPath);
+    if (suiteMeta && typeof suiteMeta.filesEditable === "boolean") return suiteMeta.filesEditable;
+    const lib = this.getIndexedLibraries().find((l) => l && l.apiPath === scope.apiPath);
+    if (!lib) return true;
+    return lib.filesEditable !== false;
   }
 
   async patchZoteroItemTags(rowOrSpec, patch) {
@@ -27195,8 +27262,12 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     }
     this.invalidateMatrixCache();
     await this.saveIndexCache();
-    this.refreshWorkspaceViews();
-    new Notice(`Added "${fields.title || created.key}" to Zotero.`);
+    if (!(spec && spec.deferWorkspaceRefresh)) {
+      this.refreshWorkspaceViews();
+    }
+    if (!(spec && spec.quietNotice)) {
+      new Notice(`Added "${fields.title || created.key}" to Zotero.`);
+    }
     return created;
   }
 
@@ -27377,6 +27448,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
         name: lib.name,
         type: lib.type,
         editable: this.isLibraryScopeEditable(lib.apiPath),
+        filesEditable: this.isLibraryScopeFilesEditable(lib.apiPath),
         itemCount,
         collections: cols,
       };
@@ -27461,6 +27533,8 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       creators: plan.creators,
       collections: colKey ? [colKey] : [],
       tags: plan.tags,
+      deferWorkspaceRefresh: Boolean(o.quiet || o.deferRefresh),
+      quietNotice: Boolean(o.quiet),
     });
     if (!created) return null;
     const itemKey = String((created.data && created.data.key) || created.key || "").toUpperCase();
@@ -27484,6 +27558,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
     }
 
     let attachedPdf = false;
+    let readOnlyFilesBlocked = false;
     if (o.attachOaPdf !== false && /^https:\/\//i.test(oaPdfUrl) && this.zoteroWriteBridgeOnline && itemKey) {
       try {
         const attRes = await this.callLocalWriteBridge({
@@ -27495,10 +27570,19 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
           contentType: "application/pdf",
         });
         attachedPdf = Boolean(attRes && attRes.ok);
+        if (!attachedPdf && attRes && attRes.code === "READ_ONLY_FILES") {
+          readOnlyFilesBlocked = true;
+          if (!o.quiet) {
+            this.showNotice(
+              `Imported bibliographic record into ${displayColName} (shared library is metadata-only — PDF uploads disabled).`,
+              4500
+            );
+          }
+        }
       } catch (_err) {}
     }
 
-    if (!o.quiet) {
+    if (!o.quiet && !o.deferRefresh) {
       await this.syncNow({ quiet: true });
       this.invalidateMatrixCache();
       this._unifiedHygieneCache = null;
@@ -27512,6 +27596,7 @@ class TaxonomyZoteroSyncPlugin extends Plugin {
       collectionKey: colKey,
       collectionName: displayColName,
       attachedPdf,
+      readOnlyFilesBlocked,
     };
   }
 
