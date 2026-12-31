@@ -140,7 +140,7 @@
   ];
 
   const EINK_DEVICE_PRESETS = [
-    { id: "auto", label: "Auto-detect PDF /Annots" },
+    { id: "auto", label: "Auto-detect PDF / Annots" },
     { id: "ipad", label: "iPad (Apple Pencil / PDF Expert / GoodNotes)" },
     { id: "boox", label: "Onyx Boox (NeoReader)" },
     { id: "remarkable", label: "reMarkable (Exported Annotated PDF)" },

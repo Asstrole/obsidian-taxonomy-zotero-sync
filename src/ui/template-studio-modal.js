@@ -3,6 +3,7 @@ const obsidian = require("obsidian");
 const core = require("../core/zotero-sync-core.js");
 const templateCore = require("../core/template-core.js");
 const bento = require("./bento-svg.js");
+const { createAvionicsSelect, createAvionicsRockerSwitch } = require("./avionics-select.js");
 const guideUi = require("./pipeline-guide-ui.js");
 
 const { Modal, Notice, MarkdownRenderer, Component, TFile, normalizePath, setIcon } = obsidian;
@@ -384,17 +385,21 @@ class TemplateStudioModal extends Modal {
       uhead.titleRowEl.createSpan({ cls: "tzs-tpl-active-badge", text: "Active" });
     }
     const headControls = uhead.rightEl;
-    const sel = headControls.createEl("select", { cls: "tzs-tpl-select", attr: { "aria-label": "Select import template" } });
     const allTpls = templateCore.getAllTemplates(this.config);
-    for (let i = 0; i < allTpls.length; i++) {
-      const t = allTpls[i];
-      const opt = sel.createEl("option", {
+    createAvionicsSelect(headControls, {
+      app: this.app,
+      cls: "tzs-tpl-select",
+      kicker: "PRESET",
+      heading: "Select Import Template",
+      ariaLabel: "Select import template",
+      value: this.draft.id,
+      options: allTpls.map((t) => ({
         value: t.id,
-        text: (t.isBuiltin ? "[Preset] " : "[Custom] ") + t.name + (t.id === this.config.activeTemplateId ? " ★" : ""),
-      });
-      if (t.id === this.draft.id) opt.selected = true;
-    }
-    sel.addEventListener("change", () => this.selectTemplate(sel.value));
+        label: t.name + (t.id === this.config.activeTemplateId ? " ★" : ""),
+        badge: t.isBuiltin ? "PRESET" : "CUSTOM",
+      })),
+      onChange: (val) => this.selectTemplate(val),
+    });
 
     const newBtn = headControls.createEl("button", { type: "button", cls: "tzs-btn tzs-cc-mini-btn", text: "+ New" });
     setTip(newBtn, "Create a new custom import template");
@@ -523,10 +528,12 @@ class TemplateStudioModal extends Modal {
     presetRow.createSpan({ cls: "tzs-tpl-kicker", text: "Starter Presets:" });
     for (let i = 0; i < templateCore.BUILTIN_IMPORT_PRESETS.length; i++) {
       const p = templateCore.BUILTIN_IMPORT_PRESETS[i];
+      const isPresetActive = this.draft.id === p.id;
       const pb = presetRow.createEl("button", {
         type: "button",
-        cls: "tzs-tpl-preset-chip" + (this.draft.id === p.id ? " is-active" : ""),
+        cls: "tzs-tpl-preset-chip" + (isPresetActive ? " is-active" : ""),
         text: p.name,
+        attr: { "aria-pressed": isPresetActive ? "true" : "false" },
       });
       setTip(pb, p.description);
       pb.addEventListener("click", () => this.selectTemplate(p.id));
@@ -696,10 +703,12 @@ class TemplateStudioModal extends Modal {
     ];
     for (let i = 0; i < modes.length; i++) {
       const m = modes[i];
+      const isHlActive = this.draft.highlightMode === m.id;
       const b = seg.createEl("button", {
         type: "button",
-        cls: "tzs-tpl-seg-btn" + (this.draft.highlightMode === m.id ? " is-active" : ""),
+        cls: "tzs-tpl-seg-btn" + (isHlActive ? " is-active" : ""),
         text: m.label,
+        attr: { "aria-pressed": isHlActive ? "true" : "false" },
       });
       b.addEventListener("click", () => {
         this.draft.highlightMode = m.id;
@@ -775,20 +784,22 @@ class TemplateStudioModal extends Modal {
     }
     const folderRow = pathCard.createDiv({ cls: "tzs-tpl-field-row" });
     folderRow.createEl("label", { cls: "tzs-tpl-field-lbl", text: "Folder" });
-    const fSel = folderRow.createEl("select", { cls: "tzs-tpl-select" });
     const fRules = [
-      { id: "inherit", label: "Inherit Settings" },
-      { id: "flat", label: "Flat (base folder)" },
-      { id: "mirror-collections", label: "Mirror Collections" },
-      { id: "custom", label: "Custom Folder" },
+      { value: "inherit", label: "Inherit Settings" },
+      { value: "flat", label: "Flat (base folder)" },
+      { value: "mirror-collections", label: "Mirror Collections" },
+      { value: "custom", label: "Custom Folder" },
     ];
-    for (let i = 0; i < fRules.length; i++) {
-      const opt = fSel.createEl("option", { value: fRules[i].id, text: fRules[i].label });
-      if (this.draft.folderRule === fRules[i].id) opt.selected = true;
-    }
-    fSel.addEventListener("change", () => {
-      this.draft.folderRule = fSel.value;
-      this.rerender();
+    createAvionicsSelect(folderRow, {
+      cls: "tzs-tpl-select",
+      heading: "Literature Note Folder Rule",
+      ariaLabel: "Literature note folder rule",
+      value: this.draft.folderRule,
+      options: fRules,
+      onChange: (val) => {
+        this.draft.folderRule = val;
+        this.rerender();
+      },
     });
     if (this.draft.folderRule === "custom") {
       const cfIn = pathCard.createEl("input", { type: "text", cls: "tzs-input tzs-tpl-input", placeholder: "_Literature_Notes/Custom" });
@@ -808,34 +819,31 @@ class TemplateStudioModal extends Modal {
     for (let i = 0; i < templateCore.ALL_FRONTMATTER_FIELDS.length; i++) {
       const f = templateCore.ALL_FRONTMATTER_FIELDS[i];
       const initOn = selectedSet.has(f.id) || Boolean(f.locked);
-      const lbl = fmGrid.createEl("label", {
-        cls: "tzs-tpl-fm-item" + (initOn ? " is-on" : " is-off") + (f.locked ? " is-locked" : ""),
-        attr: {
-          "aria-label": f.locked
-            ? `${f.label}: Locked ON (required for 2-way Zotero note identity)`
-            : initOn
-            ? `${f.label}: ON (included in frontmatter) — click to exclude`
-            : `${f.label}: OFF (excluded from frontmatter) — click to include`,
-          "data-tooltip-position": "top",
+      const fmRocker = createAvionicsRockerSwitch(fmGrid, {
+        compact: true,
+        cls: "tzs-tpl-fm-rocker" + (f.locked ? " is-locked" : ""),
+        label: f.label,
+        value: initOn,
+        disabled: Boolean(f.locked),
+        onLabel: f.locked ? "LOCK" : "ON",
+        offLabel: "OFF",
+        tip: f.locked
+          ? `${f.label}: Locked ON (required for 2-way Zotero note identity)`
+          : initOn
+          ? `${f.label}: ON (included in frontmatter) — click to exclude`
+          : `${f.label}: OFF (excluded from frontmatter) — click to include`,
+        onChange: (isOn) => {
+          const list = (this.draft.frontmatter.fields || []).filter((x) => x !== f.id);
+          if (isOn) list.push(f.id);
+          this.draft.frontmatter.fields = list;
+          fmRocker.setAttribute(
+            "aria-label",
+            isOn
+              ? `${f.label}: ON (included in frontmatter) — click to exclude`
+              : `${f.label}: OFF (excluded from frontmatter) — click to include`
+          );
+          this.updateLivePreviewOnly();
         },
-      });
-      const chk = lbl.createEl("input", { type: "checkbox" });
-      chk.checked = initOn;
-      if (f.locked) chk.disabled = true;
-      lbl.createSpan({ text: f.label });
-      chk.addEventListener("change", () => {
-        const list = (this.draft.frontmatter.fields || []).filter((x) => x !== f.id);
-        if (chk.checked) list.push(f.id);
-        this.draft.frontmatter.fields = list;
-        lbl.toggleClass("is-on", chk.checked);
-        lbl.toggleClass("is-off", !chk.checked);
-        lbl.setAttribute(
-          "aria-label",
-          chk.checked
-            ? `${f.label}: ON (included in frontmatter) — click to exclude`
-            : `${f.label}: OFF (excluded from frontmatter) — click to include`
-        );
-        this.updateLivePreviewOnly();
       });
     }
     const cfWrap = fmCard.createDiv({ cls: "tzs-tpl-custom-fm" });
@@ -905,12 +913,6 @@ class TemplateStudioModal extends Modal {
 
       const bHead = card.createDiv({ cls: "tzs-tpl-block-head" });
       bHead.createSpan({ cls: "tzs-tpl-drag-handle", text: "⋮⋮" });
-      const bChk = bHead.createEl("input", { type: "checkbox" });
-      bChk.checked = Boolean(b.enabled);
-      bChk.addEventListener("change", () => {
-        b.enabled = bChk.checked;
-        this.rerender();
-      });
       const statePill = bHead.createEl("button", {
         type: "button",
         cls: "tzs-tpl-state-pill" + (b.enabled ? " is-on" : " is-off"),
@@ -1015,17 +1017,16 @@ class TemplateStudioModal extends Modal {
     escDetails.addEventListener("toggle", () => { this._escapeOpen = escDetails.open; });
     escDetails.createEl("summary", { cls: "tzs-tpl-section-title", text: "5. Power-User Custom .md Template (Escape Hatch)" });
     const escBody = escDetails.createDiv({ cls: "tzs-tpl-escape-body" });
-    const useChkLbl = escBody.createEl("label", {
-      cls: "tzs-tpl-fm-item" + (this.draft.customTemplateMode ? " is-on" : " is-off"),
-    });
-    const useChk = useChkLbl.createEl("input", { type: "checkbox" });
-    useChk.checked = Boolean(this.draft.customTemplateMode);
-    useChkLbl.createSpan({ text: "Use custom Vault .md template file instead of visual blocks" });
-    useChk.addEventListener("change", () => {
-      this.draft.customTemplateMode = useChk.checked;
-      useChkLbl.toggleClass("is-on", useChk.checked);
-      useChkLbl.toggleClass("is-off", !useChk.checked);
-      this.updateLivePreviewOnly();
+    createAvionicsRockerSwitch(escBody, {
+      compact: true,
+      cls: "tzs-tpl-escape-rocker",
+      label: "Use custom Vault .md template file instead of visual blocks",
+      value: Boolean(this.draft.customTemplateMode),
+      tip: "Override visual blocks with a custom Vault Markdown template file",
+      onChange: (isOn) => {
+        this.draft.customTemplateMode = isOn;
+        this.updateLivePreviewOnly();
+      },
     });
 
     const fileRow = escBody.createDiv({ cls: "tzs-tpl-field-row" });
@@ -1099,39 +1100,38 @@ class TemplateStudioModal extends Modal {
   addMiniSelect(parent, label, current, options, onChange) {
     const wrap = parent.createDiv({ cls: "tzs-tpl-mini-field" });
     wrap.createSpan({ cls: "tzs-tpl-mini-lbl", text: label });
-    const s = wrap.createEl("select", { cls: "tzs-tpl-mini-select" });
-    for (let i = 0; i < options.length; i++) {
-      const o = s.createEl("option", { value: options[i][0], text: options[i][1] });
-      if (options[i][0] === current) o.selected = true;
-    }
-    s.addEventListener("change", () => onChange(s.value));
+    createAvionicsSelect(wrap, {
+      cls: "tzs-tpl-mini-select",
+      compact: true,
+      heading: label,
+      ariaLabel: label,
+      value: current,
+      options: options.map((pair) => ({ value: pair[0], label: pair[1] })),
+      onChange: (val) => onChange(val),
+    });
   }
 
   addMiniCheck(parent, label, checked, onChange) {
     const initOn = Boolean(checked);
-    const lbl = parent.createEl("label", {
-      cls: "tzs-tpl-mini-check" + (initOn ? " is-on" : " is-off"),
-      attr: {
-        "aria-label": initOn
-          ? `${label}: ON (included) — click to turn OFF`
-          : `${label}: OFF (excluded) — click to turn ON`,
-        "data-tooltip-position": "top",
+    const miniRocker = createAvionicsRockerSwitch(parent, {
+      compact: true,
+      cls: "tzs-tpl-mini-rocker",
+      label,
+      value: initOn,
+      tip: initOn
+        ? `${label}: ON (included) — click to turn OFF`
+        : `${label}: OFF (excluded) — click to turn ON`,
+      onChange: (isOn) => {
+        miniRocker.setAttribute(
+          "aria-label",
+          isOn
+            ? `${label}: ON (included) — click to turn OFF`
+            : `${label}: OFF (excluded) — click to turn ON`
+        );
+        onChange(isOn);
       },
     });
-    const c = lbl.createEl("input", { type: "checkbox" });
-    c.checked = initOn;
-    lbl.createSpan({ text: label });
-    c.addEventListener("change", () => {
-      lbl.toggleClass("is-on", c.checked);
-      lbl.toggleClass("is-off", !c.checked);
-      lbl.setAttribute(
-        "aria-label",
-        c.checked
-          ? `${label}: ON (included) — click to turn OFF`
-          : `${label}: OFF (excluded) — click to turn ON`
-      );
-      onChange(c.checked);
-    });
+    return miniRocker;
   }
 
   renderRightPreview(right) {
@@ -1142,34 +1142,46 @@ class TemplateStudioModal extends Modal {
       type: "button",
       cls: "tzs-tpl-seg-btn" + (this.previewMode === "source" ? " is-active" : ""),
       text: "Markdown Source",
+      attr: { "aria-pressed": this.previewMode === "source" ? "true" : "false" },
     });
     const renBtn = modeBtns.createEl("button", {
       type: "button",
       cls: "tzs-tpl-seg-btn" + (this.previewMode === "rendered" ? " is-active" : ""),
       text: "Rendered Preview",
+      attr: { "aria-pressed": this.previewMode === "rendered" ? "true" : "false" },
     });
     srcBtn.addEventListener("click", () => {
       this.previewMode = "source";
       srcBtn.addClass("is-active");
+      srcBtn.setAttribute("aria-pressed", "true");
       renBtn.removeClass("is-active");
+      renBtn.setAttribute("aria-pressed", "false");
       this.updateLivePreviewOnly();
     });
     renBtn.addEventListener("click", () => {
       this.previewMode = "rendered";
       renBtn.addClass("is-active");
+      renBtn.setAttribute("aria-pressed", "true");
       srcBtn.removeClass("is-active");
+      srcBtn.setAttribute("aria-pressed", "false");
       this.updateLivePreviewOnly();
     });
 
     const sampleRow = right.createDiv({ cls: "tzs-tpl-sample-row" });
-    const sSel = sampleRow.createEl("select", { cls: "tzs-tpl-select tzs-tpl-sample-select", attr: { "aria-label": "Preview sample paper" } });
-    for (let i = 0; i < this.samples.length; i++) {
-      const opt = sSel.createEl("option", { value: String(i), text: this.samples[i].label });
-      if (i === this.selectedSampleIdx) opt.selected = true;
-    }
-    sSel.addEventListener("change", () => {
-      this.selectedSampleIdx = Number(sSel.value) || 0;
-      this.updateLivePreviewOnly();
+    createAvionicsSelect(sampleRow, {
+      cls: "tzs-tpl-select tzs-tpl-sample-select",
+      kicker: "SAMPLE",
+      heading: "Preview Sample Paper",
+      ariaLabel: "Preview sample paper",
+      value: String(this.selectedSampleIdx),
+      options: this.samples.map((smp, idx) => ({
+        value: String(idx),
+        label: smp.label,
+      })),
+      onChange: (val) => {
+        this.selectedSampleIdx = Number(val) || 0;
+        this.updateLivePreviewOnly();
+      },
     });
 
     this._metaStripEl = right.createDiv({ cls: "tzs-tpl-meta-strip tzs-muted" });

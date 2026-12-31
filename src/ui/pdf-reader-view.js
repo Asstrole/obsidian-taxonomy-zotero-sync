@@ -1523,12 +1523,34 @@ class ZoteroPdfReaderView extends ItemView {
       });
     });
 
+    const matchedSelRow = this.state.parentKey && typeof this.plugin.getSyncMatrixRows === "function"
+      ? this.plugin.getSyncMatrixRows().find((r) => r.libraryScope === (this.state.libraryScope || "users/0") && r.key === this.state.parentKey)
+      : null;
+
+    if (String(pending.text || "").trim().length >= 10 && typeof this.plugin.openCitationChaserWithText === "function") {
+      menu.addSeparator();
+      menu.addItem((item) => {
+        item
+          .setTitle("Chase Cited Reference(s) in Living Frontier…")
+          .setIcon("compass")
+          .onClick(() => {
+            void this.plugin.openCitationChaserWithText(pending.text, {
+              citingItem: matchedSelRow || (this.state.parentKey
+                ? {
+                    libraryScope: this.state.libraryScope || "users/0",
+                    key: this.state.parentKey,
+                    title: this.state.title || "Active PDF",
+                  }
+                : null),
+              sourceEl: this._rootEl,
+            });
+          });
+      });
+    }
+
     const installedSel = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
     if (installedSel["citation-provenance"] || installedSel["evidence-loom"]) {
       menu.addSeparator();
-      const matchedSelRow = this.state.parentKey && typeof this.plugin.getSyncMatrixRows === "function"
-        ? this.plugin.getSyncMatrixRows().find((r) => r.libraryScope === (this.state.libraryScope || "users/0") && r.key === this.state.parentKey)
-        : null;
       if (installedSel["citation-provenance"]) {
         menu.addItem((item) => {
           item.setTitle("Verify Selection in Citation Provenance").setIcon("shield-check").onClick(async () => {
@@ -3753,11 +3775,14 @@ class ZoteroPdfReaderView extends ItemView {
 
     const palette = this.plugin.getActivePalette();
     const filterRow = hostEl.createDiv({ cls: "tzs-cc-pill-group tzs-pdf-slot-row" });
+    const isAllSlots = this._slotFilter === "all";
     const allBtn = filterRow.createEl("button", {
       type: "button",
-      cls: "tzs-cc-pill" + (this._slotFilter === "all" ? " is-active" : ""),
-      text: "All (" + this._annotations.length + ")",
+      cls: "tzs-cc-pill" + (isAllSlots ? " is-active" : ""),
+      attr: { "aria-pressed": isAllSlots ? "true" : "false" },
     });
+    allBtn.createSpan({ text: "All" });
+    allBtn.createSpan({ cls: "tzs-cc-pill-count", text: String(this._annotations.length) });
     allBtn.addEventListener("click", () => {
       this._slotFilter = "all";
       this._annDisplayLimit = ANN_PAGE_SIZE;
@@ -3770,9 +3795,11 @@ class ZoteroPdfReaderView extends ItemView {
       const snap = core.snapColorToSlot(d.annotationColor || d.color || "#FFD400", palette);
       if (seenSlots.has(snap.slot.id)) continue;
       seenSlots.add(snap.slot.id);
+      const isSlotOn = this._slotFilter === snap.slot.id;
       const sb = filterRow.createEl("button", {
         type: "button",
-        cls: "tzs-cc-pill" + (this._slotFilter === snap.slot.id ? " is-active" : ""),
+        cls: "tzs-cc-pill" + (isSlotOn ? " is-active" : ""),
+        attr: { "aria-pressed": isSlotOn ? "true" : "false" },
       });
       makeDot(sb, snap.hex);
       setTip(sb, snap.slot.name);

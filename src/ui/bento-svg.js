@@ -199,6 +199,33 @@ function renderTabBannerSVG(tabId, theme) {
     ].join("");
   }
 
+  if (tabId === "frontier") {
+    const teal = isLight ? "#0f766e" : "#2dd4bf";
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="Living Frontier OpenAlex discovery and citation snowballing banner">',
+      defs, frame,
+      '<circle cx="28" cy="28" r="17" fill="' + card + '" stroke="' + teal + '" stroke-width="1.5"/>',
+      '<circle cx="28" cy="28" r="10.5" fill="none" stroke="' + teal + '" stroke-opacity="0.35" stroke-dasharray="2.5 2"/>',
+      '<path d="M28 28 L39.5 17.5 A16 16 0 0 1 44 28 Z" fill="' + teal + '" fill-opacity="0.22"/>',
+      '<line x1="28" y1="28" x2="39.5" y2="17.5" stroke="' + ok + '" stroke-width="1.7" stroke-linecap="round"/>',
+      '<circle cx="28" cy="28" r="2.3" fill="' + teal + '"/>',
+      '<circle cx="35.5" cy="21" r="2.1" fill="' + ok + '"/>',
+      '<circle cx="21.5" cy="22.5" r="1.8" fill="' + sky + '"/>',
+      '<circle cx="32.5" cy="34.5" r="1.8" fill="' + violet + '"/>',
+      '<path d="M46 21 C52 21 53 15 59 15 M46 28 L59 28 M46 35 C52 35 53 41 59 41" fill="none" stroke="' + teal + '" stroke-width="1.35" stroke-linecap="round"/>',
+      '<rect x="60" y="9.5" width="74" height="10.5" rx="3.5" fill="' + card + '" stroke="' + ok + '" stroke-opacity="0.62"/>',
+      '<rect x="66" y="13.5" width="42" height="2.5" rx="1.25" fill="' + ok + '" opacity="0.82"/>',
+      '<circle cx="125.5" cy="14.75" r="2.3" fill="' + ok + '"/>',
+      '<rect x="60" y="22.75" width="74" height="10.5" rx="3.5" fill="' + card + '" stroke="' + sky + '" stroke-opacity="0.62"/>',
+      '<rect x="66" y="26.75" width="48" height="2.5" rx="1.25" fill="' + sky + '" opacity="0.78"/>',
+      '<circle cx="125.5" cy="28" r="2.3" fill="' + sky + '"/>',
+      '<rect x="60" y="36" width="74" height="10.5" rx="3.5" fill="' + card + '" stroke="' + violet + '" stroke-opacity="0.62"/>',
+      '<rect x="66" y="40" width="36" height="2.5" rx="1.25" fill="' + violet + '" opacity="0.78"/>',
+      '<circle cx="125.5" cy="41.25" r="2.3" fill="' + teal + '"/>',
+      "</svg>",
+    ].join("");
+  }
+
   if (tabId === "migration") {
     return [
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="Non-destructive legacy migration banner">',
@@ -317,8 +344,9 @@ function renderSyncSettingsBentoSVG(theme, status) {
   const uid = ++_svgUid;
   const gObs = "tzs-ss-obs-" + uid;
   const gZot = "tzs-ss-zot-" + uid;
+  const portNum = Number(st.localPort) || 23119;
   const bridgeCol = wbOnline ? ok : (localOnline ? warn : crimson);
-  const bridgeLabel = wbOnline ? "LOCAL BRIDGE :23119" : (localOnline ? "READ-ONLY :23119" : "OFFLINE · QUEUED");
+  const bridgeLabel = wbOnline ? ("LOCAL BRIDGE :" + portNum) : (localOnline ? ("READ-ONLY :" + portNum) : "OFFLINE · QUEUED");
   const queueCol = errorCount > 0 ? crimson : (queued > 0 ? warn : ok);
   const queueLabel = errorCount > 0
     ? (errorCount + " ERROR" + (errorCount === 1 ? "" : "S"))
@@ -377,6 +405,7 @@ module.exports = {
   renderSyncLogoBentoSVG,
   renderSentinelLogoBentoSVG,
   renderSyncSettingsBentoSVG,
+  renderSyncArchitectureSvg: renderSyncSettingsBentoSVG,
   renderTabBannerSVG,
   renderAporiaAtelierEmblemSVG,
 };

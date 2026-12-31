@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.13] - 2027-01-01
+
+- Full Obsidian Living Frontier & Multi-Reference Bibliography Chaser parity (3-way OpenAlex discovery, wrapped-DOI & running-header hygiene, unclipped citing-paper banner), single-row compact workspace tabs (Library, Dual-PDF, E-Ink), 100% Wayland zero-<select> custom Avionics selectors across settings & modals, and 4-Archetype de-pilling.
+
 ## [1.18.12] - 2026-12-31
 
 - Suite-wide Dual-Open ([Open Note / Open PDF | ⧉]) pop-out window parity across L0–L4, atomic .tmp/.bak cross-session Atelier Cart persistence with auto-heal recovery, and upward-flipped Suite Orb menu clearance.
