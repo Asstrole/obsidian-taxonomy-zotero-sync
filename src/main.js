@@ -15726,7 +15726,7 @@ class ZoteroCollectionsView extends ItemView {
     bento.mountSvg(colOrb, bento.renderAporiaAtelierEmblemSVG(effTheme, 16));
     bindTzsAporiaClick(colOrb, this.app, "Aporia Atelier · Zotero Collections");
 
-    const head = pane.createDiv({ cls: "tzs-sidebar-head is-sub-toolbar" });
+    const head = headerCard.createDiv({ cls: "tzs-sidebar-head is-sub-toolbar tzs-col-sub-toolbar" });
     renderCollectionsHeaderBar(this.plugin, head, libs, libTrees, () => this.plugin.refreshWorkspaceViews(), {
       isDocked: true,
     });
@@ -16366,7 +16366,9 @@ class ZoteroInspectorView extends ItemView {
     container.empty();
 
     const splitCtx = this.getSideSplitContext();
-    this.clearLegacyHeaderRollupState(splitCtx.tabsEl);
+    if (this.dockedCollapseMode === "rail" || this.dockedCollapseMode === "strip") {
+      this.clearLegacyHeaderRollupState(splitCtx.tabsEl);
+    }
     const isSplitRightMode = Boolean(this.plugin.settings && this.plugin.settings.inspectorSplitRight);
     const applyDockedTriAction = (side, ev) => {
       const isCollapsedDocked = Boolean(this.dockedCollapseMode);
@@ -16502,26 +16504,6 @@ class ZoteroInspectorView extends ItemView {
       variant: "sidebar",
       navView: this,
       collapsible: true,
-      customCollapsed: isSplitRightMode ? undefined : isHorizStrip,
-      customCollapseTip: isSplitRightMode
-        ? undefined
-        : "Collapse Zotero Inspector to 44px Vertical Icon Rail (Shift+Click for Horizontal Icon Strip)",
-      customExpandTip: isSplitRightMode
-        ? undefined
-        : "Expand Zotero Inspector (Shift+Click for 44px Vertical Icon Rail)",
-      onCustomCollapseToggle: isSplitRightMode
-        ? undefined
-        : (ev) => {
-            if (this.dockedCollapseMode === "strip") {
-              if (ev && ev.shiftKey) {
-                this.collapseToDockedRail(false);
-              } else {
-                void this.expandFromDockedRail();
-              }
-              return;
-            }
-            this.collapseToDockedRail(Boolean(ev && ev.shiftKey));
-          },
       logoClass: "tzs-sent-logo-box",
       titleClass: "tzs-sent-title",
       subtitleClass: "tzs-sent-sub",
@@ -16544,7 +16526,7 @@ class ZoteroInspectorView extends ItemView {
     const acts = uhead.rightEl;
 
     if (isSplitRightMode) {
-      const splitRowHost = uhead.subrowEl || acts;
+      const splitRowHost = acts;
       const isNotesMode = this.inspectorState && this.inspectorState.mode === "notes";
       const splitNotesBtn = splitRowHost.createEl("button", {
         type: "button",
@@ -16668,7 +16650,7 @@ class LibrarySentinelSidebarView extends ItemView {
   }
 
   getIcon() {
-    return "shield-check";
+    return "shield";
   }
 
   async onOpen() {
@@ -16820,7 +16802,7 @@ class LibrarySentinelSidebarView extends ItemView {
     }
 
     // 2. Active Item Hygiene Card (1:1 parity with Zotero Library Sentinel right-sidebar card)
-    const itemCard = root.createDiv({ cls: "tzs-sent-card" });
+    const itemCard = root.createDiv({ cls: "tzs-sent-card is-active-item-card" });
     if (!item) {
       itemCard.createDiv({
         cls: "tzs-sent-empty",
@@ -17017,9 +16999,17 @@ class LibrarySentinelSidebarView extends ItemView {
         text: cleanCount + "/6 CLEAN",
       });
 
+      const docWell = itemCard.createDiv({ cls: "tzs-sent-doc-well" });
       const fullTitleTxt = item.title || item.displayLabel || item.key || "Untitled Item";
-      const titleRow = itemCard.createDiv({ cls: "tzs-sent-item-title is-single-line", text: fullTitleTxt });
+      const titleRow = docWell.createDiv({ cls: "tzs-sent-item-title is-single-line", text: fullTitleTxt });
       setObsTip(titleRow, fullTitleTxt);
+      const itemCreatorYear = [
+        item.creators ? String(item.creators).split(/[;,]/)[0].trim() : "",
+        item.year || "",
+      ].filter(Boolean).join(" · ");
+      if (itemCreatorYear) {
+        docWell.createDiv({ cls: "tzs-sent-item-byline", text: itemCreatorYear });
+      }
 
       // Sunken 3x2 Machined Glass 6-Lamp Annunciator Bezel
       const bezel = itemCard.createDiv({ cls: "tzs-sent-bezel" });
@@ -17146,7 +17136,7 @@ class LibrarySentinelSidebarView extends ItemView {
 
     // 3. Library-Wide Hygiene Pulse (1-click jump into any of the 9 Hygiene Workspace tabs)
     const unifiedPulse = this.plugin.getUnifiedHygieneAudit(allRows, { skipCache: isDemo });
-    const pulseCard = root.createDiv({ cls: "tzs-sent-card" });
+    const pulseCard = root.createDiv({ cls: "tzs-sent-card is-pulse-card" });
     const pHead = pulseCard.createDiv({ cls: "tzs-sent-pulse-head" });
     pHead.createSpan({ cls: "tzs-sent-kicker", text: "LIBRARY HYGIENE PULSE" });
     pHead.createSpan({

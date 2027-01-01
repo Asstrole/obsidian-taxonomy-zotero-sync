@@ -4308,13 +4308,7 @@ class ZoteroPdfAnnotationsView extends ItemView {
       });
       this._uheadDestroyPop = (uhead && uhead.destroyPop) || null;
       const acts = uhead.rightEl;
-      const subEl = uhead.subrowEl;
-      const toolsHost = (subEl && subEl.createDiv({ cls: "aa-uhead-subrow-tools" })) || acts;
-      if (subEl && toolsHost !== acts && typeof subEl.querySelector === "function" && typeof subEl.insertBefore === "function") {
-        const appsCue = subEl.querySelector(".aa-uhead-stack-btn, .aa-uhead-apps-cue");
-        if (appsCue) subEl.insertBefore(toolsHost, appsCue);
-      }
-      const inlineBtn = toolsHost.createEl("button", {
+      const inlineBtn = acts.createEl("button", {
         type: "button",
         cls: "aa-subrow-tool-btn",
       });

@@ -11,11 +11,11 @@
 <img src="docs/layer-badge.svg" height="26" alt="L0 · LIBRARY">
 
 <p><strong>Layer 0 · Library &amp; Sync Suite Plugin for Aporia Atelier</strong><br>
-<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.18.14</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-library-sentinel">Zotero Library Sentinel</a></sub></p>
+<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.18.15</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-library-sentinel">Zotero Library Sentinel</a></sub></p>
 
 <p><sub><strong>L0 · Zotero Desk</strong> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-triage">L2 · Triage</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-constellation">L3 · Constellation</a> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/obsidian-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/obsidian-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
 
-<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v11814">What's New</a> · <a href="#60-second-setup--installation">Install</a> · <a href="#living-frontier-bidirectional-snowballing--batch-bibliography-chaser">Living Frontier &amp; Chaser</a> · <a href="#interactive-000-demos-zero-zotero-setup-needed">60s Demo &amp; Quick Start</a> · <a href="#key-capabilities">Features</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
+<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v11815">What's New</a> · <a href="#60-second-setup--installation">Install</a> · <a href="#living-frontier-bidirectional-snowballing--batch-bibliography-chaser">Living Frontier &amp; Chaser</a> · <a href="#interactive-000-demos-zero-zotero-setup-needed">60s Demo &amp; Quick Start</a> · <a href="#key-capabilities">Features</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
 
 </div>
 
@@ -41,6 +41,11 @@
 ![Native PDF Reader, WYSIWYG Notes, Visual Template Studio & Provenance Drawer](docs/template-studio-and-reader.svg)
 
 ![Full 9-Tab Sentinel Hygiene Parity & Multi-Window Visual Guide](docs/hygiene-parity-preview.svg)
+
+### What's New in v1.18.15
+
+- **Single-Line Slim Avionics Sidebar Accordion Rack & VS-Code-Style Top-Tab Click-to-Fold:** Replaced multi-row docked sidebar headers across **Zotero Inspector**, **Library Sentinel**, **PDF Annotations**, and **Collections** with compact `28px` stage-railed accordion bars (`[▾/▸] [STAGE-COLORED TITLE] ── [quick action] [🛒N when N>0] [🗀]`), paired with content-aware auto-fit height rebalancing on bounded sidebar cards and VS-Code-style click-to-fold on native Obsidian sidebar icon strips.
+- **Unified `Collections` Header Card, Midnight-Slate `Library Sentinel` & Illuminated Workspace Tabs:** Subsumed the `Collections` sub-toolbar (`[📁+] ── [🔍] [≡] [︾] [◧ Inline]`) directly inside `.tzs-col-head-card` as `21px` machined Zotero Desk keys, moved Sentinel's selected-item author/year readout into a recessed `.tzs-sent-doc-well` with `2.5px` Emerald left rails across midnight-slate cards, and upgraded active `Zotero Desk` workspace tabs into illuminated Crimson-Rose channel keys.
 
 ### What's New in v1.18.14
 
@@ -165,14 +170,14 @@ npm run pii
 Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
 
 **APA 7th Edition (§10.10 Computer Software):**
-> Aporia Atelier. (2026). *Zotero Desk* (Version 1.18.14) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-zotero-sync
+> Aporia Atelier. (2026). *Zotero Desk* (Version 1.18.15) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-zotero-sync
 
 **BibTeX:**
 ```bibtex
 @software{aporia_atelier_zotero_desk_2026,
   author  = {{Aporia Atelier}},
   title   = {Zotero Desk},
-  version = {1.18.14},
+  version = {1.18.15},
   year    = {2026},
   url     = {https://github.com/Asstrole/obsidian-taxonomy-zotero-sync},
   license = {MIT}

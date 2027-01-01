@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.18.15] - 2027-01-01
+
+- **Single-Line Slim Avionics Sidebar Accordion Rack & VS-Code-Style Top-Tab Click-to-Fold:** Replaced multi-row docked sidebar headers across **Zotero Inspector**, **Library Sentinel**, **PDF Annotations**, and **Collections** with compact `28px` stage-railed accordion bars (`[▾/▸] [STAGE-COLORED TITLE] ── [quick action] [🛒N when N>0] [🗀]`), paired with content-aware auto-fit height rebalancing on bounded sidebar cards and VS-Code-style click-to-fold on native Obsidian sidebar icon strips.
+- **Unified `Collections` Header Card, Midnight-Slate `Library Sentinel` & Illuminated Workspace Tabs:** Subsumed the `Collections` sub-toolbar (`[📁+] ── [🔍] [≡] [︾] [◧ Inline]`) directly inside `.tzs-col-head-card` as `21px` machined Zotero Desk keys, moved Sentinel's selected-item author/year readout into a recessed `.tzs-sent-doc-well` with `2.5px` Emerald left rails across midnight-slate cards, and upgraded active `Zotero Desk` workspace tabs into illuminated Crimson-Rose channel keys.
+
 ## [1.18.14] - 2027-01-01
 
 - Upgraded in-suite [?] Visual Studio Guides (Zotero Desk single-row tabs & Tab 5 Living Frontier/Hygiene, Library Sentinel 3-way OpenAlex snowballing, 3-Mode _Frontier_Inbox browser & 1–25 Multi-Reference Bibliography Chaser), context-aware [?] routing across Living Frontier, Hygiene & Chaser views, and full GitHub README documentation parity.
