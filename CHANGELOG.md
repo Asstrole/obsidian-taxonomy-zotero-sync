@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.18.14] - 2027-01-01
+
+- Upgraded in-suite [?] Visual Studio Guides (Zotero Desk single-row tabs & Tab 5 Living Frontier/Hygiene, Library Sentinel 3-way OpenAlex snowballing, 3-Mode _Frontier_Inbox browser & 1–25 Multi-Reference Bibliography Chaser), context-aware [?] routing across Living Frontier, Hygiene & Chaser views, and full GitHub README documentation parity.
+
 ## [1.18.13] - 2027-01-01
 
 - Full Obsidian Living Frontier & Multi-Reference Bibliography Chaser parity (3-way OpenAlex discovery, wrapped-DOI & running-header hygiene, unclipped citing-paper banner), single-row compact workspace tabs (Library, Dual-PDF, E-Ink), 100% Wayland zero-<select> custom Avionics selectors across settings & modals, and 4-Archetype de-pilling.

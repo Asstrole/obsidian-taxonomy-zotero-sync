@@ -848,19 +848,29 @@ function renderTzsModalHeader(modal, titleText, emblemLabel, subtitleText, opts 
     if (typeof mountGuideQuestionIcon === "function") mountGuideQuestionIcon(helpBtn, 13);
     else helpBtn.textContent = "?";
     setObsTip(helpBtn, `Open Zotero Desk Visual Guide (${emblemLabel || titleText})`);
+    const titleStr = String(titleText || "");
+    const resolvedGuideId =
+      opts.guideId ||
+      (/Chaser|Bibliography|Frontier|Preprint|Sentinel|Hygiene/i.test(titleStr) ? "library-sentinel" : "zotero-desk");
     const defaultTab =
       opts.helpTab ||
-      (/Sentinel|Hygiene|Preprint|Chaser|APA/i.test(String(titleText || ""))
-        ? "sentinel-hygiene"
-        : /Template/i.test(String(titleText || ""))
-        ? "templates-sync"
-        : /E-Ink|Search/i.test(String(titleText || ""))
-        ? "eink-search"
-        : /Migrat|ZotLit|ZotFlow/i.test(String(titleText || ""))
-        ? "migration-shortcuts"
-        : "library-sync");
+      (resolvedGuideId === "library-sentinel"
+        ? (/Chaser|Bibliography/i.test(titleStr)
+            ? "chaser-chronicle"
+            : /Frontier|Preprint/i.test(titleStr)
+            ? "preprints-frontier"
+            : /APA/i.test(titleStr)
+            ? "apa7-linter"
+            : "hygiene-overview")
+        : (/Template/i.test(titleStr)
+            ? "templates-sync"
+            : /E-Ink|Search/i.test(titleStr)
+            ? "eink-search"
+            : /Migrat|ZotLit|ZotFlow/i.test(titleStr)
+            ? "migration-shortcuts"
+            : "library-sync"));
     helpBtn.addEventListener("click", () => {
-      openStudioGuideModal(modal.app, opts.guideId || "zotero-desk", {
+      openStudioGuideModal(modal.app, resolvedGuideId, {
         initialTab: defaultTab,
         sourceEl: helpBtn,
       });
@@ -8943,8 +8953,45 @@ class TaxonomyZoteroSyncView extends ItemView {
     guideBtn.setAttribute("aria-label", "Open 60-Second Zotero Desk Interactive Guide");
     mountGuideQuestionIcon(guideBtn, 13);
     setObsTip(guideBtn, "Open 60-Second Zotero Desk Interactive Guide");
+    const openContextAwareDeskGuide = (anchorBtn) => {
+      const curTab = String(this.activeTab || "sync");
+      if ((curTab === "frontier" || curTab === "hygiene") && typeof openStudioGuideModal === "function") {
+        const hs = this.hygieneState || {};
+        const hSub = String(hs.subTab || hs.tab || "");
+        const sentTab =
+          curTab === "frontier" || hSub === "frontier" || hSub === "preprints"
+            ? "preprints-frontier"
+            : hSub === "chaser"
+            ? "chaser-chronicle"
+            : hSub === "apa7"
+            ? "apa7-linter"
+            : hSub === "tags" || hSub === "filenames" || hSub === "duplicates" || hSub === "missingPdf"
+            ? "tags-filenames-dupes"
+            : "hygiene-overview";
+        openStudioGuideModal(this.app, "library-sentinel", {
+          initialTab: sentTab,
+          sourceEl: anchorBtn,
+          actions: [
+            {
+              label: "Zotero Desk Guide",
+              closeOnClick: true,
+              onClick: () => this.plugin.openQuickGuideModal(anchorBtn, "sentinel-hygiene"),
+            },
+          ],
+        });
+        return;
+      }
+      const deskTabMap = {
+        sync: "library-sync",
+        "dual-pdf": "pdf-reader",
+        eink: "eink-search",
+        search: "eink-search",
+        migration: "migration-shortcuts",
+      };
+      this.plugin.openQuickGuideModal(anchorBtn, deskTabMap[curTab] || "library-sync");
+    };
     guideBtn.addEventListener("click", () => {
-      this.plugin.openQuickGuideModal(guideBtn);
+      openContextAwareDeskGuide(guideBtn);
     });
 
     const aaOrb = brandPair.createEl("button", { type: "button", cls: "tzs-aa-mark is-icon-only" });
@@ -8964,7 +9011,7 @@ class TaxonomyZoteroSyncView extends ItemView {
           sourcePluginId: "taxonomy-zotero-sync",
           sourcePluginName: "Zotero Desk",
           activeTab: this.activeTab || "sync",
-          onOpenGuide: () => this.plugin.openQuickGuideModal(moreBtn),
+          onOpenGuide: () => openContextAwareDeskGuide(moreBtn),
           items: [
             { title: "Sync Zotero Now (Delta + Flush)", icon: "refresh-cw", onClick: () => { void this.plugin.syncNow({ interactive: true }); } },
             {
@@ -16731,7 +16778,19 @@ class LibrarySentinelSidebarView extends ItemView {
     setObsTip(sentGuideBtn, "Open Library Sentinel — 5-Tab Hygiene, Frontier & Citation Chaser Visual Guide");
     sentGuideBtn.addEventListener("click", () => {
       if (typeof openStudioGuideModal === "function") {
+        const sbSub = String((this.hygieneState && (this.hygieneState.subTab || this.hygieneState.tab)) || "");
+        const sbInitialTab =
+          this.activeMode === "frontier" || sbSub === "frontier" || sbSub === "preprints"
+            ? "preprints-frontier"
+            : sbSub === "chaser"
+            ? "chaser-chronicle"
+            : sbSub === "apa7"
+            ? "apa7-linter"
+            : sbSub === "tags" || sbSub === "filenames" || sbSub === "duplicates"
+            ? "tags-filenames-dupes"
+            : "hygiene-overview";
         openStudioGuideModal(this.app, "library-sentinel", {
+          initialTab: sbInitialTab,
           sourceEl: sentGuideBtn,
           actions: [
             {

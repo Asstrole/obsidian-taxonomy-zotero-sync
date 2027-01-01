@@ -11,11 +11,11 @@
 <img src="docs/layer-badge.svg" height="26" alt="L0 · LIBRARY">
 
 <p><strong>Layer 0 · Library &amp; Sync Suite Plugin for Aporia Atelier</strong><br>
-<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.18.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-library-sentinel">Zotero Library Sentinel</a></sub></p>
+<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.18.14</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-library-sentinel">Zotero Library Sentinel</a></sub></p>
 
 <p><sub><strong>L0 · Zotero Desk</strong> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-triage">L2 · Triage</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-constellation">L3 · Constellation</a> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/obsidian-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/obsidian-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
 
-<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v1180">What's New</a> · <a href="#60-second-setup--installation">Install</a> · <a href="#interactive-000-demos-zero-zotero-setup-needed">60s Demo &amp; Quick Start</a> · <a href="#key-capabilities">Features</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
+<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v11814">What's New</a> · <a href="#60-second-setup--installation">Install</a> · <a href="#living-frontier-bidirectional-snowballing--batch-bibliography-chaser">Living Frontier &amp; Chaser</a> · <a href="#interactive-000-demos-zero-zotero-setup-needed">60s Demo &amp; Quick Start</a> · <a href="#key-capabilities">Features</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
 
 </div>
 
@@ -41,6 +41,12 @@
 ![Native PDF Reader, WYSIWYG Notes, Visual Template Studio & Provenance Drawer](docs/template-studio-and-reader.svg)
 
 ![Full 9-Tab Sentinel Hygiene Parity & Multi-Window Visual Guide](docs/hygiene-parity-preview.svg)
+
+### What's New in v1.18.14
+
+- **Top-Level `Living Frontier` Console, Bidirectional OpenAlex Snowballing & 3-Mode `_Frontier_Inbox` Intake:** Promoted **`Living Frontier`** to a top-level workspace tab alongside single-row compact workspace tabs (**`Library`**, **`Search`**, **`Living Frontier`**, **`Dual-PDF`**, **`E-Ink`**, **`Hygiene`**, **`Migration`**). Switch between **`🎯 Study Seeds`**, **`🔗 Cited By`** (forward citation snowballing), and **`📚 References`** (backward referenced-works snowballing, `All time` default) with reconstructed OpenAlex abstracts, repository/figshare/zenodo spam filtering, the **`LIVING FRONTIER TELEMETRY DECK`** (`OA FULL TEXT %` Semicircular SVG Readiness Gauge + 4-Lamp `aria-pressed` Filter Annunciator), `$0.00` instant local filtering, 2-way latched `● ✓ Share Kit` staging, and a **3-Mode Personal & Shared/Group `_Frontier_Inbox` Destination Browser** keeping exploratory intake separated from curated folders.
+- **Multi-Reference (`1–25`) `Bibliography Chaser` (`🔍 Chase Citations`):** Paste or right-click `1–25` raw bibliography entries from PDFs or Markdown notes (`parseBibliographyBlock` heals PDF line-wrap hyphenation, preserves own-line wrapped DOIs on their parent entry, and strips ALL-CAPS running headers & `Page X of Y` footers). Flags existing items at `$0.00` offline (`✓ IN LIBRARY · @citekey`), verifies new candidates via **`Verify All New (N)`** (`✕ Stop`), imports in batch (`+ Import All Verified (K)`) with latched **`[● Attach OA PDF | ON]`** and **`[● APA 7 Title | ON]`** LED rockers, and writes bidirectional `dc:relation` citing-paper provenance via the unclipped **`📎 Use Citing Paper: @citekey`** selector.
+- **7-Channel Hygiene Sentinel, Dual-Open `[Open ... | ⧉]` Pop-Out Parity, `100%` Wayland Zero-`<select>` Avionics Selectors & Upgraded `[?]` Studio Guides:** Full 7-channel Hygiene deck (Overview + `auto/on/off` Chronicle staleness watch, APA 7 Title Case, Tag Collisions, PDF Filenames, Preprint Upgrades, Missing PDFs, Duplicates), joined **`[Open Note | ⧉]`** & **`[Open PDF | ⧉]`** pop-out window clusters, custom Dark/Light Avionics selectors across every view, modal, and Settings tab (`0` native GTK `<select>` dropdowns on Linux/Wayland, with Modal `Escape`-key popover isolation), atomic `.tmp`/`.bak` cross-session `[🛒]` Atelier Cart persistence, `41`-module in-suite Organon Component Picker parity, and context-aware `[?]` Visual Studio Guides routing directly to active `Living Frontier`, `Hygiene`, and `Citation Chaser` tabs.
 
 ### What's New in v1.18.0
 
@@ -70,7 +76,7 @@
 
 ## Key Capabilities
 
-- **Zotero-Native 3-Pane Library Browser (`Library & Sync` + Saved Searches & Trash):** Collapsible Personal & Group Libraries, nested Collections, **Saved Searches**, and **Trash** tree (with recursive counts, Quick Views, and searchable tag chips), sticky sortable paginated item table with a stacked `24px` **Checkbox + Twisty column** (`.tzs-col-check-stack`) and expandable Zotero-style sub-items (`▸`/`▾`, `→`/`←` — attachments, Visual Books, linked Vault files, and Zotero child notes), **`Suite` status column** (`Triage · VB · Audit` badges + `⋯` action menu), keyboard navigation, resizable & toggleable columns, batch actions (`Sync Selected`, `Open in Zotero`, `Copy Citekeys`), and collapsible Item Inspector (`4-Lamp` Source Readiness `LIT NOTE`, `PDF FILE`, `HIGHLIGHT`, `DOI`, 2-deck Quick-Launch Keypad, and `5-LED` **Embedded Layer 4 Citation Provenance Drawer**).
+- **Zotero-Native 3-Pane Library Browser (`Library` + Saved Searches & Trash):** Collapsible Personal & Group Libraries, nested Collections, **Saved Searches**, and **Trash** tree (with recursive counts, Quick Views, and searchable tag chips), sticky sortable paginated item table with a stacked `24px` **Checkbox + Twisty column** (`.tzs-col-check-stack`) and expandable Zotero-style sub-items (`▸`/`▾`, `→`/`←` — attachments, Visual Books, linked Vault files, and Zotero child notes), **`Suite` status column** (`Triage · VB · Audit` badges + `⋯` action menu), Dual-Open **`[Open Note / Open PDF | ⧉]`** pop-out clusters, keyboard navigation, resizable & toggleable columns, batch actions (`Sync Selected`, `Open in Zotero`, `Copy Citekeys`), and collapsible Item Inspector (`[‹] [›] [◧]` capsule, `4-Lamp` Source Readiness `LIT NOTE`, `PDF FILE`, `HIGHLIGHT`, `DOI`, 2-deck Quick-Launch Keypad, and `5-LED` **Embedded Layer 4 Citation Provenance Drawer**).
 - **Native In-Tab PDF Reader & WYSIWYG Zotero Note Editor:** Click any `PDF` badge to read, highlight, area-crop, and code (`Alt+1..9` 9-slot palette + `Aa` OLED/Sepia/Light paper appearance popover) directly inside an Obsidian tab with queued 2-way Zotero sync — or open any Zotero child note in the native **WYSIWYG Zotero Note Editor** with highlight-preserving Markdown import.
 - **Visual Import Template Studio:** Interactive side-by-side `{{token}}` template builder (`TemplateStudioModal`) with preset gallery, conditional blocks, 9-slot callout customization, and live Literature Note preview.
 - **Library Hygiene Sentinel:** Built-in metadata health scoring and right-sidebar **`6-Lamp` `Library Sentinel` Annunciator** across missing DOIs, broken PDF links, duplicate titles/DOIs, APA 7 title case, tag collisions, PDF filenames, and retraction flags with 1-click remediation.
@@ -107,6 +113,18 @@ Zotero Desk runs **continuous, dependable 2-way auto-sync out of the box** (all 
   - **`Link + Note` (Default):** Syncs both a clickable `obsidian://` attachment and an updated HTML child note back to Zotero.
   - **`Link Only`:** Adds only a lightweight clickable `obsidian://` shortcut on the Zotero item (no HTML copy of your Markdown note).
   - **`Off — Keep in Obsidian Only`** (or toggle **`Sync Literature Notes back to Zotero`** off): Sends zero Literature Note writes to Zotero while keeping PDF annotation and metadata sync active.
+
+## Living Frontier, Bidirectional Snowballing & Batch Bibliography Chaser
+
+Zotero Desk shares `sentinel-core.js` byte-identically (`cmp -s`) with **Library Sentinel for Zotero 7–11** so literature discovery, snowballing, and hygiene work seamlessly inside Obsidian:
+
+1. **3-Way OpenAlex `Living Frontier` (`Living Frontier` top tab or `[Ⓐ]` Orb → `L0 · Living Frontier`):**
+   - **`🎯 Study Seeds`:** Builds a live OpenAlex query from the DOIs and concepts of any Personal or Shared/Group collection (using a 3-Mode Scope Browser) while automatically suppressing non-peer-reviewed repository/figshare/zenodo noise and reconstructing inverted-index abstracts offline.
+   - **`🔗 Cited By` & `📚 References` Snowballing:** Select any seed paper in your library (or click **`🔗 Cited By`** / **`📚 Refs`** on any frontier result card) to walk forward citing works (`cites:W...`) or backward referenced works (`cited_by:W...`, `All time` default).
+   - **Avionics Readiness Deck & 3-Mode `_Frontier_Inbox` Intake:** Filter loaded results instantly at `$0.00` via the 4-Lamp Annunciator (`LOADED CORPUS`, `OA PDF READY`, `NEW TO LIBRARY`, `HIGH-IMPACT 10+`), stage Markdown reading checklists to `[🛒]` Colleague Share Kits, and route 1-click **`+ Zotero`** imports into **`_Frontier_Inbox`** (or any Personal/Group collection via the 3-Mode Destination Browser) with optional Open-Access PDF attachment and Literature Note generation.
+2. **Multi-Reference (`1–25`) `Bibliography Chaser` (`🔍 Chase Citations`, Markdown right-click, or PDF Reader context menu):**
+   - Paste or highlight `1–25` raw bibliography lines (or load **`🧪 Sample Bibliography`**). `parseBibliographyBlock` heals wrapped PDF hyphenation, re-attaches own-line wrapped DOIs to their parent reference, and strips ALL-CAPS running headers and `Page X of Y` footers.
+   - Matches references already in your library at **`$0.00` offline** (`✓ IN LIBRARY · @citekey` with Dual-Open `[Open Note | ⧉]` / `[Open PDF | ⧉]`), verifies new entries against Crossref & OpenAlex (`Verify All New (N)` with `✕ Stop`), imports single or all verified items (`+ Import All Verified (K)`) honoring **`[● Attach OA PDF | ON]`** and **`[● APA 7 Title | ON]`**, and binds bidirectional `dc:relation` links to **`📎 Use Citing Paper: @citekey`**.
 
 ## Interactive `$0.00` Demos (Zero Zotero Setup Needed)
 
@@ -147,14 +165,14 @@ npm run pii
 Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
 
 **APA 7th Edition (§10.10 Computer Software):**
-> Aporia Atelier. (2026). *Zotero Desk* (Version 1.18.0) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-zotero-sync
+> Aporia Atelier. (2026). *Zotero Desk* (Version 1.18.14) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-zotero-sync
 
 **BibTeX:**
 ```bibtex
 @software{aporia_atelier_zotero_desk_2026,
   author  = {{Aporia Atelier}},
   title   = {Zotero Desk},
-  version = {1.18.0},
+  version = {1.18.14},
   year    = {2026},
   url     = {https://github.com/Asstrole/obsidian-taxonomy-zotero-sync},
   license = {MIT}
