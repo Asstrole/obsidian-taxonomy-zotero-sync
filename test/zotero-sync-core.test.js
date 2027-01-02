@@ -442,7 +442,7 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(core.classifyAttachmentBadge({ contentType: "audio/wav", filename: "podcast.wav" }).canLightbox, "audio");
     assert.equal(core.classifyAttachmentBadge({ contentType: "video/mp4", filename: "talk.mp4" }).canLightbox, "video");
     assert.equal(core.classifyAttachmentBadge({ contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", filename: "notes.docx" }).label, "DOCX");
-    assert.equal(core.classifyAttachmentBadge({ contentType: "text/html", linkMode: "linked_url", title: "Visual Book (Excalidraw): Study", url: "obsidian://open?vault=PhD&file=test.excalidraw.md" }).label, "EXCAL");
+    assert.equal(core.classifyAttachmentBadge({ contentType: "text/html", linkMode: "linked_url", title: "Visual Book (Excalidraw): Study", url: "obsidian://open?vault=ResearchVault&file=test.excalidraw.md" }).label, "EXCAL");
     assert.equal(core.classifyAttachmentBadge({ contentType: "text/html", title: "Snapshot" }).label, "HTML");
     assert.equal(core.classifyAttachmentBadge({ contentType: "application/epub+zip", filename: "book.epub" }).label, "EPUB");
 
@@ -455,7 +455,7 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
       libraries: [{
         type: "user", id: "0", name: "My Library", collections: [],
         items: [
-          { key: "PAR1", itemType: "journalArticle", title: "Test", creators: [{ lastName: "Newman" }], date: "2019" },
+          { key: "PAR1", itemType: "journalArticle", title: "Test", creators: [{ lastName: "Sweller" }], date: "2019" },
           { key: "ATT1", itemType: "attachment", parentItem: "PAR1", contentType: "application/pdf" },
           { key: "ANN1", itemType: "annotation", parentItem: "ATT1", annotationText: "<b>Original</b> <i>Picasso</i>&nbsp;painting", annotationComment: "<i>Key</i> note" },
         ],
@@ -465,8 +465,8 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(idx[0].comment, "Key note");
 
     assert.deepEqual(
-      core.parseObsidianOpenUrl("obsidian://open?vault=PhD&file=_Visual_Summaries_Artwork%2FVSA%20%E2%80%94%20Lehman.excalidraw.md"),
-      { vault: "PhD", file: "_Visual_Summaries_Artwork/VSA — Lehman.excalidraw.md", basename: "VSA — Lehman.excalidraw.md" }
+      core.parseObsidianOpenUrl("obsidian://open?vault=ResearchVault&file=_Visual_Summaries_Artwork%2FVSA%20%E2%80%94%20Lehman.excalidraw.md"),
+      { vault: "ResearchVault", file: "_Visual_Summaries_Artwork/VSA — Lehman.excalidraw.md", basename: "VSA — Lehman.excalidraw.md" }
     );
     assert.equal(core.parseObsidianOpenUrl("https://example.org/file.pdf"), null);
   });
@@ -580,15 +580,15 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(core.normalizeHex(new Float32Array([0.18, 0.66, 0.90]), "#FFD400"), "#2EA8E5");
 
     const textItems = [
-      { str: "Authentic", transform: [10, 0, 0, 10, 10, 50], width: 45, height: 10 },
+      { str: "Reliable", transform: [10, 0, 0, 10, 10, 50], width: 45, height: 10 },
       { str: "cue", transform: [10, 0, 0, 10, 60, 50], width: 20, height: 10 },
       { str: "Outside", transform: [10, 0, 0, 10, 200, 300], width: 40, height: 10 },
     ];
-    assert.equal(core.extractTextUnderRect(textItems, new Float32Array([8, 46, 85, 62]), null), "Authentic cue");
+    assert.equal(core.extractTextUnderRect(textItems, new Float32Array([8, 46, 85, 62]), null), "Reliable cue");
     const pointQuads = [
       { x: 8, y: 46 }, { x: 85, y: 46 }, { x: 85, y: 62 }, { x: 8, y: 62 },
     ];
-    assert.equal(core.extractTextUnderRect(textItems, null, pointQuads), "Authentic cue");
+    assert.equal(core.extractTextUnderRect(textItems, null, pointQuads), "Reliable cue");
   });
 
   it("1.4.0 loadAllPaginated reports truncated accurately", async () => {
@@ -739,16 +739,16 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
 
   it("1.5.0 findPdfTextMatches performs case-insensitive multi-page search", () => {
     const pages = [
-      { pageNum: 1, text: "Indexical authenticity shapes consumer trust in digital collectibles." },
+      { pageNum: 1, text: "Indexical cognition shapes consumer trust in digital collectibles." },
       { pageNum: 2, text: "No relevant term here." },
-      { pageNum: 3, text: "Iconic AUTHENTICITY appears alongside ersatz copies." },
+      { pageNum: 3, text: "Iconic COGNITION appears alongside ersatz copies." },
     ];
-    const hits = core.findPdfTextMatches(pages, "authenticity");
+    const hits = core.findPdfTextMatches(pages, "cognition");
     assert.equal(hits.length, 2);
     assert.equal(hits[0].pageNum, 1);
     assert.equal(hits[1].pageNum, 3);
-    assert.equal(hits[0].snippet.includes("authenticity"), true);
-    assert.equal(hits[1].snippet.includes("AUTHENTICITY"), true);
+    assert.equal(hits[0].snippet.includes("cognition"), true);
+    assert.equal(hits[1].snippet.includes("COGNITION"), true);
   });
 
   it("1.7.0 sanitizeAnnotationPatch cleans type, color, comment, and deleted flags", () => {
@@ -820,9 +820,9 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
   });
 
   it("1.8.0 extractNotePreviewParts separates first-line title, clamped snippet, and fullText", () => {
-    const html = "<h3><strong>Authenticity Lenses</strong></h3><p>First body line explains indexical cues.</p><p>" + "x".repeat(300) + "</p>";
+    const html = "<h3><strong>Cognition Lenses</strong></h3><p>First body line explains indexical cues.</p><p>" + "x".repeat(300) + "</p>";
     const parts = core.extractNotePreviewParts(html, 80);
-    assert.equal(parts.title, "Authenticity Lenses");
+    assert.equal(parts.title, "Cognition Lenses");
     assert.ok(parts.snippet.startsWith("First body line"));
     assert.ok(parts.snippet.endsWith("…"));
     assert.ok(parts.snippet.length <= 80);
@@ -840,8 +840,8 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
           apiPath: "users/0",
           name: "My Library",
           items: [
-            { data: { key: "PARENT01", itemType: "journalArticle", title: "The Psychology of Authenticity" } },
-            { data: { key: "NOTEOLD1", itemType: "note", parentItem: "PARENT01", note: "<p>Annotated Bib</p><p>Newman 2019 summary</p>", tags: [{ tag: "authenticity" }], dateModified: "2025-08-01T12:00:00Z" } },
+            { data: { key: "PARENT01", itemType: "journalArticle", title: "The Psychology of Cognition" } },
+            { data: { key: "NOTEOLD1", itemType: "note", parentItem: "PARENT01", note: "<p>Annotated Bib</p><p>Sweller 2019 summary</p>", tags: [{ tag: "cognition" }], dateModified: "2025-08-01T12:00:00Z" } },
             { data: { key: "NOTENEW1", itemType: "note", note: "<p>Methods Protocol</p><p>Standalone coding rules</p>", tags: [{ tag: "methods" }], dateModified: "2026-12-18T12:00:00Z" } },
           ],
         },
@@ -854,13 +854,13 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(notes[0].compactDate, "12/18/26");
     assert.equal(notes[1].key, "NOTEOLD1");
     assert.equal(notes[1].isStandalone, false);
-    assert.equal(notes[1].parentTitle, "The Psychology of Authenticity");
+    assert.equal(notes[1].parentTitle, "The Psychology of Cognition");
     assert.equal(notes[1].parentItemId, "users/0:PARENT01");
 
     assert.equal(core.filterNotesList(notes, "").length, 2);
     assert.equal(core.filterNotesList(notes, "psychology").length, 1);
     assert.equal(core.filterNotesList(notes, "methods")[0].key, "NOTENEW1");
-    assert.equal(core.filterNotesList(notes, "newman")[0].key, "NOTEOLD1");
+    assert.equal(core.filterNotesList(notes, "sweller")[0].key, "NOTEOLD1");
     assert.equal(core.filterNotesList(notes, "nonexistent").length, 0);
   });
 
@@ -907,19 +907,19 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(merged[0]._pendingSync, true);
 
     const paras = core.extractReflowParagraphsFromTextItems([
-      { str: "Authenticity requires careful inter-", transform: [1, 0, 0, 12, 50, 700], height: 12 },
+      { str: "Cognition requires careful inter-", transform: [1, 0, 0, 12, 50, 700], height: 12 },
       { str: "pretation across contexts.", transform: [1, 0, 0, 12, 50, 686], height: 12 },
       { str: "Second paragraph starts here.", transform: [1, 0, 0, 12, 50, 650], height: 12 },
     ]);
     assert.equal(paras.length, 2);
-    assert.equal(paras[0], "Authenticity requires careful interpretation across contexts.");
+    assert.equal(paras[0], "Cognition requires careful interpretation across contexts.");
     assert.equal(paras[1], "Second paragraph starts here.");
 
     const mergedMetaOnly = core.mergeNoteOverridesIntoIndex(notes, {
-      "users/0:note:N1": { tags: ["authenticity", "methods"], relatedIds: ["users/0:P1"], _pendingSync: true },
+      "users/0:note:N1": { tags: ["cognition", "methods"], relatedIds: ["users/0:P1"], _pendingSync: true },
     });
     assert.equal(mergedMetaOnly[0].rawHtml, "<p>Original title</p><p>Old body</p>");
-    assert.deepEqual(mergedMetaOnly[0].tags, ["authenticity", "methods"]);
+    assert.deepEqual(mergedMetaOnly[0].tags, ["cognition", "methods"]);
     assert.deepEqual(mergedMetaOnly[0].localRelatedIds, ["users/0:P1"]);
     assert.equal(mergedMetaOnly[0]._localEdited, true);
 
@@ -934,11 +934,11 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.ok(md.includes("[ref](https://example.org)"));
     assert.ok(md.includes("- One") && md.includes("- Two"));
 
-    const tagPatch = core.sanitizeAnnotationPatch({ tags: ["authenticity", { tag: "methods" }, "authenticity", "  "] });
-    assert.deepEqual(tagPatch.tags, [{ tag: "authenticity" }, { tag: "methods" }]);
+    const tagPatch = core.sanitizeAnnotationPatch({ tags: ["cognition", { tag: "methods" }, "cognition", "  "] });
+    assert.deepEqual(tagPatch.tags, [{ tag: "cognition" }, { tag: "methods" }]);
     const origAnn = { data: { key: "ANN1", itemType: "annotation", tags: [{ tag: "old" }] } };
-    const patchedAnn = core.applyAnnotationOverrideToItem(origAnn, { tags: ["authenticity", "methods"] });
-    assert.deepEqual(patchedAnn.data.tags, [{ tag: "authenticity" }, { tag: "methods" }]);
+    const patchedAnn = core.applyAnnotationOverrideToItem(origAnn, { tags: ["cognition", "methods"] });
+    assert.deepEqual(patchedAnn.data.tags, [{ tag: "cognition" }, { tag: "methods" }]);
     assert.deepEqual(origAnn.data.tags, [{ tag: "old" }]);
   });
 
@@ -960,14 +960,14 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.equal(core.formatCompactDateTime("bad-date"), "");
 
     const rows = [
-      { id: "users/0:A", title: "Alpha", tags: ["authenticity", "methods"], lastReadAt: "2026-12-18T10:00:00Z", hasLocalEdits: true },
-      { id: "users/0:B", title: "Beta", tags: ["authenticity"], lastReadAt: "2026-12-20T12:00:00Z", hasLocalEdits: false },
-      { id: "users/0:C", title: "Gamma", tags: ["nft"], lastReadAt: "", hasLocalEdits: false },
+      { id: "users/0:A", title: "Alpha", tags: ["cognition", "methods"], lastReadAt: "2026-12-18T10:00:00Z", hasLocalEdits: true },
+      { id: "users/0:B", title: "Beta", tags: ["cognition"], lastReadAt: "2026-12-20T12:00:00Z", hasLocalEdits: false },
+      { id: "users/0:C", title: "Gamma", tags: ["api"], lastReadAt: "", hasLocalEdits: false },
     ];
     assert.deepEqual(core.filterLibraryRows(rows, { virtualScope: "recently-read" }).map((r) => r.title), ["Alpha", "Beta"]);
     assert.deepEqual(core.filterLibraryRows(rows, { virtualScope: "local-edits" }).map((r) => r.title), ["Alpha"]);
-    assert.deepEqual(core.filterLibraryRows(rows, { tags: new Set(["authenticity", "methods"]) }).map((r) => r.title), ["Alpha"]);
-    assert.deepEqual(core.filterLibraryRows(rows, { tags: ["AUTHENTICITY"] }).map((r) => r.title), ["Alpha", "Beta"]);
+    assert.deepEqual(core.filterLibraryRows(rows, { tags: new Set(["cognition", "methods"]) }).map((r) => r.title), ["Alpha"]);
+    assert.deepEqual(core.filterLibraryRows(rows, { tags: ["COGNITION"] }).map((r) => r.title), ["Alpha", "Beta"]);
     assert.deepEqual(core.sortLibraryRows(rows, "lastRead", "desc").map((r) => r.title), ["Beta", "Alpha", "Gamma"]);
   });
 
@@ -1117,12 +1117,12 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
 
   it("1.10.4 pickPdfReaderTabTitle avoids generic PDF attachment titles", () => {
     assert.equal(
-      core.pickPdfReaderTabTitle("PDF", "Adler - ARTIFICIAL AUTHENTICITY.pdf", "Adler (2024)", "F7KXN65G"),
+      core.pickPdfReaderTabTitle("PDF", "Adler - ARTIFICIAL COGNITION.pdf", "Adler (2024)", "F7KXN65G"),
       "Adler (2024)"
     );
     assert.equal(
-      core.pickPdfReaderTabTitle("Full Text PDF", "Adler - ARTIFICIAL AUTHENTICITY.pdf", "", "F7KXN65G"),
-      "Adler - ARTIFICIAL AUTHENTICITY"
+      core.pickPdfReaderTabTitle("Full Text PDF", "Adler - ARTIFICIAL COGNITION.pdf", "", "F7KXN65G"),
+      "Adler - ARTIFICIAL COGNITION"
     );
     assert.equal(
       core.pickPdfReaderTabTitle("Supplementary Appendix A", "supp.pdf", "", "F7KXN65G"),
@@ -1310,7 +1310,7 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
 
   it("PDF viewer hardening: formatAnnotationQuoteMarkdown formats dot, quote, author-year, link, and optional comment", () => {
     const md = core.formatAnnotationQuoteMarkdown({
-      authorYear: "Caelli et al., 2003",
+      authorYear: "Braun et al., 2003",
       pageLabel: "4",
       color: "#2ea8e5",
       text: "Generic   qualitative\nresearch requires   clarity.",
@@ -1321,12 +1321,12 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
     assert.ok(md.startsWith("> "));
     assert.ok(md.includes("#2EA8E5") || md.includes("#2ea8e5"));
     assert.ok(md.includes("“Generic qualitative research requires clarity.”"));
-    assert.ok(md.includes("(Caelli et al., 2003, p. 4)"));
+    assert.ok(md.includes("(Braun et al., 2003, p. 4)"));
     assert.ok(md.includes("[p. 4](zotero://open-pdf/library/items/9MPE2XIX?page=4&annotation=LOC12345)"));
     assert.ok(md.includes("> *Note:* Key methodological pivot\n"));
 
     const mdNoComment = core.formatAnnotationQuoteMarkdown({
-      authorYear: "Caelli et al., 2003",
+      authorYear: "Braun et al., 2003",
       pageLabel: "1",
       color: "#FFD400",
       text: "Short quote",
@@ -1407,8 +1407,8 @@ describe("Taxonomy Zotero Sync — Pure-JS Core Engine", () => {
 
   it("Round 2 PDF hardening (BUG-21..23) + Sandbox PDF & Sentinel Sample Hygiene Demo", () => {
     // BUG-22: PDF hyphenation, soft hyphen & ligature normalization
-    const cleaned = core.cleanAnnotationText("percep-\ntual verisimil\u00ADitude and \uFB01ndings in \uFB02ow with peer-reviewed rigor");
-    assert.equal(cleaned, "perceptual verisimilitude and findings in flow with peer-reviewed rigor");
+    const cleaned = core.cleanAnnotationText("percep-\ntual fidel\u00ADity and \uFB01ndings in \uFB02ow with peer-reviewed rigor");
+    assert.equal(cleaned, "perceptual fidelity and findings in flow with peer-reviewed rigor");
 
     // Sandbox PDF 1.4 generator
     const pdfBytes = core.buildSandboxDemoPdfBytes();

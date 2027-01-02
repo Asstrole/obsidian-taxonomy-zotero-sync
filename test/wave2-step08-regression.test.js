@@ -162,7 +162,7 @@ describe("Wave 2 Step 08 Regressions — Zotero Desk & Library Sentinel", () => 
       SyncCore.resolveZoteroRowIconSpec({
         rowKind: "subitem",
         subType: "attachment",
-        openUrl: "obsidian://open?vault=PhD&file=Board",
+        openUrl: "obsidian://open?vault=ResearchVault&file=Board",
         badge: { kind: "excal", isVisualBook: true },
       }).glyph,
       "web-link"
@@ -202,7 +202,7 @@ describe("Wave 2 Step 08 Regressions — Zotero Desk & Library Sentinel", () => 
         parentTitle: "Bourgeon-Renault et al. (2024)",
         libraryScope: "users/0",
         libraryName: "My Library",
-        html: "<h1>Reading Memo — Bourgeon-Renault et al. (2024)</h1><p>Key authenticity scale claim.</p>",
+        html: "<h1>Reading Memo — Bourgeon-Renault et al. (2024)</h1><p>Key cognition scale claim.</p>",
         tags: ["memo"],
         dateAdded: "2026-12-25T21:40:00Z",
         dateModified: "2026-12-25T21:41:00Z",
@@ -271,5 +271,134 @@ describe("Wave 2 Step 08 Regressions — Zotero Desk & Library Sentinel", () => 
     );
     const cssText = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
     assert.equal(cssText.includes("!important"), false, "styles.css must contain zero !important rules");
+  });
+
+  it("Step 1 Standalone Library Sentinel Workspace App: 76x46 Bento, 3-Tab Console, Desk 5-Tab Trim, Inspector Discovery & Zero Living Frontier UI Strings", async () => {
+    const BentoSvg = require("../src/ui/bento-svg.js");
+    const Module = require("node:module");
+
+    // 1. Bento SVGs: 76x46 Sentinel logo + dedicated chaser & openalex 144x56 banners with zero Living Frontier aria-label
+    for (const theme of ["dark", "light"]) {
+      const logo = BentoSvg.renderSentinelLogoBentoSVG(theme);
+      assert.match(logo, /viewBox="0 0 76 46" width="76" height="46"/);
+      const oaBanner = BentoSvg.renderTabBannerSVG("openalex", theme);
+      assert.match(oaBanner, /aria-label="OpenAlex discovery and citation snowballing banner"/);
+      assert.equal(/living frontier/i.test(oaBanner), false);
+      const chaserBanner = BentoSvg.renderTabBannerSVG("chaser", theme);
+      assert.match(chaserBanner, /aria-label="Citation and bibliography chaser banner"/);
+    }
+
+    // 2. Source & CSS invariants across zotero-sync
+    const mainSrc = fs.readFileSync(path.join(__dirname, "..", "src", "main.js"), "utf8");
+    const pdfSrc = fs.readFileSync(path.join(__dirname, "..", "src", "ui", "pdf-reader-view.js"), "utf8");
+    const bentoSrc = fs.readFileSync(path.join(__dirname, "..", "src", "ui", "bento-svg.js"), "utf8");
+    const cssText = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
+
+    assert.ok(mainSrc.includes('const SENTINEL_WORKSPACE_VIEW_TYPE = "taxonomy-library-sentinel-workspace";'));
+    assert.ok(mainSrc.includes("class LibrarySentinelWorkspaceView extends ItemView"));
+    assert.ok(mainSrc.includes('id: "open-library-sentinel"'));
+    assert.ok(mainSrc.includes('makeZoteroSection("discovery", "Literature Discovery", "OpenAlex · Chaser"'));
+    assert.ok(mainSrc.includes('text: "↗ Library Hygiene"'));
+    assert.ok(mainSrc.includes('text: "🧭 Literature Discovery"'));
+    assert.ok(mainSrc.includes("Harvest & chase this paper's bibliography in Library Sentinel (Citation & Bibliography Chaser)"));
+    assert.equal(mainSrc.includes("↗ Hygiene Workspace"), false, "Zero duplicate Hygiene Workspace buttons in LibrarySentinelSidebarView");
+    assert.ok(pdfSrc.includes('text: "🧭 Discover"'));
+    assert.equal(/living\s+frontier|fetch\s+frontier/i.test(mainSrc), false, "Zero Living/Fetch Frontier UI strings in src/main.js");
+    assert.equal(/living\s+frontier|fetch\s+frontier|🧭\s*Frontier/i.test(pdfSrc), false, "Zero Living/Fetch/Compass Frontier strings in pdf-reader-view.js");
+    assert.equal(/living\s+frontier/i.test(bentoSrc), false, "Zero Living Frontier strings in bento-svg.js");
+    assert.equal(cssText.includes("!important"), false);
+    assert.equal(cssText.includes(":has("), false);
+    assert.ok(cssText.includes('[data-type="taxonomy-library-sentinel-workspace"]'));
+
+    // 3. Runtime delegation: openCommandCenter("hygiene"|"frontier"|"chaser") routes to SENTINEL_WORKSPACE_VIEW_TYPE & normalizes channels
+    const origLoad = Module._load;
+    Module._load = function (req) {
+      if (req === "obsidian") {
+        return {
+          Plugin: class { constructor(app, manifest) { this.app = app; this.manifest = manifest; } },
+          ItemView: class { constructor(leaf) { this.leaf = leaf; this.containerEl = { children: [null, null] }; } },
+          Modal: class {},
+          PluginSettingTab: class {},
+          Setting: class {},
+          Menu: class {},
+          Notice: function () {},
+          TFile: class {},
+          Platform: { isDesktopApp: true, isMobileApp: false },
+          normalizePath: (p) => String(p || ""),
+          requestUrl: async () => ({ status: 200, text: "{}", json: {} }),
+          setIcon: () => {},
+        };
+      }
+      return origLoad.apply(this, arguments);
+    };
+    try {
+      delete require.cache[require.resolve("../src/main.js")];
+      const PluginClass = require("../src/main.js");
+      const registeredViews = new Map();
+      const openedStates = [];
+      let activeSentinelLeaf = null;
+      const fakeApp = {
+        workspace: {
+          getLeavesOfType: (vt) => (vt === "taxonomy-library-sentinel-workspace" && activeSentinelLeaf ? [activeSentinelLeaf] : []),
+          getLeaf: () => {
+            const leaf = {
+              view: null,
+              setViewState: async (st) => {
+                openedStates.push(st);
+                const factory = registeredViews.get(st.type);
+                if (factory) {
+                  leaf.view = factory(leaf);
+                  leaf.view.render = () => {};
+                }
+                if (st.type === "taxonomy-library-sentinel-workspace") activeSentinelLeaf = leaf;
+              },
+            };
+            return leaf;
+          },
+          revealLeaf: () => {},
+        },
+        plugins: { plugins: {} },
+      };
+      const plugin = new PluginClass(fakeApp, { id: "taxonomy-zotero-sync", version: "1.18.16" });
+      plugin.registerView = (vt, factory) => registeredViews.set(vt, factory);
+      plugin.settings = { literatureFolder: "_Literature_Notes" };
+
+      // Register both workspace views
+      registeredViews.set("taxonomy-library-sentinel-workspace", (l) => {
+        const v = Object.create(PluginClass.prototype);
+        void v;
+        return null;
+      });
+      // Exercise ensureSentinelState + openCommandCenter delegation directly
+      const hs = plugin.ensureSentinelState();
+      assert.equal(hs.category, "apa");
+
+      let sentinelCalls = [];
+      plugin.openSentinelWorkspace = async (tabId, subCat) => {
+        sentinelCalls.push([tabId, subCat]);
+        return null;
+      };
+      await plugin.openCommandCenter("hygiene", "tags");
+      await plugin.openCommandCenter("frontier", "chaser");
+      await plugin.openCommandCenter("openalex");
+      assert.deepEqual(sentinelCalls, [
+        ["hygiene", "tags"],
+        ["frontier", "chaser"],
+        ["openalex", undefined],
+      ]);
+
+      // Rail vs center-workspace Apps dock routing for openSuiteCompanion("library-sentinel")
+      let sidebarOpened = 0;
+      plugin.openSentinelSidebar = async () => { sidebarOpened++; };
+      sentinelCalls = [];
+      plugin.openSuiteCompanion("library-sentinel", null, { closest: () => null }, null);
+      assert.equal(sentinelCalls.length, 1, "Center workspace Apps dock opens Library Sentinel main-pane workspace");
+      assert.equal(sidebarOpened, 0);
+
+      plugin.openSuiteCompanion("library-sentinel", null, { closest: (sel) => (sel.includes(".tzs-sidenav-rail") ? {} : null) }, null);
+      assert.equal(sidebarOpened, 1, "Inspector rail opens Right-Sidebar LibrarySentinelSidebarView card");
+    } finally {
+      Module._load = origLoad;
+    }
   });
 });

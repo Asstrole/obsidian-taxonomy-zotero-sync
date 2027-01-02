@@ -2,6 +2,7 @@
 
 const obsidian = require("obsidian");
 const core = require("../core/zotero-sync-core.js");
+const sentinel = require("../core/sentinel-core.js");
 const bento = require("./bento-svg.js");
 const guideUi = require("./pipeline-guide-ui.js");
 
@@ -11,6 +12,32 @@ const PDF_VIEW_TYPE = "taxonomy-zotero-sync-pdf";
 const PDF_ANNOTATIONS_VIEW_TYPE = "taxonomy-zotero-sync-pdf-annotations";
 const MAX_RENDERED_PAGES = 14;
 const ANN_PAGE_SIZE = 150;
+
+function ensurePopoutPdfJsAssetsSynced(targetDoc) {
+  if (!targetDoc || typeof window === "undefined" || !window.document || targetDoc === window.document) return;
+  try {
+    if (!targetDoc.__tzsPdfJsStylesSynced && targetDoc.head && window.document.head) {
+      targetDoc.__tzsPdfJsStylesSynced = true;
+      const styles = window.document.head.querySelectorAll("style");
+      for (let i = 0; i < styles.length; i++) {
+        const txt = styles[i].textContent || "";
+        if (txt.indexOf(".textLayer") !== -1 || txt.indexOf(".annotationLayer") !== -1) {
+          const clone = targetDoc.createElement("style");
+          clone.setAttribute("data-tzs-pdfjs-sync", "1");
+          clone.textContent = txt;
+          targetDoc.head.appendChild(clone);
+        }
+      }
+    }
+    if (targetDoc.fonts && window.document.fonts && typeof targetDoc.fonts.add === "function") {
+      window.document.fonts.forEach((ff) => {
+        try {
+          if (!targetDoc.fonts.has(ff)) targetDoc.fonts.add(ff);
+        } catch (_fErr) {}
+      });
+    }
+  } catch (_syncErr) {}
+}
 
 function getDoc(el) {
   if (el && el.ownerDocument) return el.ownerDocument;
@@ -83,6 +110,7 @@ class ZoteroPdfReaderView extends ItemView {
       targetPosition: null,
       zoom: 1.0,
       fitWidth: true,
+      chaserSplitMode: false,
     };
     this._mediaBlobUrl = null;
     this._mediaDarkBg = true;
@@ -134,6 +162,10 @@ class ZoteroPdfReaderView extends ItemView {
     this._ttsRate = 1.0;
     this._ttsPage = 1;
     this._popoverEl = null;
+    this._chaseBarEl = null;
+    this._chaserSplitFooterEl = null;
+    this._chaserSplitHintEl = null;
+    this._wasChaserSplit = false;
     this._annPopoverEl = null;
     this._popoverType = "highlight"; // "highlight" | "underline"
     this._pendingSelection = null;
@@ -186,6 +218,18 @@ class ZoteroPdfReaderView extends ItemView {
     this._rootEl = null;
     this._slimPathChipEl = null;
     this._slimHeaderDestroyPop = null;
+    this._uvModeEnabled = false;
+    this._uvToolbarClusterEl = null;
+    this._uvTickRailEl = null;
+    this._uvLensUnsub = null;
+    this._uvDocMatches = [];
+    this._uvPageChannelMap = new Map();
+    this._uvActiveHitIdx = -1;
+    this._uvScanSeq = 0;
+    this._readingPagesCache = new Map();
+    this._scannedPdfBannerEl = null;
+    this._scannedPdfDismissedKey = "";
+    this._ocrInFlight = false;
   }
 
   getViewType() {
@@ -230,9 +274,11 @@ class ZoteroPdfReaderView extends ItemView {
       targetPosition: null,
       zoom: 1.0,
       fitWidth: true,
+      chaserSplitMode: false,
     }, state || {});
     const prevId = this._loadedIdentity;
     this.state = next;
+    if (next.chaserSplitMode) this._wasChaserSplit = true;
     this._cachedCitationLabelKey = "";
     this._cachedCitationLabel = "";
     this.ensureGlobalHandlers();
@@ -241,6 +287,7 @@ class ZoteroPdfReaderView extends ItemView {
       try { this.leaf.updateHeader(); } catch (_err) {}
     }
     this.syncSlimHeaderMeta();
+    this.syncChaserSplitFooter();
     const nextId = this.getIdentityKey(next);
     if (prevId && prevId === nextId && this._pdfDoc) {
       await this.jumpToTarget(next.page || 1, next.annotationKey || "", next.targetPosition || null);
@@ -280,6 +327,19 @@ class ZoteroPdfReaderView extends ItemView {
 
   async onClose() {
     this._loadSeq++;
+    this._uvScanSeq++;
+    if (this._uvLensUnsub && typeof this._uvLensUnsub === "function") {
+      try { this._uvLensUnsub(); } catch (_err) {}
+    }
+    this._uvLensUnsub = null;
+    if (this._uvToolbarClusterEl && typeof this._uvToolbarClusterEl.closeUvPopover === "function") {
+      try { this._uvToolbarClusterEl.closeUvPopover(); } catch (_err) {}
+    }
+    this._uvToolbarClusterEl = null;
+    this._uvTickRailEl = null;
+    this._uvDocMatches = [];
+    this._uvPageChannelMap.clear();
+    this._readingPagesCache.clear();
     if (this._slimHeaderDestroyPop && typeof this._slimHeaderDestroyPop === "function") {
       try { this._slimHeaderDestroyPop(); } catch (_err) {}
     }
@@ -305,11 +365,19 @@ class ZoteroPdfReaderView extends ItemView {
     }
     this._pdfDoc = null;
     this._pagesTextCache = null;
+    const notifyChaserSplitClosed = Boolean(this._wasChaserSplit || (this.state && this.state.chaserSplitMode) || (this.leaf && this.leaf._tzsChaserSplit));
+    this._wasChaserSplit = false;
+    if (this.leaf) this.leaf._tzsChaserSplit = false;
     if (this.plugin && this.plugin.lastActivePdfLeaf === this.leaf) {
       this.plugin.lastActivePdfLeaf = null;
     }
     if (this.plugin && typeof this.plugin.refreshPdfAnnotationsSidebarViews === "function") {
       setTimeout(() => this.plugin.refreshPdfAnnotationsSidebarViews(), 0);
+    }
+    if (notifyChaserSplitClosed && this.plugin && typeof this.plugin.refreshSyncViews === "function") {
+      setTimeout(() => {
+        if (this.plugin && !this.plugin._unloaded) this.plugin.refreshSyncViews();
+      }, 0);
     }
     this.contentEl.empty();
   }
@@ -493,7 +561,7 @@ class ZoteroPdfReaderView extends ItemView {
         }
         return;
       }
-      if (this._popoverEl && !this._popoverEl.contains(ev.target)) {
+      if (this._popoverEl && !this._popoverEl.contains(ev.target) && (!this._chaseBarEl || !this._chaseBarEl.contains(ev.target))) {
         const sel = doc.getSelection ? doc.getSelection() : null;
         if (!sel || sel.isCollapsed) this.dismissPopover();
       }
@@ -626,6 +694,7 @@ class ZoteroPdfReaderView extends ItemView {
       if (ev.button !== 0) return;
       if (this._cropMode) return;
       if (this._popoverEl && this._popoverEl.contains(ev.target)) return;
+      if (this._chaseBarEl && this._chaseBarEl.contains(ev.target)) return;
       if (this._annPopoverEl && this._annPopoverEl.contains(ev.target)) return;
       const inScroll = Boolean(this._scrollEl && this._scrollEl.contains(ev.target));
       if (!inScroll && !startedInScroll) return;
@@ -997,8 +1066,62 @@ class ZoteroPdfReaderView extends ItemView {
     setTip(colorBtn, "Choose active annotation color (9-slot Taxonomy Palette)");
     colorBtn.addEventListener("click", (ev) => this.openToolColorMenu(ev));
 
-    // End group: Split/Sync/Zotero icons, Aa Appearance Popover, Find
+    // End group: UV Skim Lens, Harvest Refs, Split/Sync/Zotero icons, Aa Appearance Popover, Find
     const rightGrp = tb.createDiv({ cls: "tzs-pdf-tb-grp tzs-pdf-tb-right" });
+
+    if (guideUi && typeof guideUi.ensureObsidianUvSkimStylesInDoc === "function") {
+      guideUi.ensureObsidianUvSkimStylesInDoc(doc);
+    }
+    this.ensureReaderUvLensStore();
+    if (this._uvLensUnsub && typeof this._uvLensUnsub === "function") {
+      try { this._uvLensUnsub(); } catch (_err) {}
+      this._uvLensUnsub = null;
+    }
+    if (guideUi && typeof guideUi.createObsidianUvToolbarControl === "function") {
+      this._uvToolbarClusterEl = guideUi.createObsidianUvToolbarControl(rightGrp, this.app, {
+        extraClass: "tzs-pdf-uv-cluster",
+        mode: "article",
+        popoverTitle: "PDF UV SKIM LENS & COLOR STUDIO",
+        getEnabled: () => Boolean(this._uvModeEnabled),
+        setEnabled: (next) => this.setUvModeEnabled(next),
+        onLensChanged: () => this.refreshUvSkimOverlays(),
+        getHitCount: () => this.getTotalUvHitCount(),
+        getSampleText: () => this.getUvSampleTextForPopover(),
+        getContext: () => this.getUvExtractionContext(),
+        onNavigateHit: (delta) => {
+          void this.navigateUvHit(delta);
+        },
+        getNavStatus: () => this.getUvNavStatus(),
+      });
+    }
+    if (guideUi && typeof guideUi.subscribeObsidianUvLens === "function") {
+      this._uvLensUnsub = guideUi.subscribeObsidianUvLens(this.app, () => {
+        this.syncUvCssVariables();
+        if (this._uvModeEnabled) {
+          this.refreshUvSkimOverlays();
+        } else if (this._uvToolbarClusterEl && typeof this._uvToolbarClusterEl.syncUvCluster === "function") {
+          this._uvToolbarClusterEl.syncUvCluster();
+        }
+      });
+    }
+    this.syncUvCssVariables();
+
+    const harvestRefsTip =
+      "Harvest all references and citations from this PDF into Library Sentinel → Citation & Bibliography Chaser, flagging items already in your Zotero library";
+    const harvestRefsBtn = rightGrp.createEl("button", {
+      type: "button",
+      cls: "tzs-pdf-tb-btn tzs-pdf-harvest-btn",
+      text: "📚 Harvest Refs",
+    });
+    harvestRefsBtn.title = harvestRefsTip;
+    setTip(harvestRefsBtn, harvestRefsTip);
+    harvestRefsBtn.addEventListener("click", () => {
+      const isSplit = Boolean((this.state && this.state.chaserSplitMode) || (this.leaf && this.leaf._tzsChaserSplit));
+      void this.runHarvestAllReferencesFromPdf({
+        sourceEl: harvestRefsBtn,
+        closeSplitLeaf: isSplit,
+      });
+    });
 
     const splitBtn = rightGrp.createEl("button", { type: "button", cls: "tzs-pdf-tb-icon is-split-icon" });
     applyIcon(splitBtn, "columns-2", "‖");
@@ -1078,6 +1201,12 @@ class ZoteroPdfReaderView extends ItemView {
     fNext.addEventListener("click", () => this.stepFindMatch(1));
     fClose.addEventListener("click", () => this.toggleFindBar(false));
 
+    // [B-4] Non-intrusive Avionics Scanned / Image-Only PDF Pre-Flight Banner
+    this._scannedPdfBannerEl = root.createDiv({
+      cls: "tzs-pdf-scanned-banner is-hidden",
+      attr: { role: "status", "aria-live": "polite" },
+    });
+
     // Workspace Row: Sidebar + Scrollable PDF Stage
     const ws = root.createDiv({ cls: "tzs-pdf-workspace" });
     this._sidebarEl = ws.createDiv({ cls: "tzs-pdf-sidebar" });
@@ -1096,6 +1225,10 @@ class ZoteroPdfReaderView extends ItemView {
     this._readingStageEl = this._scrollEl.createDiv({ cls: "tzs-pdf-reading-stage is-hidden" });
     const fs = Math.max(80, Math.min(160, Number(this.plugin.settings.pdfReaderFontSize) || 100));
     this._readingStageEl.style.fontSize = fs + "%";
+    this._uvTickRailEl = ws.createDiv({
+      cls: "tzs-pdf-uv-tick-rail" + (this._uvModeEnabled ? "" : " is-hidden"),
+      attr: { role: "navigation", "aria-label": "UV Skim page radar ticks" },
+    });
 
     this._scrollEl.addEventListener("scroll", () => {
       this.dismissPopover();
@@ -1105,6 +1238,313 @@ class ZoteroPdfReaderView extends ItemView {
     }, { passive: true });
     this._scrollEl.addEventListener("wheel", (ev) => this.handleZoomWheel(ev), { passive: false });
     this._scrollEl.addEventListener("contextmenu", (ev) => this.handleStageContextMenu(ev));
+
+    // Full-Width Bottom Citation Chaser Action Banner (visible when launched via Split-Right PDF from Citation Chaser)
+    this._chaserSplitFooterEl = root.createDiv({ cls: "tzs-pdf-chaser-split-footer is-hidden" });
+    this.buildChaserSplitFooterContents(this._chaserSplitFooterEl);
+    this.syncChaserSplitFooter();
+  }
+
+  resolveReaderCitingItemSpec() {
+    const matchedRow = this.state && this.state.parentKey && this.plugin && typeof this.plugin.getSyncMatrixRows === "function"
+      ? this.plugin.getSyncMatrixRows().find(
+          (r) => r && r.libraryScope === (this.state.libraryScope || "users/0") && String(r.key || "").toUpperCase() === String(this.state.parentKey || "").toUpperCase()
+        )
+      : null;
+    if (matchedRow) return matchedRow;
+    if (this.state && this.state.parentKey) {
+      return {
+        libraryScope: this.state.libraryScope || "users/0",
+        key: String(this.state.parentKey).toUpperCase(),
+        title: this.state.title || this.state.filename || "Active PDF",
+      };
+    }
+    return null;
+  }
+
+  buildReaderHarvestSourceDescriptor() {
+    const citingItem = this.resolveReaderCitingItemSpec();
+    if (this.state && this.state.vaultPath) {
+      const baseTitle =
+        (citingItem && citingItem.title) ||
+        this.state.title ||
+        this.state.filename ||
+        String(this.state.vaultPath).split("/").pop() ||
+        "Active PDF";
+      return {
+        id: "vaultpaper:" + this.state.vaultPath,
+        kind: "vault",
+        vaultPath: this.state.vaultPath,
+        libraryScope: (citingItem && citingItem.libraryScope) || this.state.libraryScope || "users/0",
+        itemKey: (citingItem && citingItem.key) || "",
+        citekey: (citingItem && citingItem.citekey) || "",
+        title: baseTitle,
+        authorYear: citingItem && citingItem.citekey ? "@" + citingItem.citekey : "",
+        paperRow: citingItem || null,
+        pdfSpec: {
+          vaultPath: this.state.vaultPath,
+          title: baseTitle,
+        },
+      };
+    }
+    if (this.state && this.state.attachmentKey) {
+      const attKey = String(this.state.attachmentKey).toUpperCase();
+      const scope = (citingItem && citingItem.libraryScope) || this.state.libraryScope || "users/0";
+      const parentKey =
+        (citingItem && citingItem.key) ||
+        (this.state.parentKey ? String(this.state.parentKey).toUpperCase() : "");
+      const baseTitle =
+        (citingItem && citingItem.title) || this.state.title || this.state.filename || attKey;
+      const aYr = citingItem
+        ? [
+            citingItem.creators ? String(citingItem.creators).split(/[;,]/)[0].trim() : "",
+            citingItem.year ? "(" + citingItem.year + ")" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : "";
+      return {
+        id: "zot:" + scope + ":" + attKey,
+        kind: "zotero",
+        libraryScope: scope,
+        itemKey: parentKey,
+        citekey: (citingItem && citingItem.citekey) || "",
+        attachmentKey: attKey,
+        filename: this.state.filename || "",
+        title: baseTitle,
+        authorYear: aYr,
+        paperRow: citingItem || null,
+        pdfSpec: {
+          libraryScope: scope,
+          attachmentKey: attKey,
+          parentKey,
+          filename: this.state.filename || "",
+          title: baseTitle,
+        },
+      };
+    }
+    return null;
+  }
+
+  async runHarvestAllReferencesFromPdf(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const descriptor = this.buildReaderHarvestSourceDescriptor();
+    if (!descriptor) {
+      if (this.plugin && typeof this.plugin.showNotice === "function") {
+        this.plugin.showNotice("No active PDF file is loaded to harvest.", 2600, o.sourceEl || this._rootEl);
+      } else {
+        new Notice("No active PDF file is loaded to harvest.");
+      }
+      return false;
+    }
+    const citingItem = this.resolveReaderCitingItemSpec();
+    this.dismissPopover();
+    this.dismissAnnPopover();
+    if (this.plugin && typeof this.plugin.openCitationChaserAndHarvestSource === "function") {
+      await this.plugin.openCitationChaserAndHarvestSource(descriptor, {
+        citingItem,
+        sourceEl: o.sourceEl || this._rootEl,
+      });
+    } else if (this.plugin && typeof this.plugin.openSentinelWorkspace === "function") {
+      const hs = typeof this.plugin.ensureSentinelState === "function" ? this.plugin.ensureSentinelState() : null;
+      if (hs) {
+        hs.discoveryMode = "chaser";
+        hs.chaserPendingHarvestSource = descriptor;
+        if (citingItem && citingItem.key) {
+          hs.chaserCitingItem = citingItem;
+          hs.chaserLinkDcRelation = true;
+        }
+      }
+      await this.plugin.openSentinelWorkspace("chaser", undefined, o.sourceEl || this._rootEl);
+    }
+    if (o.closeSplitLeaf && this.leaf && this.leaf.view === this && typeof this.leaf.detach === "function") {
+      this._wasChaserSplit = false;
+      this.leaf._tzsChaserSplit = false;
+      try { this.leaf.detach(); } catch (_err) {}
+      if (this.plugin && typeof this.plugin.refreshSyncViews === "function") {
+        this.plugin.refreshSyncViews();
+      }
+    }
+    return true;
+  }
+
+  async runChaseOnSelectedPdfText(explicitText, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const doc = getDoc(this._rootEl);
+    const liveSel = this.captureCurrentSelection();
+    const domText = doc && doc.getSelection ? String(doc.getSelection().toString() || "") : "";
+    const text = String(
+      explicitText ||
+      (liveSel && liveSel.text) ||
+      (this._pendingSelection && this._pendingSelection.text) ||
+      domText ||
+      ""
+    ).trim();
+    if (text.length < 10) {
+      if (this.plugin && typeof this.plugin.showNotice === "function") {
+        this.plugin.showNotice("Highlight one or more bibliography reference lines in the PDF first, then click Chase Selection.", 3200, o.sourceEl || this._rootEl);
+      } else {
+        new Notice("Highlight one or more bibliography reference lines in the PDF first, then click Chase Selection.");
+      }
+      return false;
+    }
+    const citingItem = this.resolveReaderCitingItemSpec();
+    this.dismissPopover();
+    this.dismissAnnPopover();
+    if (doc && doc.getSelection) {
+      try { doc.getSelection().removeAllRanges(); } catch (_err) {}
+    }
+    if (this.plugin && typeof this.plugin.openCitationChaserWithText === "function") {
+      await this.plugin.openCitationChaserWithText(text, {
+        citingItem,
+        sourceKind: "pasted",
+        sourceEl: o.sourceEl || this._rootEl,
+      });
+    }
+    if (o.closeSplitLeaf && this.leaf && this.leaf.view === this && typeof this.leaf.detach === "function") {
+      this._wasChaserSplit = false;
+      this.leaf._tzsChaserSplit = false;
+      try { this.leaf.detach(); } catch (_err) {}
+      if (this.plugin && typeof this.plugin.refreshSyncViews === "function") {
+        this.plugin.refreshSyncViews();
+      }
+    }
+    return true;
+  }
+
+  async runFrontierOnSelectedPdfText(explicitText, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const doc = getDoc(this._rootEl);
+    const liveSel = this.captureCurrentSelection();
+    const domText = doc && doc.getSelection ? String(doc.getSelection().toString() || "") : "";
+    const text = String(
+      explicitText ||
+      (liveSel && liveSel.text) ||
+      (this._pendingSelection && this._pendingSelection.text) ||
+      domText ||
+      ""
+    ).trim();
+    if (text.length < 3) {
+      if (this.plugin && typeof this.plugin.showNotice === "function") {
+        this.plugin.showNotice("Highlight a topic, construct, or author in the PDF first, then click Discover.", 3000, o.sourceEl || this._rootEl);
+      } else {
+        new Notice("Highlight a topic, construct, or author in the PDF first, then click Discover.");
+      }
+      return false;
+    }
+    this.dismissPopover();
+    this.dismissAnnPopover();
+    if (doc && doc.getSelection) {
+      try { doc.getSelection().removeAllRanges(); } catch (_err) {}
+    }
+    if (this.plugin && typeof this.plugin.openFrontierWithQuery === "function") {
+      await this.plugin.openFrontierWithQuery(text, {
+        sourceEl: o.sourceEl || this._rootEl,
+      });
+    }
+    if (o.closeSplitLeaf && this.leaf && this.leaf.view === this && typeof this.leaf.detach === "function") {
+      this._wasChaserSplit = false;
+      this.leaf._tzsChaserSplit = false;
+      try { this.leaf.detach(); } catch (_err) {}
+      if (this.plugin && typeof this.plugin.refreshSyncViews === "function") {
+        this.plugin.refreshSyncViews();
+      }
+    }
+    return true;
+  }
+
+  buildChaserSplitFooterContents(footerEl) {
+    if (!footerEl) return;
+    footerEl.empty();
+    const left = footerEl.createDiv({ cls: "tzs-pdf-chaser-split-left" });
+    left.createSpan({ cls: "tzs-pdf-chaser-split-kicker", text: "🔎 CHASER SPLIT-VIEW" });
+    this._chaserSplitHintEl = left.createSpan({
+      cls: "tzs-pdf-chaser-split-hint",
+      text: "Highlight reference line(s) or a construct in this PDF, then click Chase Selection or Discover",
+    });
+
+    const right = footerEl.createDiv({ cls: "tzs-pdf-chaser-split-acts" });
+    const frontierBtn = right.createEl("button", {
+      type: "button",
+      cls: "tzs-btn tzs-pdf-chaser-split-frontier",
+      text: "🧭 Discover",
+    });
+    setTip(
+      frontierBtn,
+      "🧭 Discover in Library Sentinel (OpenAlex & Snowballing · $0.00): Sends your highlighted concept, phrase, title, or DOI to Library Sentinel (OpenAlex & Snowballing), runs a live OpenAlex literature search (peer-reviewed & open-access works, abstracts, snowballing, 1-click Zotero + PDF import), and closes Split-View"
+    );
+    frontierBtn.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    frontierBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      void this.runFrontierOnSelectedPdfText("", { closeSplitLeaf: true, sourceEl: frontierBtn });
+    });
+
+    const chaseBtn = right.createEl("button", {
+      type: "button",
+      cls: "tzs-btn is-primary tzs-pdf-chaser-split-btn",
+      text: "🔎 Chase Selection",
+    });
+    setTip(
+      chaseBtn,
+      "🔎 Library Sentinel (Citation & Bibliography Chaser · $0.00 Offline Match + Crossref/OpenAlex Verify): Sends your highlighted PDF reference(s) to Library Sentinel (Citation & Bibliography Chaser) — matching papers you already own in Zotero offline ($0.00), verifying unowned citations, attaching OA PDFs, linking this citing paper (dc:relation), and closing Split-View"
+    );
+    chaseBtn.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    chaseBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      void this.runChaseOnSelectedPdfText("", { closeSplitLeaf: true, sourceEl: chaseBtn });
+    });
+
+    const harvestBtn = right.createEl("button", {
+      type: "button",
+      cls: "tzs-btn tzs-pdf-chaser-split-harvest",
+      text: "📚 Harvest Refs",
+    });
+    setTip(
+      harvestBtn,
+      "📚 Harvest All References from This PDF ($0.00 Offline): Extracts the entire bibliography, @citekeys, DOIs & arXiv IDs into Library Sentinel (Citation & Bibliography Chaser), links this citing paper (dc:relation), and closes Split-View"
+    );
+    harvestBtn.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    harvestBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      void this.runHarvestAllReferencesFromPdf({ closeSplitLeaf: true, sourceEl: harvestBtn });
+    });
+
+    const closeBtn = right.createEl("button", {
+      type: "button",
+      cls: "tzs-btn tzs-pdf-chaser-split-close",
+      text: "✕ Close Split",
+    });
+    setTip(closeBtn, "Close this Split-Right PDF Reader pane and return to full-width Library Sentinel (Citation & Bibliography Chaser)");
+    closeBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      this._wasChaserSplit = false;
+      if (this.leaf && this.leaf.view === this) {
+        this.leaf._tzsChaserSplit = false;
+        if (typeof this.leaf.detach === "function") {
+          try { this.leaf.detach(); } catch (_err) {}
+        }
+      }
+      if (this.plugin && typeof this.plugin.refreshSyncViews === "function") {
+        this.plugin.refreshSyncViews();
+      }
+    });
+  }
+
+  syncChaserSplitFooter() {
+    const active = Boolean((this.state && this.state.chaserSplitMode) || (this.leaf && this.leaf._tzsChaserSplit));
+    if (active) this._wasChaserSplit = true;
+    if (this._chaserSplitFooterEl) {
+      this._chaserSplitFooterEl.toggleClass("is-hidden", !active);
+    }
   }
 
   handleZoomWheel(ev) {
@@ -1356,6 +1796,18 @@ class ZoteroPdfReaderView extends ItemView {
       });
     }
 
+    if (this.state.vaultPath || this.state.attachmentKey) {
+      menu.addSeparator();
+      menu.addItem((item) => {
+        item
+          .setTitle("📚 Harvest All References from This PDF (Library Sentinel)")
+          .setIcon("book-open")
+          .onClick(() => {
+            void this.runHarvestAllReferencesFromPdf({ sourceEl: this._rootEl });
+          });
+      });
+    }
+
     const tptAnn = (this.app && this.app.plugins && this.app.plugins.plugins && this.app.plugins.plugins["taxonomy-pdf-triage"]) || null;
     if (tptAnn && (this.state.parentKey || this.state.vaultPath)) {
       menu.addSeparator();
@@ -1527,25 +1979,53 @@ class ZoteroPdfReaderView extends ItemView {
       ? this.plugin.getSyncMatrixRows().find((r) => r.libraryScope === (this.state.libraryScope || "users/0") && r.key === this.state.parentKey)
       : null;
 
-    if (String(pending.text || "").trim().length >= 10 && typeof this.plugin.openCitationChaserWithText === "function") {
+    const rawTrimmedSel = String(pending.text || "").trim();
+    const canHarvestThisPdf = Boolean(this.state.vaultPath || this.state.attachmentKey);
+    if (
+      canHarvestThisPdf ||
+      (rawTrimmedSel.length >= 3 &&
+        (typeof this.plugin.openFrontierWithQuery === "function" || typeof this.plugin.openCitationChaserWithText === "function"))
+    ) {
       menu.addSeparator();
-      menu.addItem((item) => {
-        item
-          .setTitle("Chase Cited Reference(s) in Living Frontier…")
-          .setIcon("compass")
-          .onClick(() => {
-            void this.plugin.openCitationChaserWithText(pending.text, {
-              citingItem: matchedSelRow || (this.state.parentKey
-                ? {
-                    libraryScope: this.state.libraryScope || "users/0",
-                    key: this.state.parentKey,
-                    title: this.state.title || "Active PDF",
-                  }
-                : null),
-              sourceEl: this._rootEl,
+      if (rawTrimmedSel.length >= 3 && typeof this.plugin.openFrontierWithQuery === "function") {
+        menu.addItem((item) => {
+          item
+            .setTitle("🧭 Discover Related Works (Library Sentinel)")
+            .setIcon("compass")
+            .onClick(() => {
+              void this.plugin.openFrontierWithQuery(rawTrimmedSel, { sourceEl: this._rootEl });
             });
-          });
-      });
+        });
+      }
+      if (rawTrimmedSel.length >= 4 && typeof this.plugin.openCitationChaserWithText === "function") {
+        menu.addItem((item) => {
+          item
+            .setTitle("🔎 Chase Selected Citation(s) (Library Sentinel)")
+            .setIcon("search")
+            .onClick(() => {
+              void this.plugin.openCitationChaserWithText(pending.text, {
+                citingItem: matchedSelRow || (this.state.parentKey
+                  ? {
+                      libraryScope: this.state.libraryScope || "users/0",
+                      key: this.state.parentKey,
+                      title: this.state.title || "Active PDF",
+                    }
+                  : null),
+                sourceEl: this._rootEl,
+              });
+            });
+        });
+      }
+      if (canHarvestThisPdf) {
+        menu.addItem((item) => {
+          item
+            .setTitle("📚 Harvest All References from This PDF (Library Sentinel)")
+            .setIcon("book-open")
+            .onClick(() => {
+              void this.runHarvestAllReferencesFromPdf({ sourceEl: this._rootEl });
+            });
+        });
+      }
     }
 
     const installedSel = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
@@ -1646,6 +2126,18 @@ class ZoteroPdfReaderView extends ItemView {
           const uri = core.buildZoteroUri("open-pdf", this.state.libraryScope || "users/0", this.state.attachmentKey, { page: this._currentPage || 1 });
           this.plugin.openZoteroTarget(uri);
         });
+      });
+    }
+
+    if (this.state.vaultPath || this.state.attachmentKey) {
+      menu.addSeparator();
+      menu.addItem((item) => {
+        item
+          .setTitle("📚 Harvest All References from This PDF (Library Sentinel)")
+          .setIcon("book-open")
+          .onClick(() => {
+            void this.runHarvestAllReferencesFromPdf({ sourceEl: this._rootEl });
+          });
       });
     }
 
@@ -1925,39 +2417,110 @@ class ZoteroPdfReaderView extends ItemView {
     this._readingMode = Boolean(on);
     if (this._readingModeBtnEl) this._readingModeBtnEl.toggleClass("is-active-toggle", this._readingMode);
     if (this._stageEl) this._stageEl.toggleClass("is-hidden", this._readingMode);
-    if (this._readingStageEl) this._readingStageEl.toggleClass("is-hidden", !this._readingMode);
+    if (this._readingStageEl) {
+      this._readingStageEl.toggleClass("is-hidden", !this._readingMode);
+      this._readingStageEl.toggleClass("is-uv-on", Boolean(this._uvModeEnabled));
+    }
     if (this._readingMode) {
       this.dismissPopover();
       await this.renderReadingModePages(Math.max(this._currentPage, 1), true);
     }
   }
 
+  renderReadingModeParagraphContent(pEl, paraText, pageNum, uvBundle) {
+    const doc = getDoc(pEl);
+    while (pEl.firstChild) pEl.removeChild(pEl.firstChild);
+    pEl.textContent = "";
+    if (!this._uvModeEnabled || !uvBundle || !guideUi || !guideUi.pipeCore || !doc) {
+      pEl.textContent = paraText;
+      return;
+    }
+    const segRes = guideUi.pipeCore.segmentTextForUvSkim(paraText, {
+      uvEnabled: true,
+      channels: uvBundle.channels,
+      terms: uvBundle.terms,
+      mode: "article",
+    });
+    const segs = Array.isArray(segRes.segments) ? segRes.segments : [];
+    if (!segs.length) {
+      pEl.textContent = paraText;
+      return;
+    }
+    for (let si = 0; si < segs.length; si++) {
+      const seg = segs[si];
+      if (!seg || !seg.text) continue;
+      const sp = doc.createElement("span");
+      if (seg.kind === "plain") {
+        sp.className = "aa-uv-plain";
+      } else {
+        sp.className = "aa-uv-tok is-uv-" + seg.kind;
+        sp.setAttribute("data-uv-page", String(pageNum));
+        if (seg.termId) sp.setAttribute("data-uv-term-id", seg.termId);
+      }
+      sp.textContent = seg.text;
+      pEl.appendChild(sp);
+    }
+  }
+
+  repaintLoadedReadingModePages() {
+    if (!this._readingStageEl) return;
+    this._readingStageEl.toggleClass("is-uv-on", Boolean(this._uvModeEnabled));
+    const pageSecs =
+      typeof this._readingStageEl.querySelectorAll === "function"
+        ? this._readingStageEl.querySelectorAll(".tzs-pdf-reading-page")
+        : (this._readingStageEl.children || []).filter((c) => c.hasClass && c.hasClass("tzs-pdf-reading-page"));
+    const uvBundle = this._uvModeEnabled ? this.resolveActiveUvTermsAndState() : null;
+    for (let i = 0; i < pageSecs.length; i++) {
+      const sec = pageSecs[i];
+      const pNum = parseInt((sec.dataset && sec.dataset.pageNum) || "0", 10) || i + 1;
+      const paras = this._readingPagesCache.get(pNum);
+      const pNodes =
+        typeof sec.querySelectorAll === "function"
+          ? sec.querySelectorAll("p")
+          : (sec.children || []).filter((c) => String(c.tagName || "").toUpperCase() === "P");
+      if (!Array.isArray(paras) || !pNodes.length) continue;
+      for (let pi = 0; pi < pNodes.length && pi < paras.length; pi++) {
+        this.renderReadingModeParagraphContent(pNodes[pi], paras[pi], pNum, uvBundle);
+      }
+    }
+  }
+
   async renderReadingModePages(startPage, reset) {
     if (!this._readingStageEl || !this._pdfDoc) return;
     const doc = getDoc(this._readingStageEl);
+    this._readingStageEl.toggleClass("is-uv-on", Boolean(this._uvModeEnabled));
     if (reset) {
       this._readingStageEl.empty();
       this._readingLoadedMaxPage = Math.max(0, startPage - 1);
     }
-    const oldMore = this._readingStageEl.querySelector(".tzs-pdf-reading-more");
-    if (oldMore) oldMore.remove();
+    const oldMore = typeof this._readingStageEl.querySelector === "function"
+      ? this._readingStageEl.querySelector(".tzs-pdf-reading-more")
+      : null;
+    if (oldMore && typeof oldMore.remove === "function") oldMore.remove();
 
     const from = Math.max(1, reset ? startPage : this._readingLoadedMaxPage + 1);
     const to = Math.min(this._numPages || 1, from + 7);
     const wrap = this._readingStageEl;
+    const uvBundle = this._uvModeEnabled ? this.resolveActiveUvTermsAndState() : null;
     for (let p = from; p <= to; p++) {
       try {
-        const page = await this._pdfDoc.getPage(p);
-        const tc = await page.getTextContent();
-        const paras = core.extractReflowParagraphsFromTextItems(tc && tc.items);
+        let paras = this._readingPagesCache.get(p);
+        if (!paras) {
+          const page = await this._pdfDoc.getPage(p);
+          const tc = await page.getTextContent();
+          paras = core.extractReflowParagraphsFromTextItems(tc && tc.items);
+          this._readingPagesCache.set(p, paras);
+        }
         const sec = wrap.createDiv({ cls: "tzs-pdf-reading-page" });
+        if (sec.dataset) sec.dataset.pageNum = String(p);
+        sec.setAttribute("data-page-num", String(p));
         sec.createDiv({ cls: "tzs-pdf-reading-page-head", text: "Page " + p });
         if (!paras.length) {
           sec.createDiv({ cls: "tzs-muted", text: "(No selectable text found on this page.)" });
         } else {
           for (let i = 0; i < paras.length; i++) {
             const pEl = doc.createElement("p");
-            pEl.textContent = paras[i];
+            this.renderReadingModeParagraphContent(pEl, paras[i], p, uvBundle);
             sec.appendChild(pEl);
           }
         }
@@ -2128,6 +2691,7 @@ class ZoteroPdfReaderView extends ItemView {
 
   syncDarkModeOnPages() {
     this.syncDarkButton();
+    this.syncUvCssVariables();
     const doc = getDoc(this._rootEl);
     const invert = this.plugin.shouldInvertPdf(doc);
     this._renderedPages.forEach((entry) => {
@@ -2204,6 +2768,11 @@ class ZoteroPdfReaderView extends ItemView {
     this._outline = null;
     this._outlineLoaded = false;
     this._pagesTextCache = null;
+    this._readingPagesCache.clear();
+    this._uvDocMatches = [];
+    this._uvPageChannelMap.clear();
+    this._uvActiveHitIdx = -1;
+    this.renderUvTickRail();
     this._thumbCache.clear();
     this._findMatches = [];
     this._findIdx = -1;
@@ -2213,6 +2782,10 @@ class ZoteroPdfReaderView extends ItemView {
     }
     this._flashTargetPos = null;
     this._pdfDoc = null;
+    if (this._scannedPdfBannerEl) {
+      this._scannedPdfBannerEl.empty();
+      this._scannedPdfBannerEl.addClass("is-hidden");
+    }
     if (this._stageEl) {
       this._stageEl.empty();
       this._stageEl.createDiv({ cls: "tzs-empty", text: "Loading attachment binary…" });
@@ -2309,6 +2882,127 @@ class ZoteroPdfReaderView extends ItemView {
 
     const startPage = Math.max(1, Math.min(this._numPages, parseInt(this.state.page, 10) || 1));
     await this.jumpToTarget(startPage, this.state.annotationKey || "", this.state.targetPosition || null);
+    void this.probeScannedPdfTextLayer(seq);
+    if (this._uvModeEnabled) {
+      void this.scanDocumentUvMatches();
+    }
+  }
+
+  async probeScannedPdfTextLayer(expectedSeq) {
+    if (!this._pdfDoc) return false;
+    if (expectedSeq !== undefined && expectedSeq !== this._loadSeq) return false;
+    const totalPages = Math.max(1, Number(this._numPages || this._pdfDoc.numPages) || 1);
+    const samplePages = Math.min(totalPages, 4);
+    let extractedCharCount = 0;
+    try {
+      for (let p = 1; p <= samplePages; p++) {
+        if (expectedSeq !== undefined && expectedSeq !== this._loadSeq) return false;
+        const page = await this._pdfDoc.getPage(p);
+        const tc = page && typeof page.getTextContent === "function" ? await page.getTextContent() : null;
+        const items = (tc && Array.isArray(tc.items) && tc.items) || [];
+        for (let i = 0; i < items.length; i++) {
+          const str = String((items[i] && items[i].str) || "").replace(/\s+/g, "");
+          extractedCharCount += str.length;
+        }
+      }
+    } catch (_probeErr) {
+      return false;
+    }
+    if (expectedSeq !== undefined && expectedSeq !== this._loadSeq) return false;
+    const isScanned = sentinel.isLikelyScannedImageOnlyPdf({
+      pageCount: totalPages,
+      extractedCharCount,
+    });
+    if (this.plugin && typeof this.plugin.recordProbedScannedPdfState === "function") {
+      this.plugin.recordProbedScannedPdfState(this.state, {
+        isScanned,
+        pageCount: totalPages,
+        extractedCharCount,
+      });
+    }
+    this.syncScannedPdfBanner(isScanned, {
+      pageCount: totalPages,
+      extractedCharCount,
+    });
+    return isScanned;
+  }
+
+  syncScannedPdfBanner(isScanned) {
+    if (!this._scannedPdfBannerEl) return;
+    this._scannedPdfBannerEl.empty();
+    const idKey = this.getIdentityKey();
+    if (!isScanned || (idKey && this._scannedPdfDismissedKey === idKey)) {
+      this._scannedPdfBannerEl.addClass("is-hidden");
+      return;
+    }
+    this._scannedPdfBannerEl.removeClass("is-hidden");
+
+    const leftCopy = this._scannedPdfBannerEl.createDiv({ cls: "tzs-pdf-scanned-banner-copy" });
+    leftCopy.createSpan({ cls: "tzs-pdf-scanned-led", attr: { "aria-hidden": "true" } });
+    leftCopy.createSpan({
+      cls: "tzs-pdf-scanned-msg",
+      text: "⚠ Scanned / Image-Only PDF Detected (No Selectable Text Layer)",
+    });
+
+    const rightActs = this._scannedPdfBannerEl.createDiv({ cls: "tzs-btn-row tzs-pdf-scanned-banner-acts" });
+    const ocrBtn = rightActs.createEl("button", {
+      type: "button",
+      cls: "tzs-btn tzs-cc-mini-btn tzs-pdf-ocr-inplace-btn",
+      text: this._ocrInFlight ? "Running OCR…" : "🔍 OCR In-Place (ocrmypdf)",
+    });
+    ocrBtn.disabled = Boolean(this._ocrInFlight);
+    setTip(
+      ocrBtn,
+      this.state.vaultPath
+        ? "Run local ocrmypdf --skip-text in-place with .bak backup (keeps file path & links 100% intact)"
+        : "Run in-place ocrmypdf via Zotero Bridge (keeps Zotero attachmentKey & links 100% intact)"
+    );
+    ocrBtn.addEventListener("click", async () => {
+      if (this._ocrInFlight || !this.plugin) return;
+      this._ocrInFlight = true;
+      ocrBtn.disabled = true;
+      ocrBtn.textContent = "Running OCR…";
+      try {
+        const res = this.state.vaultPath
+          ? await this.plugin.ocrVaultPdfInPlaceDesktop(this.state.vaultPath, { sourceEl: ocrBtn })
+          : await this.plugin.ocrAttachmentInPlaceViaBridge(this.state, { sourceEl: ocrBtn });
+        if (res && res.ok) {
+          this._scannedPdfDismissedKey = "";
+          await this.loadAndRenderDocument();
+          return;
+        }
+      } finally {
+        this._ocrInFlight = false;
+        if (ocrBtn.isConnected) {
+          ocrBtn.disabled = false;
+          ocrBtn.textContent = "🔍 OCR In-Place (ocrmypdf)";
+        }
+      }
+    });
+
+    const visionBtn = rightActs.createEl("button", {
+      type: "button",
+      cls: "tzs-btn tzs-cc-mini-btn tzs-pdf-vision-triage-btn",
+      text: "🧠 Vision Triage (L2)",
+    });
+    setTip(visionBtn, "Forward scanned PDF to Layer 2 Taxonomy Triage Vision mode");
+    visionBtn.addEventListener("click", () => {
+      if (this.plugin && typeof this.plugin.launchVisionTriageForPdfSpec === "function") {
+        void this.plugin.launchVisionTriageForPdfSpec(this.state, visionBtn);
+      }
+    });
+
+    const dismissBtn = rightActs.createEl("button", {
+      type: "button",
+      cls: "tzs-btn tzs-cc-mini-btn tzs-pdf-scanned-dismiss-btn",
+      text: "×",
+      attr: { "aria-label": "Dismiss scanned PDF banner" },
+    });
+    dismissBtn.addEventListener("click", () => {
+      this._scannedPdfDismissedKey = idKey || "__dismissed__";
+      this._scannedPdfBannerEl.empty();
+      this._scannedPdfBannerEl.addClass("is-hidden");
+    });
   }
 
   renderImageTab(buf, nameCheck, ctCheck) {
@@ -2580,6 +3274,7 @@ class ZoteroPdfReaderView extends ItemView {
         const annotLayer = shell.createDiv({ cls: "tzs-pdf-annot-layer" });
         if (this.plugin.shouldInvertPdf(doc)) annotLayer.addClass("is-dark-blend");
 
+        const uvLayerEl = shell.createDiv({ cls: "tzs-pdf-uv-layer" });
         const textLayerEl = shell.createDiv({ cls: "textLayer tzs-pdf-text-layer" });
         const cropLayerEl = shell.createDiv({ cls: "tzs-pdf-crop-layer" });
         if (this._cropMode) cropLayerEl.addClass("is-active");
@@ -2588,16 +3283,35 @@ class ZoteroPdfReaderView extends ItemView {
 
         shell.createSpan({ cls: "tzs-pdf-page-badge", text: String(pageNum) });
 
-        const ctx = canvas.getContext("2d");
+        ensurePopoutPdfJsAssetsSynced(doc);
+        const isPopoutDoc = Boolean(
+          doc && typeof window !== "undefined" && window.document && doc !== window.document
+        );
+        const rasterCanvas = isPopoutDoc ? window.document.createElement("canvas") : canvas;
+        if (isPopoutDoc) {
+          rasterCanvas.width = canvas.width;
+          rasterCanvas.height = canvas.height;
+        }
+        const ctx = rasterCanvas.getContext("2d");
         const renderParams = { canvasContext: ctx, viewport };
         if (dpr !== 1) renderParams.transform = [dpr, 0, 0, dpr, 0, 0];
         const renderTask = page.render(renderParams);
 
-        const entry = { page, viewport, renderTask, textLayer: null, canvas, annotLayer, textLayerEl, cropLayerEl };
+        const entry = { page, viewport, renderTask, textLayer: null, canvas, annotLayer, uvLayerEl, textLayerEl, cropLayerEl };
         this._renderedPages.set(pageNum, entry);
         this.touchLru(pageNum);
 
         await renderTask.promise;
+        if (isPopoutDoc) {
+          try {
+            ensurePopoutPdfJsAssetsSynced(doc);
+            const destCtx = canvas.getContext("2d");
+            if (destCtx) destCtx.drawImage(rasterCanvas, 0, 0);
+          } finally {
+            rasterCanvas.width = 0;
+            rasterCanvas.height = 0;
+          }
+        }
         if (seq !== this._loadSeq || epoch !== this._renderEpoch || !shell.isConnected) return;
 
         // Paint Zotero + local annotation overlays immediately after canvas paints.
@@ -2620,9 +3334,14 @@ class ZoteroPdfReaderView extends ItemView {
             if (this._findOpen && this._findQuery) {
               this.highlightFindQueryOnPage(pageNum, this._findQuery);
             }
+            if (this._uvModeEnabled) {
+              this.paintPageUvSkimOverlays(pageNum);
+            }
           } catch (_err) {
             // Non-fatal on scanned/image-only PDFs without embedded text streams.
           }
+        } else if (this._uvModeEnabled) {
+          this.paintPageUvSkimOverlays(pageNum);
         }
       } catch (_err) {
         // Render cancellation or unreadable page.
@@ -3106,9 +3825,109 @@ class ZoteroPdfReaderView extends ItemView {
       this.dismissPopover();
     });
 
-    doc.body.appendChild(pop);
+      doc.body.appendChild(pop);
     this.positionFloatingPopover(doc, pop, anchorRect);
     this._popoverEl = pop;
+
+    // Bottom-Floating Citation Chaser Action Strip (mirrors Note-Taker's below-selection Zing bar in Tab, Split-Right & Standalone Window)
+    if (this._chaseBarEl) {
+      this._chaseBarEl.remove();
+      this._chaseBarEl = null;
+    }
+    const selText = String((this._pendingSelection && this._pendingSelection.text) || "").trim();
+    if (this._chaserSplitHintEl) {
+      this._chaserSplitHintEl.textContent = selText.length >= 10
+        ? ("Selection ready (" + selText.length + " chars) — click Chase Selection to parse & return")
+        : "Highlight reference line(s) in this PDF, then click Chase Selection";
+    }
+    const canFrontier = selText.length >= 4 && this.plugin && typeof this.plugin.openFrontierWithQuery === "function";
+    const canChase = selText.length >= 10 && this.plugin && typeof this.plugin.openCitationChaserWithText === "function";
+    if (canFrontier || canChase) {
+      const isChaserSplit = Boolean((this.state && this.state.chaserSplitMode) || (this.leaf && this.leaf._tzsChaserSplit));
+      const chaseBar = doc.createElement("div");
+      chaseBar.className = "tzs-pdf-chase-bar";
+      if (this.plugin.settings.themeMode === "oled-dark") chaseBar.dataset.tzsTheme = "oled";
+      else if (this.plugin.settings.themeMode === "light" || effTheme === "light") chaseBar.dataset.tzsTheme = "light";
+
+      if (canFrontier) {
+        const frontierActionBtn = chaseBar.createEl("button", {
+          type: "button",
+          cls: "tzs-pdf-chase-btn is-frontier",
+          text: "🧭 Discover",
+        });
+        setTip(
+          frontierActionBtn,
+          "🧭 Discover in Library Sentinel (OpenAlex & Snowballing · $0.00): Sends your highlighted concept, phrase, title, or DOI to Library Sentinel (OpenAlex & Snowballing) and runs a live OpenAlex literature search — surfacing peer-reviewed & open-access works, abstracts, forward/backward snowballing, and 1-click Zotero + PDF import"
+        );
+        frontierActionBtn.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        });
+        frontierActionBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          void this.runFrontierOnSelectedPdfText(selText, {
+            closeSplitLeaf: isChaserSplit,
+            sourceEl: frontierActionBtn,
+          });
+        });
+      }
+
+      if (canChase) {
+        const chaseActionBtn = chaseBar.createEl("button", {
+          type: "button",
+          cls: "tzs-pdf-chase-btn is-chase",
+          text: isChaserSplit ? "🔎 Chase & Close" : "🔎 Chase",
+        });
+        setTip(
+          chaseActionBtn,
+          isChaserSplit
+            ? "🔎 Library Sentinel (Citation & Bibliography Chaser · $0.00 Offline Match + Crossref/OpenAlex Verify): Parses highlighted reference(s) in Library Sentinel (Citation & Bibliography Chaser), matches owned Zotero papers offline ($0.00), verifies unowned works, links this citing parent (dc:relation), and closes Split-View"
+            : "🔎 Library Sentinel (Citation & Bibliography Chaser · $0.00 Offline Match + Crossref/OpenAlex Verify): Sends highlighted reference(s) to Library Sentinel (Citation & Bibliography Chaser) — matching owned Zotero papers offline ($0.00), verifying unowned works via Crossref & OpenAlex, attaching OA PDFs, and linking this citing parent (dc:relation)"
+        );
+        chaseActionBtn.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        });
+        chaseActionBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          void this.runChaseOnSelectedPdfText(selText, {
+            closeSplitLeaf: isChaserSplit,
+            sourceEl: chaseActionBtn,
+          });
+        });
+      }
+
+      doc.body.appendChild(chaseBar);
+      this.positionBelowSelectionBar(doc, chaseBar, anchorRect, pop);
+      this._chaseBarEl = chaseBar;
+    }
+  }
+
+  positionBelowSelectionBar(doc, bar, anchorRect, topPopEl) {
+    const win = doc.defaultView;
+    const barRect = bar.getBoundingClientRect();
+    const maxW = (win && win.innerWidth) || 1200;
+    const maxH = (win && win.innerHeight) || 800;
+    const footerReserve = this._chaserSplitFooterEl && !this._chaserSplitFooterEl.classList.contains("is-hidden")
+      ? (this._chaserSplitFooterEl.offsetHeight || 42) + 8
+      : 10;
+    const left = Math.max(10, Math.min(maxW - barRect.width - 10, anchorRect.left + (anchorRect.width - barRect.width) * 0.5));
+    let top = anchorRect.bottom + 8;
+    if (top + barRect.height > maxH - footerReserve) {
+      top = Math.max(10, maxH - footerReserve - barRect.height);
+    }
+    if (topPopEl && topPopEl.isConnected) {
+      const topRect = topPopEl.getBoundingClientRect();
+      if (top < topRect.bottom + 6 && top + barRect.height > topRect.top - 6) {
+        if (topRect.bottom + 8 + barRect.height <= maxH - footerReserve) {
+          top = topRect.bottom + 8;
+        } else {
+          top = Math.max(10, topRect.top - barRect.height - 8);
+        }
+      }
+    }
+    bar.style.left = Math.round(left) + "px";
+    bar.style.top = Math.round(top) + "px";
   }
 
   showAnnotationPopover(doc, rawAnn, pageNum, anchorRect) {
@@ -3240,7 +4059,14 @@ class ZoteroPdfReaderView extends ItemView {
       this._popoverEl.remove();
       this._popoverEl = null;
     }
+    if (this._chaseBarEl) {
+      this._chaseBarEl.remove();
+      this._chaseBarEl = null;
+    }
     this._pendingSelection = null;
+    if (this._chaserSplitHintEl) {
+      this._chaserSplitHintEl.textContent = "Highlight reference line(s) in this PDF, then click Chase Selection";
+    }
   }
 
   dismissAnnPopover() {
@@ -3507,6 +4333,522 @@ class ZoteroPdfReaderView extends ItemView {
         }
       }
     }
+  }
+
+  // ── UV Skim Optical Illumination: Toolbar, Canvas Filaments, Reflow & Radar Ticks ─
+
+  ensureReaderUvLensStore() {
+    const effApp = this.app || (typeof globalThis !== "undefined" && globalThis.app) || null;
+    const holder = effApp || (typeof globalThis !== "undefined" ? globalThis : {});
+    if (!holder.__aaUvLensStore || !holder.__aaUvLensStore.state) {
+      const pCore = guideUi && guideUi.pipeCore;
+      const initState =
+        pCore && typeof pCore.normalizeUvLensState === "function"
+          ? pCore.normalizeUvLensState({})
+          : {
+              schema: "aporia-uv-lens-v1",
+              uvEnabled: true,
+              channels: { query: true, study: true, methods: true, imrad: true },
+              channelColors: { query: "teal", study: "violet", methods: "amber", imrad: "sky" },
+              dimStrength: "balanced",
+              customTerms: [],
+              mutedTermIds: [],
+              dismissedAutoIds: [],
+              termEdits: {},
+            };
+      holder.__aaUvLensStore = {
+        state: initState,
+        listeners: new Set(),
+        hydrated: true,
+        hydratePromise: null,
+        persistTimer: null,
+        lastWrittenJson: "",
+      };
+    }
+    return guideUi && typeof guideUi.getObsidianUvLensStore === "function"
+      ? guideUi.getObsidianUvLensStore(effApp)
+      : holder.__aaUvLensStore;
+  }
+
+  isReaderLightPaperSurface() {
+    const doc = getDoc(this._rootEl);
+    if (this._readingMode) {
+      if (this.plugin && typeof this.plugin.getEffectiveTheme === "function") {
+        return this.plugin.getEffectiveTheme(doc) === "light";
+      }
+      return Boolean(doc && doc.body && doc.body.classList && doc.body.classList.contains("theme-light"));
+    }
+    if (this.plugin && typeof this.plugin.shouldInvertPdf === "function") {
+      return !this.plugin.shouldInvertPdf(doc);
+    }
+    return false;
+  }
+
+  syncUvCssVariables() {
+    if (!this._rootEl || !guideUi || typeof guideUi.applyObsidianUvLensCssVars !== "function") return;
+    this.ensureReaderUvLensStore();
+    const isLight = this.isReaderLightPaperSurface();
+    guideUi.applyObsidianUvLensCssVars(this._rootEl, this.app, isLight);
+    this._rootEl.toggleClass("is-uv-mode-on", Boolean(this._uvModeEnabled));
+    if (this._readingStageEl) {
+      this._readingStageEl.toggleClass("is-uv-on", Boolean(this._uvModeEnabled));
+    }
+  }
+
+  getUvExtractionContext() {
+    const parentRow = this.resolveReaderCitingItemSpec();
+    const hs = this.plugin && this.plugin._sentinelState ? this.plugin._sentinelState : null;
+    const activeFind = this._findOpen && this._findQuery ? String(this._findQuery).trim() : "";
+    const sentinelQuery = hs && hs.frontierQuery ? String(hs.frontierQuery).trim() : "";
+    return {
+      queryText: activeFind || sentinelQuery,
+      seedLabel: hs && hs.frontierStudyTag ? String(hs.frontierStudyTag).trim() : "",
+      localFilter: hs && hs.frontierLocalFilter ? String(hs.frontierLocalFilter).trim() : "",
+      documentTitle: String((parentRow && parentRow.title) || this.state.title || this.state.filename || ""),
+    };
+  }
+
+  resolveActiveUvTermsAndState() {
+    const store = this.ensureReaderUvLensStore();
+    const st = (store && store.state) || {
+      uvEnabled: true,
+      channels: { query: true, study: true, methods: true, imrad: true },
+      customTerms: [],
+      mutedTermIds: [],
+      dismissedAutoIds: [],
+      termEdits: {},
+    };
+    const studyCtx =
+      guideUi && typeof guideUi.resolveObsidianActiveStudyUvContext === "function"
+        ? guideUi.resolveObsidianActiveStudyUvContext(this.app)
+        : { studyObjectives: [], codebookCodes: [] };
+    const uctx = this.getUvExtractionContext();
+    const extracted =
+      guideUi && guideUi.pipeCore && typeof guideUi.pipeCore.extractSuiteUvSkimTerms === "function"
+        ? guideUi.pipeCore.extractSuiteUvSkimTerms({
+            queryText: uctx.queryText,
+            seedLabel: uctx.seedLabel,
+            localFilter: uctx.localFilter,
+            documentTitle: uctx.documentTitle,
+            customTerms: st.customTerms,
+            studyObjectives: studyCtx.studyObjectives,
+            codebookCodes: studyCtx.codebookCodes,
+            dismissedAutoIds: st.dismissedAutoIds,
+            mutedTermIds: st.mutedTermIds,
+            termEdits: st.termEdits,
+          })
+        : { terms: [], hasDismissedAutoTerms: false };
+    return {
+      state: st,
+      channels: st.channels || { query: true, study: true, methods: true, imrad: true },
+      terms: extracted.terms || [],
+      extracted,
+    };
+  }
+
+  getUvSampleTextForPopover() {
+    if (Array.isArray(this._pagesTextCache) && this._pagesTextCache.length > 0) {
+      return this._pagesTextCache.map((p) => p.text || "").join("\n");
+    }
+    const chunks = [];
+    this._renderedPages.forEach((entry) => {
+      if (entry && entry.textLayerEl) {
+        const spans =
+          typeof entry.textLayerEl.querySelectorAll === "function"
+            ? entry.textLayerEl.querySelectorAll("span")
+            : entry.textLayerEl.children || [];
+        const line = [];
+        for (let i = 0; i < spans.length; i++) {
+          if (spans[i] && spans[i].textContent) line.push(spans[i].textContent);
+        }
+        if (line.length) chunks.push(line.join(" "));
+      }
+    });
+    if (chunks.length) return chunks.join("\n");
+    const readingTexts = [];
+    this._readingPagesCache.forEach((paras) => {
+      if (Array.isArray(paras) && paras.length) readingTexts.push(paras.join(" "));
+    });
+    return readingTexts.join("\n");
+  }
+
+  getTotalUvHitCount() {
+    if (!this._uvModeEnabled) return 0;
+    if (this._uvDocMatches.length > 0) return this._uvDocMatches.length;
+    if (this._readingMode && this._readingStageEl) {
+      const toks =
+        typeof this._readingStageEl.querySelectorAll === "function"
+          ? this._readingStageEl.querySelectorAll(".aa-uv-tok")
+          : (this._readingStageEl.findAll ? this._readingStageEl.findAll((n) => n.hasClass && n.hasClass("aa-uv-tok")) : []);
+      return toks.length;
+    }
+    let renderedCount = 0;
+    this._renderedPages.forEach((entry) => {
+      if (entry && entry.uvLayerEl) {
+        const fils =
+          typeof entry.uvLayerEl.querySelectorAll === "function"
+            ? entry.uvLayerEl.querySelectorAll(".tzs-pdf-uv-filament")
+            : entry.uvLayerEl.children || [];
+        renderedCount += fils.length;
+      }
+    });
+    return renderedCount;
+  }
+
+  getUvNavStatus() {
+    const total = this.getTotalUvHitCount();
+    if (!total) return { current: 0, total: 0 };
+    const cur = this._uvActiveHitIdx >= 0 && this._uvActiveHitIdx < total ? this._uvActiveHitIdx + 1 : 1;
+    return { current: cur, total };
+  }
+
+  setUvModeEnabled(on) {
+    this._uvModeEnabled = Boolean(on);
+    this._uvActiveHitIdx = -1;
+    this.syncUvCssVariables();
+    if (this._uvModeEnabled) {
+      this.refreshUvSkimOverlays();
+    } else {
+      this._uvScanSeq++;
+      this._uvDocMatches = [];
+      this._uvPageChannelMap.clear();
+      this._renderedPages.forEach((entry) => {
+        if (entry && entry.uvLayerEl) entry.uvLayerEl.empty();
+      });
+      if (this._readingMode) {
+        this.repaintLoadedReadingModePages();
+      }
+      this.renderUvTickRail();
+      if (this._uvToolbarClusterEl && typeof this._uvToolbarClusterEl.syncUvCluster === "function") {
+        this._uvToolbarClusterEl.syncUvCluster();
+      }
+    }
+  }
+
+  refreshUvSkimOverlays() {
+    this.syncUvCssVariables();
+    if (!this._uvModeEnabled) return;
+    this._renderedPages.forEach((_entry, pageNum) => {
+      this.paintPageUvSkimOverlays(pageNum, true);
+    });
+    if (this._readingMode) {
+      this.repaintLoadedReadingModePages();
+    }
+    this.renderUvTickRail();
+    if (this._uvToolbarClusterEl && typeof this._uvToolbarClusterEl.syncUvCluster === "function") {
+      this._uvToolbarClusterEl.syncUvCluster();
+    }
+    void this.scanDocumentUvMatches();
+  }
+
+  paintPageUvSkimOverlays(pageNum, skipRailRefresh) {
+    const entry = this._renderedPages.get(pageNum);
+    const shell = this._pageShells[pageNum - 1];
+    if (!entry || !shell) return [];
+    if (!entry.uvLayerEl) {
+      entry.uvLayerEl = shell.createDiv({ cls: "tzs-pdf-uv-layer" });
+    }
+    entry.uvLayerEl.empty();
+    if (!this._uvModeEnabled || !entry.textLayerEl || !guideUi || !guideUi.pipeCore) return [];
+
+    const uvBundle = this.resolveActiveUvTermsAndState();
+    const doc = getDoc(shell);
+    const pageRect =
+      typeof shell.getBoundingClientRect === "function"
+        ? shell.getBoundingClientRect()
+        : { left: 0, top: 0, width: 612, height: 792 };
+    const spans =
+      typeof entry.textLayerEl.querySelectorAll === "function"
+        ? entry.textLayerEl.querySelectorAll("span")
+        : entry.textLayerEl.children || [];
+
+    const painted = [];
+    const chanSet = new Set();
+    for (let si = 0; si < spans.length; si++) {
+      const sp = spans[si];
+      if (!sp) continue;
+      const rawTxt = String(sp.textContent || "");
+      if (rawTxt.trim().length < 2) continue;
+      const segRes = guideUi.pipeCore.segmentTextForUvSkim(rawTxt, {
+        uvEnabled: true,
+        channels: uvBundle.channels,
+        terms: uvBundle.terms,
+        mode: "article",
+      });
+      const matches = Array.isArray(segRes.matches) ? segRes.matches : [];
+      if (!matches.length) continue;
+
+      const textNode = sp.firstChild && sp.firstChild.nodeType === 3 ? sp.firstChild : null;
+      for (let mi = 0; mi < matches.length; mi++) {
+        const m = matches[mi];
+        let rects = [];
+        if (textNode && doc && typeof doc.createRange === "function") {
+          try {
+            const rng = doc.createRange();
+            rng.setStart(textNode, m.start);
+            rng.setEnd(textNode, m.end);
+            if (typeof rng.getClientRects === "function") {
+              rects = Array.from(rng.getClientRects());
+            }
+          } catch (_rngErr) {
+            rects = [];
+          }
+        }
+        if (!rects.length && typeof sp.getBoundingClientRect === "function") {
+          const sr = sp.getBoundingClientRect();
+          if (sr && sr.width > 0 && sr.height > 0 && rawTxt.length > 0) {
+            const f0 = Math.max(0, Math.min(1, m.start / rawTxt.length));
+            const f1 = Math.max(f0, Math.min(1, m.end / rawTxt.length));
+            rects = [
+              {
+                left: sr.left + sr.width * f0,
+                right: sr.left + sr.width * f1,
+                top: sr.top,
+                bottom: sr.bottom,
+                width: Math.max(2, sr.width * (f1 - f0)),
+                height: sr.height,
+              },
+            ];
+          }
+        }
+        for (let ri = 0; ri < rects.length; ri++) {
+          const r = rects[ri];
+          if (!r || r.width < 1 || r.height < 1) continue;
+          const fil = entry.uvLayerEl.createDiv({
+            cls: "tzs-pdf-uv-filament is-uv-" + m.kind,
+          });
+          const leftPx = Math.round((r.left - pageRect.left) * 10) / 10;
+          const topPx = Math.round((r.bottom - pageRect.top - 1) * 10) / 10;
+          const widthPx = Math.max(2, Math.round(r.width * 10) / 10);
+          fil.style.left = leftPx + "px";
+          fil.style.top = topPx + "px";
+          fil.style.width = widthPx + "px";
+          fil.setAttribute("data-uv-page", String(pageNum));
+          if (m.termId) fil.setAttribute("data-uv-term-id", m.termId);
+          chanSet.add(m.kind);
+          painted.push({ pageNum, kind: m.kind, topPx, el: fil });
+        }
+      }
+    }
+
+    if (painted.length > 0 && !this._uvPageChannelMap.has(pageNum)) {
+      this._uvPageChannelMap.set(pageNum, {
+        channels: ["query", "study", "methods", "imrad"].filter((c) => chanSet.has(c)),
+        count: painted.length,
+      });
+      if (!skipRailRefresh) this.renderUvTickRail();
+    }
+    return painted;
+  }
+
+  async scanDocumentUvMatches() {
+    if (!this._uvModeEnabled || !this._pdfDoc || !guideUi || !guideUi.pipeCore) return [];
+    const scanSeq = ++this._uvScanSeq;
+    const loadSeq = this._loadSeq;
+    const pagesText = await this.ensurePagesTextCache();
+    if (!this._uvModeEnabled || scanSeq !== this._uvScanSeq || loadSeq !== this._loadSeq) return [];
+
+    const uvBundle = this.resolveActiveUvTermsAndState();
+    const docMatches = [];
+    const pageMap = new Map();
+    for (let i = 0; i < pagesText.length; i++) {
+      const pRec = pagesText[i];
+      if (!pRec || !pRec.text) continue;
+      const segRes = guideUi.pipeCore.segmentTextForUvSkim(pRec.text, {
+        uvEnabled: true,
+        channels: uvBundle.channels,
+        terms: uvBundle.terms,
+        mode: "article",
+      });
+      const matches = Array.isArray(segRes.matches) ? segRes.matches : [];
+      if (!matches.length) continue;
+      const chanSet = new Set();
+      for (let mi = 0; mi < matches.length; mi++) {
+        const m = matches[mi];
+        chanSet.add(m.kind);
+        docMatches.push({
+          pageNum: pRec.pageNum,
+          matchIndexOnPage: mi,
+          kind: m.kind,
+          termId: m.termId || "",
+        });
+      }
+      pageMap.set(pRec.pageNum, {
+        channels: ["query", "study", "methods", "imrad"].filter((c) => chanSet.has(c)),
+        count: matches.length,
+      });
+    }
+
+    this._uvDocMatches = docMatches;
+    this._uvPageChannelMap = pageMap;
+    if (this._uvActiveHitIdx >= docMatches.length) {
+      this._uvActiveHitIdx = docMatches.length > 0 ? 0 : -1;
+    }
+    this.renderUvTickRail();
+    if (this._uvToolbarClusterEl && typeof this._uvToolbarClusterEl.syncUvCluster === "function") {
+      this._uvToolbarClusterEl.syncUvCluster();
+    }
+    return docMatches;
+  }
+
+  renderUvTickRail() {
+    if (!this._uvTickRailEl) return;
+    this._uvTickRailEl.empty();
+    const totalPages = Math.max(1, Number(this._numPages) || 1);
+    const show = Boolean(this._uvModeEnabled && this._numPages > 0 && this._uvPageChannelMap.size > 0);
+    this._uvTickRailEl.toggleClass("is-hidden", !show);
+    if (!show) return;
+
+    const sortedPages = Array.from(this._uvPageChannelMap.keys()).sort((a, b) => a - b);
+    for (let i = 0; i < sortedPages.length; i++) {
+      const pageNum = sortedPages[i];
+      const info = this._uvPageChannelMap.get(pageNum);
+      if (!info || !Array.isArray(info.channels) || !info.channels.length) continue;
+      for (let ci = 0; ci < info.channels.length; ci++) {
+        const ch = info.channels[ci];
+        const pct = Math.min(98.5, Math.max(0.8, ((pageNum - 0.5) / totalPages) * 100 + ci * 0.35));
+        const tick = this._uvTickRailEl.createEl("button", {
+          type: "button",
+          cls: "tzs-pdf-uv-tick is-uv-" + ch,
+        });
+        tick.style.top = pct.toFixed(2) + "%";
+        if (tick.dataset) tick.dataset.pageNum = String(pageNum);
+        tick.setAttribute("data-page-num", String(pageNum));
+        setTip(tick, "Page " + pageNum + " · " + info.count + " UV match" + (info.count === 1 ? "" : "es"));
+        tick.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (this._readingMode) {
+            void this.scrollToReadingModePage(pageNum);
+          } else {
+            this.scrollToPage(pageNum);
+          }
+        });
+      }
+    }
+  }
+
+  async scrollToReadingModePage(pageNum) {
+    if (!this._readingStageEl) return;
+    const clamped = Math.max(1, Math.min(this._numPages || 1, Number(pageNum) || 1));
+    while (this._readingLoadedMaxPage < clamped && this._pdfDoc) {
+      const prevMax = this._readingLoadedMaxPage;
+      await this.renderReadingModePages(this._readingLoadedMaxPage + 1, false);
+      if (this._readingLoadedMaxPage <= prevMax) break;
+    }
+    const secs =
+      typeof this._readingStageEl.querySelectorAll === "function"
+        ? this._readingStageEl.querySelectorAll(".tzs-pdf-reading-page")
+        : (this._readingStageEl.children || []).filter((c) => c.hasClass && c.hasClass("tzs-pdf-reading-page"));
+    for (let i = 0; i < secs.length; i++) {
+      const pAttr = parseInt(secs[i].getAttribute("data-page-num") || (secs[i].dataset && secs[i].dataset.pageNum) || "0", 10);
+      if (pAttr === clamped) {
+        this._currentPage = clamped;
+        this.state.page = clamped;
+        if (this._pageInputEl) this._pageInputEl.value = String(clamped);
+        if (typeof secs[i].scrollIntoView === "function") {
+          secs[i].scrollIntoView({ block: "start", behavior: "smooth" });
+        } else if (this._scrollEl && typeof secs[i].offsetTop === "number") {
+          this._scrollEl.scrollTop = Math.max(0, secs[i].offsetTop - 12);
+        }
+        break;
+      }
+    }
+  }
+
+  async navigateUvHit(delta) {
+    const step = Number(delta) < 0 ? -1 : 1;
+    if (!this._uvModeEnabled) {
+      this.setUvModeEnabled(true);
+    }
+
+    if (this._readingMode && this._readingStageEl) {
+      let toks =
+        typeof this._readingStageEl.querySelectorAll === "function"
+          ? Array.from(this._readingStageEl.querySelectorAll(".aa-uv-tok"))
+          : this._readingStageEl.findAll
+          ? this._readingStageEl.findAll((n) => n.hasClass && n.hasClass("aa-uv-tok"))
+          : [];
+      if (!toks.length && this._readingLoadedMaxPage < (this._numPages || 0)) {
+        await this.renderReadingModePages(this._readingLoadedMaxPage + 1, false);
+        toks =
+          typeof this._readingStageEl.querySelectorAll === "function"
+            ? Array.from(this._readingStageEl.querySelectorAll(".aa-uv-tok"))
+            : this._readingStageEl.findAll
+            ? this._readingStageEl.findAll((n) => n.hasClass && n.hasClass("aa-uv-tok"))
+            : [];
+      }
+      if (!toks.length) return null;
+      for (let i = 0; i < toks.length; i++) {
+        if (toks[i].classList) toks[i].classList.remove("is-uv-active-hit");
+      }
+      if (this._uvActiveHitIdx < 0) {
+        this._uvActiveHitIdx = step > 0 ? 0 : toks.length - 1;
+      } else {
+        this._uvActiveHitIdx = (this._uvActiveHitIdx + step + toks.length) % toks.length;
+      }
+      const targetTok = toks[this._uvActiveHitIdx];
+      if (targetTok) {
+        if (targetTok.classList) targetTok.classList.add("is-uv-active-hit");
+        if (typeof targetTok.scrollIntoView === "function") {
+          targetTok.scrollIntoView({ block: "center", behavior: "smooth" });
+        } else if (this._scrollEl && typeof targetTok.getBoundingClientRect === "function") {
+          const sr = this._scrollEl.getBoundingClientRect();
+          const tr = targetTok.getBoundingClientRect();
+          this._scrollEl.scrollTop = Math.max(0, Math.round(this._scrollEl.scrollTop + (tr.top - sr.top - sr.height * 0.35)));
+        }
+      }
+      return targetTok;
+    }
+
+    if (!this._uvDocMatches.length && this._pdfDoc) {
+      await this.scanDocumentUvMatches();
+    }
+    if (!this._uvDocMatches.length) return null;
+
+    if (this._uvActiveHitIdx < 0) {
+      this._uvActiveHitIdx = step > 0 ? 0 : this._uvDocMatches.length - 1;
+    } else {
+      this._uvActiveHitIdx = (this._uvActiveHitIdx + step + this._uvDocMatches.length) % this._uvDocMatches.length;
+    }
+    const hit = this._uvDocMatches[this._uvActiveHitIdx];
+    if (!hit) return null;
+
+    this._renderedPages.forEach((e) => {
+      if (!e || !e.uvLayerEl) return;
+      const olds =
+        typeof e.uvLayerEl.querySelectorAll === "function"
+          ? e.uvLayerEl.querySelectorAll(".is-uv-active-hit")
+          : e.uvLayerEl.children || [];
+      for (let i = 0; i < olds.length; i++) {
+        if (olds[i].classList) olds[i].classList.remove("is-uv-active-hit");
+      }
+    });
+
+    if (this._currentPage !== hit.pageNum || !this._renderedPages.has(hit.pageNum)) {
+      this.scrollToPage(hit.pageNum, true);
+      await this.renderPage(hit.pageNum);
+    }
+    const entry = this._renderedPages.get(hit.pageNum);
+    const shell = this._pageShells[hit.pageNum - 1];
+    if (entry && entry.uvLayerEl) {
+      const fils =
+        typeof entry.uvLayerEl.querySelectorAll === "function"
+          ? Array.from(entry.uvLayerEl.querySelectorAll(".tzs-pdf-uv-filament"))
+          : entry.uvLayerEl.children || [];
+      if (fils.length) {
+        const targetFil = fils[Math.min(fils.length - 1, Math.max(0, hit.matchIndexOnPage || 0))];
+        if (targetFil) {
+          if (targetFil.classList) targetFil.classList.add("is-uv-active-hit");
+          const filTop = parseFloat((targetFil.style && targetFil.style.top) || "0") || 0;
+          if (this._scrollEl && shell) {
+            const clientH = this._scrollEl.clientHeight || 600;
+            this._scrollEl.scrollTop = Math.max(0, Math.round(shell.offsetTop + filTop - clientH * 0.35));
+          }
+          return targetFil;
+        }
+      }
+    }
+    return hit;
   }
 
   // ── Sidebar: Thumbnails + Annotations + Outline (Shared Inline & Docked Left) ─

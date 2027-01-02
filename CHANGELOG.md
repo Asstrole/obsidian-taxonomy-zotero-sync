@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.18.16] - 2027-01-02
+
+### Added & Improved
+- Summit Cohesion & Discovery Release: PRISMA 2020 flow modal (SVG/Markdown export & auto-logged searches), `.ris`/`.bib`/`.nbib` screening intake with UV Abstract Skim, Missing-From-Collection recommender, Broken-Link Relinker, Scanned-PDF pre-flight, Fuzzy/Auto-Tag Cleaner, `:23119` live session/queue parity, Studio Guide v10, and deterministic Atelier Cart fingerprint persistence.
+
 ## [1.18.15] - 2027-01-01
 
 - **Single-Line Slim Avionics Sidebar Accordion Rack & VS-Code-Style Top-Tab Click-to-Fold:** Replaced multi-row docked sidebar headers across **Zotero Inspector**, **Library Sentinel**, **PDF Annotations**, and **Collections** with compact `28px` stage-railed accordion bars (`[▾/▸] [STAGE-COLORED TITLE] ── [quick action] [🛒N when N>0] [🗀]`), paired with content-aware auto-fit height rebalancing on bounded sidebar cards and VS-Code-style click-to-fold on native Obsidian sidebar icon strips.

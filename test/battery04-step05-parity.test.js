@@ -64,7 +64,7 @@ describe("Battery 04 Step 05 — Zotero Desk Feature Parity & Zero-API-Key Local
       {
         id: "users/0:CLEAN001",
         key: "CLEAN001",
-        title: "A scale for measuring perceived artist authenticity",
+        title: "A scale for measuring perceived artist cognition",
         creators: "Bourgeon-Renault",
         year: "2024",
         hasPdf: true,
@@ -73,14 +73,14 @@ describe("Battery 04 Step 05 — Zotero Desk Feature Parity & Zero-API-Key Local
             key: "ATTCLEAN",
             parentKey: "CLEAN001",
             contentType: "application/pdf",
-            filename: "Bourgeon-Renault et al. - 2024 - A scale for measuring perceived artist authenticity.pdf",
+            filename: "Bourgeon-Renault et al. - 2024 - A scale for measuring perceived artist cognition.pdf",
           },
         ],
       },
       {
         id: "users/0:OPAQ0002",
         key: "OPAQ0002",
-        title: "Provenance and Digital Aura",
+        title: "Provenance and Digital Schema",
         creators: "Keller",
         year: "2026",
         hasPdf: true,
@@ -145,48 +145,48 @@ describe("Battery 04 Step 05 — Zotero Desk Feature Parity & Zero-API-Key Local
   it("formats single & batch bibliographies across APA 7, Chicago, MLA 9, IEEE, BibTeX, RIS, CSL-JSON, CSV, and Report (.md) (B4-S3-08)", () => {
     const items = [
       {
-        key: "LOCH2015",
-        citekey: "locher2015art",
+        key: "SWEL1988",
+        citekey: "sweller1988load",
         itemType: "journalArticle",
-        title: "Art and authenticity: Behavioral and eye-movement findings",
-        creators: "Locher & Krupinski",
+        title: "Lab and cognition: Behavioral and eye-movement findings",
+        creators: "Sweller & Hitch",
         rawCreators: [
-          { creatorType: "author", firstName: "Paul", lastName: "Locher" },
-          { creatorType: "author", firstName: "Elizabeth A.", lastName: "Krupinski" },
+          { creatorType: "author", firstName: "John", lastName: "Sweller" },
+          { creatorType: "author", firstName: "Elizabeth A.", lastName: "Hitch" },
         ],
         year: "2015",
-        publicationTitle: "Psychology of Aesthetics",
+        publicationTitle: "Psychology of Cognition",
         volume: "9",
         issue: "4",
         pages: "356-367",
         doi: "10.1037/aca0000026",
-        tags: ["authenticity", "eye-tracking"],
-        abstractNote: "Examines viewer perception of original vs surrogate artworks.",
+        tags: ["cognition", "eye-tracking"],
+        abstractNote: "Examines viewer perception of original vs surrogate datasets.",
       },
       {
-        key: "BENJ1936",
-        citekey: "benjamin1936work",
+        key: "OSTR1990",
+        citekey: "ostrom1990commons",
         itemType: "bookSection",
-        title: 'The work of art in the age of "mechanical" reproduction',
-        creators: "Benjamin",
-        rawCreators: [{ creatorType: "author", firstName: "Walter", lastName: "Benjamin" }],
+        title: 'The work of lab in the age of "mechanical" reproduction',
+        creators: "Ostrom",
+        rawCreators: [{ creatorType: "author", firstName: "Elinor", lastName: "Ostrom" }],
         year: "1936",
         publisher: "Schocken",
         place: "New York",
       },
     ];
 
-    assert.equal(syncCore.formatInTextCitation(items[0], "apa7"), "(Locher & Krupinski, 2015)");
-    assert.equal(syncCore.formatInTextCitation(items[0], "pandoc"), "[@locher2015art]");
-    assert.match(syncCore.formatBibliographyBatch(items, "apa7"), /Locher, P\., & Krupinski, E\. A\. \(2015\)\./);
-    assert.match(syncCore.formatBibliographyBatch(items, "chicago"), /"Art and authenticity/);
+    assert.equal(syncCore.formatInTextCitation(items[0], "apa7"), "(Sweller & Hitch, 2015)");
+    assert.equal(syncCore.formatInTextCitation(items[0], "pandoc"), "[@sweller1988load]");
+    assert.match(syncCore.formatBibliographyBatch(items, "apa7"), /Sweller, J\., & Hitch, E\. A\. \(2015\)\./);
+    assert.match(syncCore.formatBibliographyBatch(items, "chicago"), /"Lab and cognition/);
     assert.match(syncCore.formatBibliographyBatch(items, "mla9"), /vol\. 9, no\. 4/);
-    assert.match(syncCore.formatBibliographyBatch(items, "ieee"), /\[1\] W\. Benjamin/);
-    assert.match(syncCore.formatBibliographyBatch(items, "bibtex"), /@article\{locher2015art,/);
+    assert.match(syncCore.formatBibliographyBatch(items, "ieee"), /\[1\] E\. Ostrom/);
+    assert.match(syncCore.formatBibliographyBatch(items, "bibtex"), /@article\{sweller1988load,/);
     assert.match(syncCore.formatBibliographyBatch(items, "ris"), /TY  - JOUR[\s\S]*ER  - /);
     const csl = JSON.parse(syncCore.formatBibliographyBatch(items, "csl-json"));
     assert.equal(csl.length, 2);
-    assert.equal(csl[0].id, "benjamin1936work");
+    assert.equal(csl[0].id, "ostrom1990commons");
     const csv = syncCore.formatBibliographyBatch(items, "csv");
     assert.ok(csv.includes('""mechanical""'), "CSV must RFC-4180 escape embedded double quotes");
     assert.match(syncCore.formatBibliographyBatch(items, "markdown-report"), /# Zotero Item Report \(2 Items\)/);
@@ -199,10 +199,10 @@ describe("Battery 04 Step 05 — Zotero Desk Feature Parity & Zero-API-Key Local
         {
           key: "ITEM0001",
           itemType: "journalArticle",
-          title: "NFT Provenance",
+          title: "API Provenance",
           creators: [{ creatorType: "author", firstName: "Jane", lastName: "Frye" }],
           date: "2020",
-          publicationTitle: "Cardozo Arts & Entertainment",
+          publicationTitle: "Cardozo Labs & Entertainment",
           volume: "37",
           issue: "3",
         },
@@ -211,7 +211,7 @@ describe("Battery 04 Step 05 — Zotero Desk Feature Parity & Zero-API-Key Local
         syncCore.DEFAULT_SLOTS,
         {}
       );
-      assert.ok(html.includes("<em>Cardozo Arts &amp; Entertainment</em>"), `Journal title must render inside <em> tags for ${preset}`);
+      assert.ok(html.includes("<em>Cardozo Labs &amp; Entertainment</em>"), `Journal title must render inside <em> tags for ${preset}`);
       assert.equal(html.includes("*Cardozo"), false, `Raw Markdown *asterisks* must never leak into Zotero HTML notes for ${preset}`);
     }
   });

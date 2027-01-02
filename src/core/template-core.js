@@ -1609,21 +1609,21 @@
     const item = {
       key: "SYNTH001",
       itemType: "journalArticle",
-      title: "Verisimilitude and Provenance in Digital Art Authentication",
+      title: "Worked-Example Scaffolding and Schema Acquisition in Collaborative Problem Solving",
       creators: [
         { firstName: "Kenji", lastName: "Sato" },
         { firstName: "David", lastName: "Okonkwo" },
       ],
       date: "2024",
-      publicationTitle: "Journal of Aesthetic Psychology",
+      publicationTitle: "Journal of Educational & Cognitive Systems",
       volume: "18",
       issue: "3",
       pages: "112-134",
-      doi: "10.1000/jap.2024.0183",
-      url: "https://example.org/verisimilitude-provenance",
-      citationKey: "satoVerisimilitudeProvenance2024",
-      abstractNote: "This qualitative inquiry examines how collectors construct authenticity judgments when verifiable archival provenance competes with perceptual verisimilitude.",
-      tags: [{ tag: "Authenticity" }, { tag: "Provenance" }],
+      doi: "10.1000/jecs.2024.0183",
+      url: "https://example.org/worked-example-scaffolding",
+      citationKey: "satoWorkedExampleScaffolding2024",
+      abstractNote: "This mixed-methods inquiry examines how learners construct transferable mental schemas when structured worked examples are gradually faded.",
+      tags: [{ tag: "Cognition" }, { tag: "Scaffolding" }],
     };
     const annotations = [
       {
@@ -1632,7 +1632,7 @@
         annotationType: "highlight",
         annotationColor: "#2EA8E5",
         annotationPageLabel: "115",
-        annotationText: "Participants treated provenance records as an authenticating adjuvant rather than standalone proof of artistic merit.",
+        annotationText: "Participants treated subgoal labels as an adaptive cognitive scaffold rather than a rigid procedural script.",
         annotationComment: "Strong conceptual framing link for Chapter 2.",
       },
       {
@@ -1641,7 +1641,7 @@
         annotationType: "highlight",
         annotationColor: "#5FB236",
         annotationPageLabel: "124",
-        annotationText: "Collectors shifted quickly from perceptual inspection to narrative trust once studio records were confirmed.",
+        annotationText: "Learners shifted quickly from surface formula matching to structural reasoning once subgoal invariants were highlighted.",
         annotationComment: "",
       },
     ];
@@ -1660,15 +1660,15 @@
         rawHtml:
           '<h2>Key Passages</h2>' +
           '<p><span class="highlight" data-annotation="' + encodedAnn + '">Verifiable provenance anchors interpretive trust across digital editions</span>.</p>' +
-          '<p><span style="background-color: rgba(46, 168, 229, 0.5);">Authenticity depends on </span><strong><span style="background-color: rgba(46, 168, 229, 0.5);">community witness</span></strong><span style="background-color: rgba(46, 168, 229, 0.5);"> as much as cryptography.</span></p>' +
-          '<p>Follow up on <u data-tzs-ul-color="#E56EEE" style="border-bottom: 2px solid #E56EEE">longitudinal collector trust</u> in secondary markets.</p>',
+          '<p><span style="background-color: rgba(46, 168, 229, 0.5);">Schema transfer depends on </span><strong><span style="background-color: rgba(46, 168, 229, 0.5);">community witness</span></strong><span style="background-color: rgba(46, 168, 229, 0.5);"> as much as cryptography.</span></p>' +
+          '<p>Follow up on <u data-tzs-ul-color="#E56EEE" style="border-bottom: 2px solid #E56EEE">longitudinal skill retention</u> in secondary markets.</p>',
       },
     ];
     return {
       item,
       annotations,
       childNotes,
-      collectionNames: ["_01_Dissertation/Authenticity"],
+      collectionNames: ["_01_Research/Cognitive_Load"],
       library: "users/0",
       attachmentKey: "ATT9001",
     };

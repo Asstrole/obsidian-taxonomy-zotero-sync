@@ -5,11 +5,11 @@ const sentinel = require("../src/core/sentinel-core.js");
 
 describe("Battery 03 Wave 1 Regressions — Library Sentinel 6-Lamp Parity", () => {
   it("B3-W1-AN-02: lintApa7Title exposes titleChanged and respects extraProperNouns", () => {
-    const raw = { title: "A Scale For Measuring Perceived Artist Authenticity In TensorFlow", itemType: "journalArticle" };
+    const raw = { title: "A Scale For Measuring Perceived Artist Cognition In TensorFlow", itemType: "journalArticle" };
     const lintDefault = sentinel.lintApa7Title(raw, {});
     assert.equal(Boolean(lintDefault && (lintDefault.titleChanged || lintDefault.needsFix)), true, "Title-Cased item must light APA 7 lamp");
 
-    const customClean = { title: "A scale for measuring perceived artist authenticity in TensorFlow", itemType: "journalArticle" };
+    const customClean = { title: "A scale for measuring perceived artist cognition in TensorFlow", itemType: "journalArticle" };
     const lintCustom = sentinel.lintApa7Title(customClean, { extraProperNouns: "TensorFlow" });
     assert.equal(Boolean(lintCustom && (lintCustom.titleChanged || lintCustom.needsFix)), false, "extraProperNouns must pass APA 7 check");
   });
@@ -35,8 +35,8 @@ describe("Battery 03 Wave 1 Regressions — Library Sentinel 6-Lamp Parity", () 
         id: "1",
         key: "A1",
         parentKey: "P1",
-        filename: "Bourgeon-Renault et al. - 2024 - A scale for measuring perceived artist authenticity.pdf",
-        title: "A scale for measuring perceived artist authenticity",
+        filename: "Bourgeon-Renault et al. - 2024 - A scale for measuring perceived artist cognition.pdf",
+        title: "A scale for measuring perceived artist cognition",
         creators: "Bourgeon-Renault",
         year: "2024",
       },

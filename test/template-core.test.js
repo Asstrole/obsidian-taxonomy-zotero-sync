@@ -85,7 +85,7 @@ describe("Zotero Desk 1.15.0 — Highlight-Preserving HTML-to-Markdown Walker", 
 
   it("formats single annotations via formatAnnotationWithHighlight in all 3 modes", () => {
     const ann = {
-      text: "Authenticating adjuvant matters.",
+      text: "Scaffolding scaffold matters.",
       comment: "Cite in Ch 2",
       color: "#2EA8E5",
       pageLabel: "14",
@@ -95,9 +95,9 @@ describe("Zotero Desk 1.15.0 — Highlight-Preserving HTML-to-Markdown Walker", 
     const m1 = core.formatAnnotationWithHighlight(ann, core.DEFAULT_SLOTS, { highlightMode: "notetaker" });
     const m2 = core.formatAnnotationWithHighlight(ann, core.DEFAULT_SLOTS, { highlightMode: "zotero-html" });
     const m3 = core.formatAnnotationWithHighlight(ann, core.DEFAULT_SLOTS, { highlightMode: "markdown" });
-    assert.ok(m1.includes('<mark class="hl-blue">“Authenticating adjuvant matters.”</mark>'));
-    assert.ok(m2.includes('<span style="background-color: #2ea8e580">“Authenticating adjuvant matters.”</span>'));
-    assert.ok(m3.includes('==“Authenticating adjuvant matters.”==') && !/<mark|<span/i.test(m3));
+    assert.ok(m1.includes('<mark class="hl-blue">“Scaffolding scaffold matters.”</mark>'));
+    assert.ok(m2.includes('<span style="background-color: #2ea8e580">“Scaffolding scaffold matters.”</span>'));
+    assert.ok(m3.includes('==“Scaffolding scaffold matters.”==') && !/<mark|<span/i.test(m3));
     assert.ok(m1.includes("[Sato (2024), p. 14](") && m1.includes("— *Cite in Ch 2*"));
   });
 
@@ -162,10 +162,10 @@ describe("Zotero Desk 1.15.0 — Visual Import Template Engine", () => {
   it("expands filename tokens and applies flat / mirror-collections / custom folder rules", () => {
     const sample = tplCore.createSyntheticPreviewSample();
     const p1 = tplCore.resolveImportTargetPath(sample.item, { filenamePattern: "{{citekey}}" , folderRule: "flat" }, { baseFolder: "_Literature_Notes", collectionNames: sample.collectionNames });
-    assert.equal(p1.fullPath, "_Literature_Notes/satoVerisimilitudeProvenance2024.md");
+    assert.equal(p1.fullPath, "_Literature_Notes/satoWorkedExampleScaffolding2024.md");
 
-    const p2 = tplCore.resolveImportTargetPath(sample.item, { filenamePattern: "{{year}} - {{firstAuthor}}", folderRule: "mirror-collections" }, { baseFolder: "_Literature_Notes", collectionNames: ["Authenticity"] });
-    assert.equal(p2.fullPath, "_Literature_Notes/Authenticity/2024 - Sato.md");
+    const p2 = tplCore.resolveImportTargetPath(sample.item, { filenamePattern: "{{year}} - {{firstAuthor}}", folderRule: "mirror-collections" }, { baseFolder: "_Literature_Notes", collectionNames: ["Cognition"] });
+    assert.equal(p2.fullPath, "_Literature_Notes/Cognition/2024 - Sato.md");
 
     const p3 = tplCore.resolveImportTargetPath(sample.item, { filenamePattern: "{{itemKey}}", folderRule: "custom", customFolder: "Reading/Books" }, { baseFolder: "_Literature_Notes" });
     assert.equal(p3.fullPath, "Reading/Books/SYNTH001.md");
@@ -190,7 +190,7 @@ describe("Zotero Desk 1.15.0 — Visual Import Template Engine", () => {
     assert.ok(out.includes("> [!abstract] Abstract"));
     assert.ok(out.includes("> [!quote]"));
     assert.ok(out.includes("^ann-ann1001"));
-    assert.ok(out.includes(core.NOTES_START) && out.includes('<mark class="hl-blue">Authenticity depends on **community witness**'));
+    assert.ok(out.includes(core.NOTES_START) && out.includes('<mark class="hl-blue">Schema transfer depends on **community witness**'));
     assert.ok(out.includes(core.AI_SUMMARY_START));
 
     const tplTable = tplCore.normalizeImportTemplate({

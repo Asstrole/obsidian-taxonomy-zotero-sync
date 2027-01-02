@@ -199,10 +199,10 @@ function renderTabBannerSVG(tabId, theme) {
     ].join("");
   }
 
-  if (tabId === "frontier") {
+  if (tabId === "frontier" || tabId === "discovery" || tabId === "openalex") {
     const teal = isLight ? "#0f766e" : "#2dd4bf";
     return [
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="Living Frontier OpenAlex discovery and citation snowballing banner">',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="OpenAlex discovery and citation snowballing banner">',
       defs, frame,
       '<circle cx="28" cy="28" r="17" fill="' + card + '" stroke="' + teal + '" stroke-width="1.5"/>',
       '<circle cx="28" cy="28" r="10.5" fill="none" stroke="' + teal + '" stroke-opacity="0.35" stroke-dasharray="2.5 2"/>',
@@ -222,6 +222,38 @@ function renderTabBannerSVG(tabId, theme) {
       '<rect x="60" y="36" width="74" height="10.5" rx="3.5" fill="' + card + '" stroke="' + violet + '" stroke-opacity="0.62"/>',
       '<rect x="66" y="40" width="36" height="2.5" rx="1.25" fill="' + violet + '" opacity="0.78"/>',
       '<circle cx="125.5" cy="41.25" r="2.3" fill="' + teal + '"/>',
+      "</svg>",
+    ].join("");
+  }
+
+  if (tabId === "chaser" || tabId === "citation-chaser") {
+    const teal = isLight ? "#0d9488" : "#14b8a6";
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="Citation and bibliography chaser banner">',
+      defs, frame,
+      // Left source manuscript / PDF bibliography page
+      '<rect x="10" y="8.5" width="33" height="39" rx="5" fill="' + card + '" stroke="' + violet + '" stroke-width="1.4"/>',
+      '<rect x="14.5" y="13.5" width="16" height="2.8" rx="1.4" fill="' + violet + '" opacity="0.88"/>',
+      '<rect x="14.5" y="19.5" width="24" height="2.3" rx="1.15" fill="' + muted + '" opacity="0.72"/>',
+      '<rect x="14.5" y="24" width="21" height="2.3" rx="1.15" fill="' + sky + '" opacity="0.82"/>',
+      '<rect x="14.5" y="28.5" width="23" height="2.3" rx="1.15" fill="' + muted + '" opacity="0.68"/>',
+      '<rect x="14.5" y="33" width="19" height="2.3" rx="1.15" fill="' + ok + '" opacity="0.82"/>',
+      '<circle cx="35.5" cy="40.5" r="4.2" fill="' + bg + '" stroke="' + teal + '" stroke-width="1.35"/>',
+      '<line x1="38.5" y1="43.5" x2="41.2" y2="46.2" stroke="' + teal + '" stroke-width="1.45" stroke-linecap="round"/>',
+      // Center offline matcher + verification conduits
+      '<path d="M43 21 C50.5 21 51.5 14.75 59 14.75 M43 28 L59 28 M43 35 C50.5 35 51.5 41.25 59 41.25" fill="none" stroke="' + teal + '" stroke-width="1.35" stroke-linecap="round"/>',
+      '<circle cx="51" cy="28" r="2.2" fill="' + teal + '"/>',
+      // Right 3 parsed & matched bibliography cards
+      '<rect x="60" y="9.5" width="74" height="10.5" rx="3.5" fill="' + card + '" stroke="' + ok + '" stroke-opacity="0.66"/>',
+      '<path d="M65.2 14.8 L67.1 16.7 L70.4 13.1" fill="none" stroke="' + ok + '" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<rect x="74" y="13.5" width="39" height="2.5" rx="1.25" fill="' + ok + '" opacity="0.84"/>',
+      '<circle cx="125.5" cy="14.75" r="2.3" fill="' + ok + '"/>',
+      '<rect x="60" y="22.75" width="74" height="10.5" rx="3.5" fill="' + card + '" stroke="' + sky + '" stroke-opacity="0.62"/>',
+      '<rect x="66" y="26.75" width="47" height="2.5" rx="1.25" fill="' + sky + '" opacity="0.8"/>',
+      '<circle cx="125.5" cy="28" r="2.3" fill="' + sky + '"/>',
+      '<rect x="60" y="36" width="74" height="10.5" rx="3.5" fill="' + card + '" stroke="' + violet + '" stroke-opacity="0.62"/>',
+      '<rect x="66" y="40" width="41" height="2.5" rx="1.25" fill="' + violet + '" opacity="0.8"/>',
+      '<circle cx="125.5" cy="41.25" r="2.3" fill="' + violet + '"/>',
       "</svg>",
     ].join("");
   }
@@ -298,7 +330,7 @@ function renderSentinelLogoBentoSVG(theme) {
   const uid = ++_svgUid;
   const gradId = "tzs-sent-grad-" + (isLight ? "light" : "dark") + "-" + uid;
   return [
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="56" height="34" role="img" aria-label="Library Sentinel logo">',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Library Sentinel logo">',
     '<defs><linearGradient id="' + gradId + '" x1="0" y1="0" x2="1" y2="1">',
     '<stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#059669"/>',
     "</linearGradient></defs>",
